@@ -122,6 +122,12 @@ def daily_alert(summary: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _total_cost(*summaries: dict[str, Any]) -> float | None:
+    costs = [(x.get("usage") or {}).get("cost_usd") for x in summaries]
+    costs = [c for c in costs if c is not None]
+    return round(sum(costs), 4) if costs else None
+
+
 def combine(summary: dict[str, Any], digest_md: str, deferred: dict[str, Any] | None
             ) -> tuple[dict[str, Any], str, list[int]]:
     """Fold the backlog pass into the daily alert: its P1s (tagged), one counts line, both digests."""
@@ -133,7 +139,9 @@ def combine(summary: dict[str, Any], digest_md: str, deferred: dict[str, Any] | 
     merged = {**summary, "p1": sorted(by_key.values(),
                                       key=lambda r: (-(r.get("cvss") or 0), r["host_id"], r["cve_id"])),
               "backlog_pass": {"assessed": (deferred.get("assessment") or {}).get("llm", 0), "p1": len(dp1),
-                               "left": (deferred.get("backlog") or {}).get("left", 0)}}
+                               "left": (deferred.get("backlog") or {}).get("left", 0)},
+              # the alert's cost line is the whole morning: daily run + backlog pass
+              "usage": {**(summary.get("usage") or {}), "cost_usd": _total_cost(summary, deferred)}}
     md = digest_md + "\n---\n\n" + deferred.get("digest", "")
     return merged, md, [summary["run_id"], deferred["run_id"]]
 

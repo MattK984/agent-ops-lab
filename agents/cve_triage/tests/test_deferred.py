@@ -91,6 +91,9 @@ def test_alert_folds_in_the_backlog_pass(inv):  # noqa: F811
     assert b"CVE-2026-1005" in body and b"from backlog" in body
     assert "Backlog pass: 2 assessed (1 P1) · 1 still deferred".encode() in body
     assert b"backlog pass" in body                              # both digests in the attachment
+    total = main["usage"]["cost_usd"] + s["usage"]["cost_usd"]
+    assert main["usage"]["cost_usd"] == 0 and total > 0
+    assert f"Cost ${total:.4f}".encode() in body                # the whole morning, not just the main run
     assert store.delivered == {main["run_id"], s["run_id"]}
 
 
