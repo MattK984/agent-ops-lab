@@ -8,7 +8,7 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUN_USER="${RUN_USER:-${SUDO_USER:-admin}}"
 UNIT_DIR=/etc/systemd/system
-TIMERS=(agent-ops-cve-triage-daily.timer)
+TIMERS=(agent-ops-cve-triage-daily.timer agent-ops-cve-digest-weekly.timer)
 
 [[ $EUID -eq 0 ]] || { echo "run with sudo" >&2; exit 1; }
 

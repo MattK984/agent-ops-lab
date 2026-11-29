@@ -56,14 +56,24 @@ out="$("$OPS/run-job.sh" cve-triage-daily)"
 check "success -> no alert" '[[ ! -e "$T/curl_argv" ]]'
 rm -f "$T/calls"
 
+echo 'AGENT_OPS_SCHEDULE=on' > "$T/.env"
+"$OPS/run-job.sh" cve-digest-weekly >/dev/null
+check "weekly job runs the weekly module with delivery on" '[[ "$(calls)" == "compose run --rm -T -e TRIAGE_NOTIFY=always -e TRIAGE_PRINT_DIGEST=false cve-triage python -m cve_triage.weekly" ]]'
+rm -f "$T/calls"
+
 out="$("$OPS/run-job.sh" 'rm -rf /' 2>&1)"; rc=$?
 check "unknown job refused, exit 2" '[[ $rc -eq 2 && "$out" == *refused* ]]'
 rm -f "$T/calls"
 
 exec 8>"$T/lock"; flock -n 8
-out="$("$OPS/run-job.sh" cve-triage-daily)"; rc=$?
-check "lock held -> skipped, docker not called" '[[ $rc -eq 0 && "$out" == *another-job-running* && -z "$(calls)" ]]'
+out="$(AGENT_OPS_LOCK_WAIT=1 "$OPS/run-job.sh" cve-triage-daily)"; rc=$?
+check "lock held past the wait -> skipped, docker not called" '[[ $rc -eq 0 && "$out" == *another-job-running* && -z "$(calls)" ]]'
 exec 8>&-
+flock "$T/lock" sleep 2 & holder=$!; sleep 0.3
+t0=$(date +%s); out="$(AGENT_OPS_LOCK_WAIT=10 "$OPS/run-job.sh" cve-triage-daily)"; waited=$(( $(date +%s) - t0 ))
+wait $holder
+check "lock released within the wait -> job waits, then runs" '[[ "$out" == *"result=ok"* && $waited -ge 1 ]]'
+rm -f "$T/calls"
 
 "$OPS/schedule.sh" off >/dev/null
 check "schedule.sh off" 'grep -qx "AGENT_OPS_SCHEDULE=off" "$T/.env"'

@@ -107,8 +107,10 @@ def daily_alert(summary: dict[str, Any]) -> str:
     lines.append(f"Affected pairs {_e(a.get('affected_pairs', 0))} · new/changed "
                  f"{_e(sum(prio.values()))} (P1 {_e(prio.get('P1', 0))} / P2 {_e(prio.get('P2', 0))} / "
                  f"P3 {_e(prio.get('P3', 0))} / P4 {_e(prio.get('P4', 0))})")
+    g = s.get("guard") or {}
+    guard = " / ".join(str(g.get(k, 0)) for k in ("passed", "corrected", "rejected")) if g else "–"
     lines.append(f"Model {_e(a.get('llm', 0))} · rule only {_e(a.get('rule-only', 0))} · "
-                 f"deferred {_e(a.get('cap', 0))} · guard {_e(s.get('guard', {}))}")
+                 f"deferred {_e(a.get('cap', 0))} · guard {_e(guard)}")
     cost = (s.get("usage") or {}).get("cost_usd")
     if cost is not None:
         lines.append(f"Cost ${cost:.4f}")

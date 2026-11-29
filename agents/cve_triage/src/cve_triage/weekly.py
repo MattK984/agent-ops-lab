@@ -1,0 +1,290 @@
+"""Weekly CVE digest (Q-2.1-05, step 3): current state + the week's activity.
+
+Two parts, both deterministic (no model call):
+
+- **Open now**: the latest analysis per (CVE, host) pair, assessed within the last
+  WEEKLY_OPEN_DAYS days (default 30). The synthetic estate has no patch feedback, so "open"
+  means "assessed recently and not superseded by a newer analysis".
+- **The week in numbers**: runs (ok/failed), CVEs read, new or changed analyses by route,
+  model escalations, guard results, tokens and cost, P1 alerts delivered, deferred backlog trend.
+
+Stored append-only in cve.weekly_digests (db/migrations/003_weekly_digests.sql), then sent to
+Telegram when TRIAGE_NOTIFY is p1 or always (the scheduled weekly job sets always).
+
+    python -m cve_triage.weekly          # or: ops/run-job.sh cve-digest-weekly --force
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import os
+from collections import Counter, defaultdict
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+PRIOS = ("P1", "P2", "P3", "P4")
+TOP_P2 = 15
+MAX_P1_ROWS = 50
+
+_LATEST = """
+SELECT DISTINCT ON (a.cve_id, a.host_id)
+       a.cve_id, a.host_id, a.final_priority, a.rule_priority, a.guard_result, a.needs_review,
+       a.recommended_action, a.created_at, coalesce(a.evidence->>'route', 'llm') AS route,
+       c.cvss_score::float AS cvss, c.kev_added IS NOT NULL AS kev
+  FROM cve.analyses a JOIN cve.cves c USING (cve_id)
+ WHERE a.created_at < %(as_of)s
+ ORDER BY a.cve_id, a.host_id, a.id DESC
+"""
+
+
+def _rows(cur, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+    cur.execute(sql, params)
+    cols = [d.name for d in cur.description]
+    return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+
+def load(conn, week_end: datetime, days: int = 7, open_days: int = 30) -> dict[str, Any]:
+    """Everything the digest needs, read with plain SELECTs (works as cve_agent)."""
+    start, end = week_end - timedelta(days=days), week_end
+    p = {"s": start, "e": end}
+    with conn.cursor() as cur:
+        runs = _rows(cur, """
+            SELECT status, count(*) AS n, coalesce(sum(cves_fetched), 0)::bigint AS fetched,
+                   sum(cost_usd)::float AS cost
+              FROM cve.runs WHERE started_at >= %(s)s AND started_at < %(e)s GROUP BY status""", p)
+        activity = _rows(cur, """
+            SELECT coalesce(evidence->>'route', 'llm') AS route, guard_result, rule_priority, final_priority,
+                   count(*) AS n,
+                   sum(coalesce((evidence->'tokens'->>'input')::bigint, 0))::bigint AS tin,
+                   sum(coalesce((evidence->'tokens'->>'output')::bigint, 0))::bigint AS tout
+              FROM cve.analyses WHERE created_at >= %(s)s AND created_at < %(e)s
+             GROUP BY 1, 2, 3, 4""", p)
+        cur.execute("SELECT count(*) FROM cve.digests WHERE delivered_at >= %(s)s AND delivered_at < %(e)s", p)
+        alerts = cur.fetchone()[0]
+        latest_now = _rows(cur, _LATEST, {"as_of": end})
+        cur.execute(f"SELECT count(*) FROM ({_LATEST}) l WHERE route = 'cap'", {"as_of": start})
+        backlog_start = cur.fetchone()[0]
+
+    cutoff = end - timedelta(days=open_days)
+    open_rows = [r for r in latest_now if r["created_at"] >= cutoff]
+    return {
+        "week_start": start, "week_end": end, "open_days": open_days,
+        "runs": {r["status"]: r for r in runs},
+        "activity": activity,
+        "alerts_delivered": alerts,
+        "open": open_rows,
+        "backlog": {"start": backlog_start, "end": sum(1 for r in latest_now if r["route"] == "cap")},
+    }
+
+
+def stats(d: dict[str, Any]) -> dict[str, Any]:
+    """Aggregates shared by the markdown, the Telegram caption and cve.weekly_digests.stats."""
+    act = d["activity"]
+    route = Counter()
+    guard = Counter()
+    raised = lowered = tin = tout = 0
+    for r in act:
+        route[r["route"]] += r["n"]
+        guard[r["guard_result"]] += r["n"]
+        if r["route"] == "llm" and r["guard_result"] != "rejected":
+            if r["final_priority"] < r["rule_priority"]:
+                raised += r["n"]
+            elif r["final_priority"] > r["rule_priority"]:
+                lowered += r["n"]
+        tin += r["tin"] or 0
+        tout += r["tout"] or 0
+    runs = d["runs"]
+    costs = [r["cost"] for r in runs.values() if r.get("cost") is not None]
+    open_by = Counter(r["final_priority"] for r in d["open"] if r["route"] != "cap")
+    return {
+        "runs_ok": runs.get("ok", {}).get("n", 0),
+        "runs_failed": runs.get("failed", {}).get("n", 0),
+        "runs_running": runs.get("running", {}).get("n", 0),
+        "cves_fetched": sum(int(r["fetched"]) for r in runs.values()),
+        "analyses": sum(route.values()),
+        "model": route.get("llm", 0), "rule_only": route.get("rule-only", 0), "deferred": route.get("cap", 0),
+        "raised": raised, "lowered": lowered,
+        "guard": {k: guard.get(k, 0) for k in ("passed", "corrected", "rejected")},
+        "tokens_in": tin, "tokens_out": tout,
+        "cost_usd": round(sum(costs), 4) if costs else None,
+        "alerts_delivered": d["alerts_delivered"],
+        "open": {p: open_by.get(p, 0) for p in PRIOS},
+        "open_deferred": sum(1 for r in d["open"] if r["route"] == "cap"),
+        "open_needs_review": sum(1 for r in d["open"] if r["needs_review"] and r["route"] != "cap"),
+        "backlog_start": d["backlog"]["start"], "backlog_end": d["backlog"]["end"],
+    }
+
+
+def _cell(s: Any, n: int = 140) -> str:
+    s = " ".join(str(s or "").split()).replace("|", "/")
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def _ts(t: datetime) -> str:
+    return t.astimezone(UTC).strftime("%Y-%m-%d %H:%M")
+
+
+def _how(r: dict[str, Any]) -> str:
+    if r["route"] != "llm":
+        return "rule only"
+    if r["guard_result"] == "passed" and r["final_priority"] != r["rule_priority"]:
+        return f"model {r['rule_priority']}→{r['final_priority']}"
+    return r["guard_result"]
+
+
+def render(d: dict[str, Any]) -> str:
+    st = stats(d)
+    assessed = sorted((r for r in d["open"] if r["route"] != "cap"),
+                      key=lambda r: (-(r["cvss"] or 0), r["host_id"], r["cve_id"]))
+    by_prio: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for r in assessed:
+        by_prio[r["final_priority"]].append(r)
+
+    o = st["open"]
+    lines = [
+        "# CVE triage · weekly digest",
+        "",
+        f"Week {_ts(d['week_start'])} → {_ts(d['week_end'])} UTC · Musterbank AG (synthetic estate)",
+        "",
+        f"## Open now · latest assessment per CVE × host, last {d['open_days']} days",
+        "",
+        "| P1 | P2 | P3 | P4 | Deferred (rule floor only) | Needs review |",
+        "|---|---|---|---|---|---|",
+        f"| {o['P1']} | {o['P2']} | {o['P3']} | {o['P4']} | {st['open_deferred']} | {st['open_needs_review']} |",
+    ]
+
+    p1 = by_prio.get("P1", [])
+    lines += ["", f"### P1 · {len(p1)}"]
+    if p1:
+        lines += ["", "| Host | CVE | CVSS | | Assessed | How | Action |", "|---|---|---|---|---|---|---|"]
+        for r in p1[:MAX_P1_ROWS]:
+            lines.append(f"| {r['host_id']} | [{r['cve_id']}](https://nvd.nist.gov/vuln/detail/{r['cve_id']}) | "
+                         f"{r['cvss'] if r['cvss'] is not None else '–'} | {'KEV' if r['kev'] else ''} | "
+                         f"{r['created_at'].astimezone(UTC):%m-%d} | {_how(r)} | {_cell(r['recommended_action'])} |")
+        if len(p1) > MAX_P1_ROWS:
+            lines.append(f"\n… {len(p1) - MAX_P1_ROWS} more P1 rows (see cve.analyses).")
+    else:
+        lines.append("None.")
+
+    p2 = by_prio.get("P2", [])
+    lines += ["", f"### P2 · {len(p2)}"]
+    if p2:
+        top = [r for r in p2 if r["route"] == "llm"][:TOP_P2]
+        if top:
+            lines += ["", f"Top {len(top)} model-assessed by CVSS:", "",
+                      "| Host | CVE | CVSS | | How | Action |", "|---|---|---|---|---|---|"]
+            for r in top:
+                lines.append(f"| {r['host_id']} | [{r['cve_id']}](https://nvd.nist.gov/vuln/detail/{r['cve_id']}) | "
+                             f"{r['cvss'] if r['cvss'] is not None else '–'} | {'KEV' if r['kev'] else ''} | "
+                             f"{_how(r)} | {_cell(r['recommended_action'])} |")
+        per_host = Counter(r["host_id"] for r in p2)
+        lines += ["", "Per host: " + " · ".join(f"{h} {n}" for h, n in sorted(per_host.items()))]
+    else:
+        lines.append("None.")
+
+    hosts = sorted({r["host_id"] for r in d["open"]})
+    if hosts:
+        lines += ["", "### Per host", "", "| Host | P1 | P2 | P3 | P4 | Deferred |", "|---|---|---|---|---|---|"]
+        for h in hosts:
+            c = Counter(r["final_priority"] for r in assessed if r["host_id"] == h)
+            dfr = sum(1 for r in d["open"] if r["host_id"] == h and r["route"] == "cap")
+            lines.append(f"| {h} | " + " | ".join(str(c.get(p, 0)) for p in PRIOS) + f" | {dfr} |")
+
+    g = st["guard"]
+    delta = st["backlog_end"] - st["backlog_start"]
+    cost = f" · ${st['cost_usd']:.4f}" if st["cost_usd"] is not None else ""
+    lines += [
+        "", "## The week in numbers", "",
+        "| | |", "|---|---|",
+        f"| Runs ok / failed | {st['runs_ok']} / {st['runs_failed']}"
+        + (f" (still running: {st['runs_running']})" if st["runs_running"] else "") + " |",
+        f"| CVEs read from NVD | {st['cves_fetched']:,} |",
+        f"| New or changed analyses | {st['analyses']} · model {st['model']} / rule only {st['rule_only']}"
+        f" / deferred {st['deferred']} |",
+        f"| Model changed the rule priority | raised {st['raised']} · lowered {st['lowered']} |",
+        f"| Guard passed / corrected / rejected | {g['passed']} / {g['corrected']} / {g['rejected']} |",
+        f"| Model usage | {st['tokens_in']:,} in / {st['tokens_out']:,} out tokens{cost} |",
+        f"| P1 alerts delivered | {st['alerts_delivered']} |",
+        f"| Deferred backlog (pairs waiting for the model) | {st['backlog_start']} → {st['backlog_end']}"
+        f" ({delta:+d}) |",
+    ]
+    lines += ["", "_Deterministic summary of cve.analyses and cve.runs; no model call._"]
+    return "\n".join(lines) + "\n"
+
+
+def caption(d: dict[str, Any]) -> str:
+    """Short HTML for the Telegram message that carries the markdown file."""
+    st = stats(d)
+    e = lambda v: html.escape(str(v), quote=False)  # noqa: E731
+    o = st["open"]
+    cost = f" · ${st['cost_usd']:.2f}" if st["cost_usd"] is not None else ""
+    head = "📋" if not st["runs_failed"] else "⚠️"
+    lines = [
+        f"{head} <b>CVE triage · weekly digest</b>",
+        f"{e(_ts(d['week_start']))} → {e(_ts(d['week_end']))} UTC",
+        "",
+        f"<b>Open now:</b> P1 {o['P1']} · P2 {o['P2']} · P3 {o['P3']} · P4 {o['P4']}",
+        f"Deferred {st['open_deferred']} · needs review {st['open_needs_review']}",
+        "",
+        f"<b>Week:</b> runs {st['runs_ok']} ok / {st['runs_failed']} failed · {st['cves_fetched']:,} CVEs read",
+        f"Analyses {st['analyses']} (model {st['model']}, raised {st['raised']}){cost}",
+        f"P1 alerts sent {st['alerts_delivered']} · backlog {st['backlog_start']} → {st['backlog_end']}",
+    ]
+    return "\n".join(lines)
+
+
+def save(conn, d: dict[str, Any], markdown: str) -> int:
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute("INSERT INTO cve.weekly_digests (week_start, week_end, markdown, stats) "
+                    "VALUES (%s, %s, %s, %s) RETURNING id",
+                    (d["week_start"], d["week_end"], markdown, json.dumps(stats(d))))
+        return cur.fetchone()[0]
+
+
+def mark_delivered(conn, digest_id: int) -> None:
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute("UPDATE cve.weekly_digests SET delivered_at = now() WHERE id = %s AND delivered_at IS NULL",
+                    (digest_id,))
+
+
+def deliver(d: dict[str, Any], markdown: str, digest_id: int, notifier, mark=None) -> dict[str, Any]:
+    from cve_triage.notify import NotifyError
+
+    try:
+        notifier.send_document(f"cve-weekly-{d['week_end'].astimezone(UTC):%Y-%m-%d}.md", markdown.encode(),
+                               caption(d))
+        if mark:
+            mark(digest_id)
+        return {"sent": True}
+    except NotifyError as exc:
+        return {"sent": False, "error": str(exc)}
+
+
+def main() -> None:
+    import psycopg
+
+    from cve_triage import notify
+
+    mode = notify.mode_from_env()
+    notifier = notify.TelegramNotifier.from_env() if mode != "off" else None
+    if mode != "off" and notifier is None:
+        raise SystemExit("TRIAGE_NOTIFY is on but TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID are not set")
+    days = int(os.getenv("WEEKLY_DAYS") or 7)
+    open_days = int(os.getenv("WEEKLY_OPEN_DAYS") or 30)
+    end = datetime.fromisoformat(os.environ["WEEKLY_END"]) if os.getenv("WEEKLY_END") else datetime.now(UTC)
+    with psycopg.connect(os.getenv("DATABASE_URL", ""), autocommit=True) as conn:
+        d = load(conn, end, days, open_days)
+        md = render(d)
+        digest_id = save(conn, d, md)
+        delivery = deliver(d, md, digest_id, notifier, lambda i: mark_delivered(conn, i)) if notifier else \
+            {"sent": False, "reason": "TRIAGE_NOTIFY=off"}
+    print(json.dumps({"weekly_digest_id": digest_id, "stats": stats(d), "delivery": delivery}, indent=2, default=str))
+    if os.getenv("TRIAGE_PRINT_DIGEST", "true").lower() not in ("false", "0", "off"):
+        print("\n" + "-" * 72 + "\n" + md)
+    if delivery.get("error"):
+        raise SystemExit(3)
+
+
+if __name__ == "__main__":
+    main()

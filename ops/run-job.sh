@@ -7,7 +7,8 @@
 #     skipped (exit 0, one log line). --force runs it anyway (manual test only).
 #   - allow-list: only the jobs in the case block below can run; no free-form commands.
 #   - one job at a time: a host-wide lock, so a manual run and a timer never overlap
-#     on the shared VPS (memory limits assume a single agent container).
+#     on the shared VPS (memory limits assume a single agent container); a second job
+#     waits up to AGENT_OPS_LOCK_WAIT seconds (default 1800) for the first.
 #   - failure alert: a failed job sends one plain Telegram message from the host (curl),
 #     so it also fires when the container cannot start. Token never on the command line.
 set -euo pipefail
@@ -56,8 +57,9 @@ fi
 case "$job" in
   # daily run: alert only if the run has new or changed P1s (cve_triage/notify.py)
   cve-triage-daily) cmd=(-e TRIAGE_NOTIFY=p1 -e TRIAGE_PRINT_DIGEST=false cve-triage) ;;
-  # added in later steps of Q-2.1-05:
-  #   cve-digest-weekly, cve-triage-deferred
+  # weekly digest: current state + the week's activity, always delivered (cve_triage/weekly.py)
+  cve-digest-weekly) cmd=(-e TRIAGE_NOTIFY=always -e TRIAGE_PRINT_DIGEST=false cve-triage python -m cve_triage.weekly) ;;
+  # added in step 4 of Q-2.1-05: cve-triage-deferred
   *)
     log "job=$job result=refused reason=unknown-job"
     exit 2
@@ -74,9 +76,10 @@ if [[ "$flag" != "on" && "$force" != "--force" ]]; then
   exit 0
 fi
 
+# Wait for a running job (e.g. Monday: weekly digest right after the daily run), then give up
 exec 9>"$LOCK_FILE"
-if ! flock -n 9; then
-  log "job=$job result=skipped reason=another-job-running"
+if ! flock -w "${AGENT_OPS_LOCK_WAIT:-1800}" 9; then
+  log "job=$job result=skipped reason=another-job-running wait=${AGENT_OPS_LOCK_WAIT:-1800}s"
   exit 0
 fi
 

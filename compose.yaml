@@ -50,6 +50,7 @@ services:
   #   docker compose run --rm -e TRIAGE_LLM=off cve-triage                 # rule-only run, no model calls
   #   docker compose run --rm cve-triage python -m cve_triage.verify_cpes  # inventory CPEs vs NVD dictionary
   #   docker compose run --rm cve-triage python -m cve_triage.hello_graph  # Q-2.1-03 hello world
+  #   docker compose run --rm cve-triage python -m cve_triage.weekly      # weekly digest (Q-2.1-05)
   cve-triage:
     build: ./agents/cve_triage
     profiles: ["jobs"]
@@ -89,6 +90,9 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       CVE_INVENTORY: /app/inventory/bank-estate.yaml
+      # writable home on the tmpfs (read-only image): onnxruntime keeps its telemetry id there
+      HOME: /tmp
+      WEEKLY_OPEN_DAYS: ${WEEKLY_OPEN_DAYS:-30}
       # libpq variables: no connection URL, so special characters in the password are safe.
       # Least privilege: the dedicated role from db/migrations/002_cve_agent_role.sql;
       # falls back to the owner until CVE_AGENT_USER is set in .env.
