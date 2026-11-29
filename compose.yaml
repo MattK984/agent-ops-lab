@@ -84,6 +84,10 @@ services:
       # Replay a fixed window (ISO-8601); normally unset: `-e TRIAGE_WINDOW_START=... -e TRIAGE_WINDOW_END=...`
       TRIAGE_WINDOW_START: ${TRIAGE_WINDOW_START:-}
       TRIAGE_WINDOW_END: ${TRIAGE_WINDOW_END:-}
+      # Delivery (Q-2.1-05): off for manual runs; the daily job sets TRIAGE_NOTIFY=p1 (ops/run-job.sh)
+      TRIAGE_NOTIFY: ${TRIAGE_NOTIFY:-off}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       CVE_INVENTORY: /app/inventory/bank-estate.yaml
       # libpq variables: no connection URL, so special characters in the password are safe.
       # Least privilege: the dedicated role from db/migrations/002_cve_agent_role.sql;

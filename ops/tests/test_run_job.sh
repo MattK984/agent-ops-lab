@@ -5,12 +5,17 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OPS="$HERE/.."
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-export AGENT_OPS_ENV_FILE="$T/.env" AGENT_OPS_LOCK_FILE="$T/lock" DOCKER="$T/docker"
+export AGENT_OPS_ENV_FILE="$T/.env" AGENT_OPS_LOCK_FILE="$T/lock" DOCKER="$T/docker" CURL="$T/curl"
 cat > "$DOCKER" <<'FAKE'
 #!/usr/bin/env bash
 echo "$*" >> "$(dirname "$0")/calls"; exit "${FAKE_RC:-0}"
 FAKE
-chmod +x "$DOCKER"
+cat > "$CURL" <<'FAKE'
+#!/usr/bin/env bash
+d="$(dirname "$0")"; echo "$*" > "$d/curl_argv"; cat > "$d/curl_stdin"; printf 200
+FAKE
+chmod +x "$DOCKER" "$CURL"
+DAILY="compose run --rm -T -e TRIAGE_NOTIFY=p1 -e TRIAGE_PRINT_DIGEST=false cve-triage"
 pass=0; fail=0
 check() { if eval "$2"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL: $1"; fi; }
 calls() { cat "$T/calls" 2>/dev/null; }
@@ -24,13 +29,13 @@ out="$("$OPS/run-job.sh" cve-triage-daily)"; rc=$?
 check "flag off -> skipped, docker not called" '[[ $rc -eq 0 && "$out" == *skipped* && -z "$(calls)" ]]'
 
 out="$("$OPS/run-job.sh" cve-triage-daily --force)"; rc=$?
-check "--force runs while off" '[[ $rc -eq 0 && "$(calls)" == "compose run --rm -T cve-triage" ]]'
+check "--force runs while off" '[[ $rc -eq 0 && "$(calls)" == "$DAILY" ]]'
 rm -f "$T/calls"
 
 "$OPS/schedule.sh" on >/dev/null
 check "schedule.sh on flips the flag" 'grep -qx "AGENT_OPS_SCHEDULE=on" "$T/.env" && [[ $(grep -c AGENT_OPS_SCHEDULE "$T/.env") -eq 1 ]]'
 out="$("$OPS/run-job.sh" cve-triage-daily)"; rc=$?
-check "flag on -> runs, result=ok" '[[ $rc -eq 0 && "$out" == *"result=ok exit=0"* && "$(calls)" == "compose run --rm -T cve-triage" ]]'
+check "flag on -> runs, result=ok" '[[ $rc -eq 0 && "$out" == *"result=ok exit=0"* && "$(calls)" == "$DAILY" ]]'
 rm -f "$T/calls"
 
 echo 'AGENT_OPS_SCHEDULE="ON" ' > "$T/.env"
@@ -40,6 +45,16 @@ rm -f "$T/calls"
 
 out="$(FAKE_RC=3 "$OPS/run-job.sh" cve-triage-daily)"; rc=$?
 check "docker failure propagates" '[[ $rc -eq 3 && "$out" == *"result=failed exit=3"* ]]'
+check "failure without telegram config -> alert skipped" '[[ "$out" == *"alert=skipped reason=no-telegram-config"* && ! -e "$T/curl_argv" ]]'
+
+printf 'AGENT_OPS_SCHEDULE=on\nTELEGRAM_BOT_TOKEN=123:SECRETTOKEN\nTELEGRAM_CHAT_ID=4242\n' > "$T/.env"
+out="$(FAKE_RC=1 "$OPS/run-job.sh" cve-triage-daily)"; rc=$?
+check "failure -> telegram alert sent" '[[ $rc -eq 1 && "$out" == *"alert=sent http=200"* ]]'
+check "alert: token only via stdin config, never argv" 'grep -q "bot123:SECRETTOKEN/sendMessage" "$T/curl_stdin" && ! grep -q SECRETTOKEN "$T/curl_argv" && grep -q "chat_id=4242" "$T/curl_argv"'
+rm -f "$T/curl_argv" "$T/curl_stdin"
+out="$("$OPS/run-job.sh" cve-triage-daily)"
+check "success -> no alert" '[[ ! -e "$T/curl_argv" ]]'
+rm -f "$T/calls"
 
 out="$("$OPS/run-job.sh" 'rm -rf /' 2>&1)"; rc=$?
 check "unknown job refused, exit 2" '[[ $rc -eq 2 && "$out" == *refused* ]]'

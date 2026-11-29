@@ -16,6 +16,7 @@ Checkpoint B:
 - guard: deterministic checks (priority.py); the rule floor wins on any doubt
 - persist_analyses: append-only rows in cve.analyses, with embedding and evidence
 - digest: markdown in cve.digests (and on stdout)
+- delivery (Q-2.1-05): TRIAGE_NOTIFY=p1 sends a Telegram alert when the run has new P1s (notify.py)
 
     python -m cve_triage.triage            # or: docker compose run --rm cve-triage
 """
@@ -257,6 +258,13 @@ def build_graph(store: Store, inventory: Inventory, fetch_pages: PageFetcher = n
             "assessment": state.get("assess_stats", {}),
             "guard": dict(sorted(Counter(a["guard_result"] for a in analyses).items())),
             "final_priority": dict(sorted(Counter(a["final_priority"] for a in analyses).items())),
+            # new or changed P1s of this run, for the daily alert (notify.py)
+            "p1": sorted(({"host_id": a["host_id"], "cve_id": a["cve_id"],
+                           "cvss": a["evidence"].get("cvss"), "kev": bool(a["evidence"].get("kev")),
+                           "route": a["evidence"].get("route", "llm"), "rule_priority": a["rule_priority"],
+                           "action": a.get("recommended_action")}
+                          for a in analyses if a["final_priority"] == "P1"),
+                         key=lambda r: (-(r["cvss"] or 0), r["host_id"], r["cve_id"])),
             "stored_analyses": state.get("stored_analyses", 0),
             "usage": {"input_tokens": tin, "output_tokens": tout, "cost_usd": cost},
             "model": model_name,
@@ -348,12 +356,22 @@ def main() -> None:
         "price_in": _float_env("TRIAGE_PRICE_IN_PER_MTOK"),
         "price_out": _float_env("TRIAGE_PRICE_OUT_PER_MTOK"),
     }
+    from cve_triage import notify
+
+    notify_mode = notify.mode_from_env()
+    notifier = notify.TelegramNotifier.from_env() if notify_mode != "off" else None
+    if notify_mode != "off" and notifier is None:
+        raise SystemExit("TRIAGE_NOTIFY is on but TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID are not set")
     store = PostgresStore()
+    delivery: dict[str, Any] = {"mode": notify_mode, "sent": False}
     try:
         summary = run(store, inventory, backfill_days=int(os.getenv("TRIAGE_BACKFILL_DAYS", "7")),
                       start_override=os.getenv("TRIAGE_WINDOW_START") or None,
                       end_override=os.getenv("TRIAGE_WINDOW_END") or None,
                       assessor=assessor, embedder=FastEmbedder(), settings=settings)
+        if notifier is not None:
+            delivery = notify.deliver_daily(summary, summary.get("digest", ""), notifier, notify_mode,
+                                            store.mark_digest_delivered)
     finally:
         store.close()
         try:
@@ -363,9 +381,12 @@ def main() -> None:
         except ImportError:
             pass
     digest = summary.pop("digest", "")
+    summary["delivery"] = delivery
     print(json.dumps(summary, indent=2, default=str))
     if os.getenv("TRIAGE_PRINT_DIGEST", "true").lower() not in ("false", "0", "off"):
         print("\n" + "-" * 72 + "\n" + digest)
+    if delivery.get("error"):
+        raise SystemExit(3)  # run stored fine, delivery failed: visible as a failed job in systemd
 
 
 if __name__ == "__main__":

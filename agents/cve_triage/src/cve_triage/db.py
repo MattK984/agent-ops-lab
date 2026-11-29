@@ -27,6 +27,7 @@ class Store(Protocol):
     def recall(self, embedding: list[float], k: int, exclude_run_id: int) -> list[dict[str, Any]]: ...
     def save_analyses(self, rows: list[dict[str, Any]]) -> int: ...
     def save_digest(self, run_id: int, markdown: str) -> None: ...
+    def mark_digest_delivered(self, run_id: int) -> None: ...
 
 
 def _vec(v: list[float] | None) -> str | None:
@@ -201,6 +202,12 @@ class PostgresStore:
         with self.conn.transaction(), self.conn.cursor() as cur:
             cur.execute("INSERT INTO cve.digests (run_id, markdown) VALUES (%s, %s)", (run_id, markdown))
 
+    def mark_digest_delivered(self, run_id):
+        # cve_agent may UPDATE only this column (db/migrations/002_cve_agent_role.sql)
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute("UPDATE cve.digests SET delivered_at = now() WHERE run_id = %s AND delivered_at IS NULL",
+                        (run_id,))
+
 
 class MemoryStore:
     """In-memory Store for offline tests."""
@@ -212,6 +219,7 @@ class MemoryStore:
         self.matches: list[tuple[int, MatchResult]] = []
         self.analyses: list[dict[str, Any]] = []
         self.digests: dict[int, str] = {}
+        self.delivered: set[int] = set()
 
     def last_ok_window_end(self) -> datetime | None:
         ends = [r["window_end"] for r in self.runs.values() if r["status"] == "ok"]
@@ -264,3 +272,6 @@ class MemoryStore:
 
     def save_digest(self, run_id, markdown):
         self.digests[run_id] = markdown
+
+    def mark_digest_delivered(self, run_id):
+        self.delivered.add(run_id)

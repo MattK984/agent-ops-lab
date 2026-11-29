@@ -8,14 +8,42 @@
 #   - allow-list: only the jobs in the case block below can run; no free-form commands.
 #   - one job at a time: a host-wide lock, so a manual run and a timer never overlap
 #     on the shared VPS (memory limits assume a single agent container).
+#   - failure alert: a failed job sends one plain Telegram message from the host (curl),
+#     so it also fires when the container cannot start. Token never on the command line.
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="${AGENT_OPS_ENV_FILE:-$REPO_DIR/.env}"
 LOCK_FILE="${AGENT_OPS_LOCK_FILE:-/tmp/agent-ops-jobs.lock}"
 DOCKER="${DOCKER:-docker}"
+CURL="${CURL:-curl}"
 
 log() { printf '%s agent-ops %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
+
+# Read one key from .env without sourcing it (strips quotes and whitespace)
+env_value() {
+  local line
+  [[ -r "$ENV_FILE" ]] || return 0
+  line="$(grep -E "^[[:space:]]*$1=" "$ENV_FILE" | tail -n 1 || true)"
+  line="${line#*=}"
+  printf '%s' "${line//[[:space:]\"\']/}"
+}
+
+notify_failure() {
+  local token chat code
+  token="$(env_value TELEGRAM_BOT_TOKEN)"
+  chat="$(env_value TELEGRAM_CHAT_ID)"
+  if [[ -z "$token" || -z "$chat" ]]; then
+    log "job=$job alert=skipped reason=no-telegram-config"
+    return 0
+  fi
+  # URL (with token) goes in via a curl config on stdin, not argv
+  code="$("$CURL" -sS -m 20 -o /dev/null -w '%{http_code}' -K - \
+    --data-urlencode "chat_id=$chat" \
+    --data-urlencode "text=⚠️ agent-ops job $job failed on $(hostname) (exit $1, $2 s). Check: journalctl -t agent-ops-job -n 50" \
+    <<<"url = \"https://api.telegram.org/bot${token}/sendMessage\"" 2>/dev/null || echo 000)"
+  log "job=$job alert=sent http=$code"
+}
 
 job="${1:-}"
 force="${2:-}"
@@ -26,7 +54,8 @@ fi
 
 # Allow-list: job name -> compose arguments (after `docker compose run --rm -T`)
 case "$job" in
-  cve-triage-daily) cmd=(cve-triage) ;;
+  # daily run: alert only if the run has new or changed P1s (cve_triage/notify.py)
+  cve-triage-daily) cmd=(-e TRIAGE_NOTIFY=p1 -e TRIAGE_PRINT_DIGEST=false cve-triage) ;;
   # added in later steps of Q-2.1-05:
   #   cve-digest-weekly, cve-triage-deferred
   *)
@@ -36,13 +65,9 @@ case "$job" in
 esac
 
 # Kill switch: read only this one key, never source the whole .env
-flag="off"
-if [[ -r "$ENV_FILE" ]]; then
-  line="$(grep -E '^[[:space:]]*AGENT_OPS_SCHEDULE=' "$ENV_FILE" | tail -n 1 || true)"
-  value="${line#*=}"
-  value="${value//[[:space:]\"\']/}"
-  [[ -n "$value" ]] && flag="${value,,}"
-fi
+flag="$(env_value AGENT_OPS_SCHEDULE)"
+flag="${flag,,}"
+flag="${flag:-off}"
 
 if [[ "$flag" != "on" && "$force" != "--force" ]]; then
   log "job=$job result=skipped reason=AGENT_OPS_SCHEDULE=$flag"
@@ -62,5 +87,7 @@ set +e
 "$DOCKER" compose run --rm -T "${cmd[@]}"
 rc=$?
 set -e
-log "job=$job result=$([[ $rc -eq 0 ]] && echo ok || echo failed) exit=$rc seconds=$(( $(date +%s) - start ))"
+secs=$(( $(date +%s) - start ))
+log "job=$job result=$([[ $rc -eq 0 ]] && echo ok || echo failed) exit=$rc seconds=$secs"
+[[ $rc -eq 0 ]] || notify_failure "$rc" "$secs"
 exit "$rc"
