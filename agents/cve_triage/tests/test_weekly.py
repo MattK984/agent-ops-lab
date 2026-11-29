@@ -23,7 +23,8 @@ def row(cve, host, prio, route="llm", rule=None, cvss=8.8, kev=False, days_ago=1
         action="Patch this week."):
     return {"cve_id": cve, "host_id": host, "final_priority": prio, "rule_priority": rule or prio,
             "guard_result": guard, "needs_review": review, "recommended_action": action,
-            "created_at": END - timedelta(days=days_ago), "route": route, "cvss": cvss, "kev": kev}
+            "created_at": END - timedelta(days=days_ago), "route": route, "cvss": cvss, "kev": kev,
+            "deferred": route == "cap"}
 
 
 def data(**kw):

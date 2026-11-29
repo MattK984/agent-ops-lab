@@ -31,7 +31,9 @@ _LATEST = """
 SELECT DISTINCT ON (a.cve_id, a.host_id)
        a.cve_id, a.host_id, a.final_priority, a.rule_priority, a.guard_result, a.needs_review,
        a.recommended_action, a.created_at, coalesce(a.evidence->>'route', 'llm') AS route,
-       c.cvss_score::float AS cvss, c.kev_added IS NOT NULL AS kev
+       c.cvss_score::float AS cvss, c.kev_added IS NOT NULL AS kev,
+       ((a.evidence->'fingerprint'->>'deferred')::boolean IS TRUE
+        OR a.evidence->>'model_error' IS NOT NULL) AS deferred      -- same rule as the backlog pass
   FROM cve.analyses a JOIN cve.cves c USING (cve_id)
  WHERE a.created_at < %(as_of)s
  ORDER BY a.cve_id, a.host_id, a.id DESC
@@ -63,7 +65,7 @@ def load(conn, week_end: datetime, days: int = 7, open_days: int = 30) -> dict[s
         cur.execute("SELECT count(*) FROM cve.digests WHERE delivered_at >= %(s)s AND delivered_at < %(e)s", p)
         alerts = cur.fetchone()[0]
         latest_now = _rows(cur, _LATEST, {"as_of": end})
-        cur.execute(f"SELECT count(*) FROM ({_LATEST}) l WHERE route = 'cap'", {"as_of": start})
+        cur.execute(f"SELECT count(*) FROM ({_LATEST}) l WHERE deferred", {"as_of": start})
         backlog_start = cur.fetchone()[0]
 
     cutoff = end - timedelta(days=open_days)
@@ -74,7 +76,7 @@ def load(conn, week_end: datetime, days: int = 7, open_days: int = 30) -> dict[s
         "activity": activity,
         "alerts_delivered": alerts,
         "open": open_rows,
-        "backlog": {"start": backlog_start, "end": sum(1 for r in latest_now if r["route"] == "cap")},
+        "backlog": {"start": backlog_start, "end": sum(1 for r in latest_now if r["deferred"])},
     }
 
 
@@ -96,7 +98,7 @@ def stats(d: dict[str, Any]) -> dict[str, Any]:
         tout += r["tout"] or 0
     runs = d["runs"]
     costs = [r["cost"] for r in runs.values() if r.get("cost") is not None]
-    open_by = Counter(r["final_priority"] for r in d["open"] if r["route"] != "cap")
+    open_by = Counter(r["final_priority"] for r in d["open"] if not r["deferred"])
     return {
         "runs_ok": runs.get("ok", {}).get("n", 0),
         "runs_failed": runs.get("failed", {}).get("n", 0),
@@ -110,8 +112,8 @@ def stats(d: dict[str, Any]) -> dict[str, Any]:
         "cost_usd": round(sum(costs), 4) if costs else None,
         "alerts_delivered": d["alerts_delivered"],
         "open": {p: open_by.get(p, 0) for p in PRIOS},
-        "open_deferred": sum(1 for r in d["open"] if r["route"] == "cap"),
-        "open_needs_review": sum(1 for r in d["open"] if r["needs_review"] and r["route"] != "cap"),
+        "open_deferred": sum(1 for r in d["open"] if r["deferred"]),
+        "open_needs_review": sum(1 for r in d["open"] if r["needs_review"] and not r["deferred"]),
         "backlog_start": d["backlog"]["start"], "backlog_end": d["backlog"]["end"],
     }
 
@@ -135,7 +137,7 @@ def _how(r: dict[str, Any]) -> str:
 
 def render(d: dict[str, Any]) -> str:
     st = stats(d)
-    assessed = sorted((r for r in d["open"] if r["route"] != "cap"),
+    assessed = sorted((r for r in d["open"] if not r["deferred"]),
                       key=lambda r: (-(r["cvss"] or 0), r["host_id"], r["cve_id"]))
     by_prio: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for r in assessed:
@@ -188,7 +190,7 @@ def render(d: dict[str, Any]) -> str:
         lines += ["", "### Per host", "", "| Host | P1 | P2 | P3 | P4 | Deferred |", "|---|---|---|---|---|---|"]
         for h in hosts:
             c = Counter(r["final_priority"] for r in assessed if r["host_id"] == h)
-            dfr = sum(1 for r in d["open"] if r["host_id"] == h and r["route"] == "cap")
+            dfr = sum(1 for r in d["open"] if r["host_id"] == h and r["deferred"])
             lines.append(f"| {h} | " + " | ".join(str(c.get(p, 0)) for p in PRIOS) + f" | {dfr} |")
 
     g = st["guard"]

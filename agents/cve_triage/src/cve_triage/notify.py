@@ -91,6 +91,7 @@ def daily_alert(summary: dict[str, Any]) -> str:
                    f"{_e(str(s.get('window_end', ''))[:16])} UTC", ""]
     for r in p1[:MAX_P1_ROWS]:
         tags = " · ".join(t for t in ("KEV" if r.get("kev") else "",
+                                      "from backlog" if r.get("backlog") else "",
                                       f"model {r['rule_priority']}→P1" if r.get("route") == "llm"
                                       and r.get("rule_priority") != "P1" else "",
                                       "rule only" if r.get("route") != "llm" else "") if t)
@@ -111,15 +112,38 @@ def daily_alert(summary: dict[str, Any]) -> str:
     guard = " / ".join(str(g.get(k, 0)) for k in ("passed", "corrected", "rejected")) if g else "–"
     lines.append(f"Model {_e(a.get('llm', 0))} · rule only {_e(a.get('rule-only', 0))} · "
                  f"deferred {_e(a.get('cap', 0))} · guard {_e(guard)}")
+    bp = s.get("backlog_pass")
+    if bp:
+        lines.append(f"Backlog pass: {_e(bp['assessed'])} assessed ({_e(bp['p1'])} P1) · "
+                     f"{_e(bp['left'])} still deferred")
     cost = (s.get("usage") or {}).get("cost_usd")
     if cost is not None:
         lines.append(f"Cost ${cost:.4f}")
     return "\n".join(lines)
 
 
+def combine(summary: dict[str, Any], digest_md: str, deferred: dict[str, Any] | None
+            ) -> tuple[dict[str, Any], str, list[int]]:
+    """Fold the backlog pass into the daily alert: its P1s (tagged), one counts line, both digests."""
+    if not deferred:
+        return summary, digest_md, [summary["run_id"]]
+    dp1 = [{**r, "backlog": True} for r in deferred.get("p1") or []]
+    # a pair deferred this morning is a rule-floor P1 in the main run and assessed in the pass: keep one
+    by_key = {(r["cve_id"], r["host_id"]): r for r in (summary.get("p1") or []) + dp1}
+    merged = {**summary, "p1": sorted(by_key.values(),
+                                      key=lambda r: (-(r.get("cvss") or 0), r["host_id"], r["cve_id"])),
+              "backlog_pass": {"assessed": (deferred.get("assessment") or {}).get("llm", 0), "p1": len(dp1),
+                               "left": (deferred.get("backlog") or {}).get("left", 0)}}
+    md = digest_md + "\n---\n\n" + deferred.get("digest", "")
+    return merged, md, [summary["run_id"], deferred["run_id"]]
+
+
 def deliver_daily(summary: dict[str, Any], digest_md: str, notifier: TelegramNotifier, mode: str,
-                  mark_delivered: Callable[[int], None] | None = None) -> dict[str, Any]:
-    """Send the alert (+ digest file) if the mode asks for it. Never raises: the run is already stored."""
+                  mark_delivered: Callable[[int], None] | None = None,
+                  deferred: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Send the alert (+ digest file) if the mode asks for it. Never raises: the runs are already stored.
+    `deferred` is the summary of the same morning's backlog pass (P1s from it count for p1 mode)."""
+    summary, digest_md, run_ids = combine(summary, digest_md, deferred)
     p1 = len(summary.get("p1") or [])
     if mode == "off" or (mode == "p1" and p1 == 0):
         return {"mode": mode, "sent": False, "reason": "no new P1" if mode == "p1" else "off"}
@@ -131,7 +155,8 @@ def deliver_daily(summary: dict[str, Any], digest_md: str, notifier: TelegramNot
             notifier.send_message(text)
             notifier.send_document(f"cve-digest-run-{summary['run_id']}.md", digest_md.encode())
         if mark_delivered:
-            mark_delivered(summary["run_id"])
+            for rid in run_ids:
+                mark_delivered(rid)
         return {"mode": mode, "sent": True, "p1": p1}
     except NotifyError as exc:
         return {"mode": mode, "sent": False, "error": str(exc)}

@@ -28,6 +28,7 @@ class Store(Protocol):
     def save_analyses(self, rows: list[dict[str, Any]]) -> int: ...
     def save_digest(self, run_id: int, markdown: str) -> None: ...
     def mark_digest_delivered(self, run_id: int) -> None: ...
+    def deferred_backlog(self) -> list[dict[str, Any]]: ...
 
 
 def _vec(v: list[float] | None) -> str | None:
@@ -166,6 +167,24 @@ class PostgresStore:
             )
             return {(c, h): fp for c, h, fp in cur.fetchall()}
 
+    def deferred_backlog(self):
+        """(CVE, host) pairs whose newest analysis is deferred (over the cap) or failed at the model,
+        in the order the deferred pass works them: KEV first, then highest CVSS, then oldest."""
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute(
+                """
+                WITH latest AS (
+                    SELECT DISTINCT ON (cve_id, host_id) cve_id, host_id, created_at, evidence
+                      FROM cve.analyses ORDER BY cve_id, host_id, created_at DESC, id DESC)
+                SELECT l.cve_id, l.host_id, l.created_at, c.raw, c.kev_added IS NOT NULL, c.cvss_score::float
+                  FROM latest l JOIN cve.cves c USING (cve_id)
+                 WHERE (l.evidence->'fingerprint'->>'deferred')::boolean IS TRUE
+                    OR l.evidence->>'model_error' IS NOT NULL
+                 ORDER BY 5 DESC, 6 DESC NULLS LAST, l.created_at, l.cve_id, l.host_id
+                """)
+            return [{"cve_id": c, "host_id": h, "deferred_at": t, "raw": raw, "kev": kev, "cvss": cvss}
+                    for c, h, t, raw, kev, cvss in cur.fetchall()]
+
     def recall(self, embedding, k, exclude_run_id):
         with self.conn.transaction(), self.conn.cursor() as cur:
             cur.execute(
@@ -251,6 +270,21 @@ class MemoryStore:
             if k in wanted:
                 fp = a["evidence"]["fingerprint"]
                 out[k] = {**fp, "deferred": True} if a["evidence"].get("model_error") else fp
+        return out
+
+    def deferred_backlog(self):
+        latest: dict[tuple[str, str], tuple[int, dict[str, Any]]] = {}
+        for i, a in enumerate(self.analyses):
+            latest[(a["cve_id"], a["host_id"])] = (i, a)
+        out = []
+        for (c, h), (i, a) in latest.items():
+            ev = a["evidence"]
+            if ev.get("fingerprint", {}).get("deferred") or ev.get("model_error"):
+                n, raw = self.cves[c]
+                out.append({"cve_id": c, "host_id": h, "deferred_at": i, "raw": raw,
+                            "kev": bool(n.kev_added), "cvss": n.cvss.score if n.cvss else None})
+        out.sort(key=lambda r: (not r["kev"], r["cvss"] is None, -(r["cvss"] or 0), r["deferred_at"],
+                                r["cve_id"], r["host_id"]))
         return out
 
     def recall(self, embedding, k, exclude_run_id):

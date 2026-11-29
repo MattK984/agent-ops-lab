@@ -77,6 +77,8 @@ services:
       TRIAGE_LLM_MIN_CVSS: ${TRIAGE_LLM_MIN_CVSS:-7.0}
       TRIAGE_LLM_CAP: ${TRIAGE_LLM_CAP:-40}
       TRIAGE_RECALL_K: ${TRIAGE_RECALL_K:-3}
+      # Backlog pass after the run: 0 for manual runs; the daily job passes AGENT_OPS_DEFERRED_CAP
+      TRIAGE_DEFERRED_CAP: "0"
       TRIAGE_PRICE_IN_PER_MTOK: ${TRIAGE_PRICE_IN_PER_MTOK:-}
       TRIAGE_PRICE_OUT_PER_MTOK: ${TRIAGE_PRICE_OUT_PER_MTOK:-}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}

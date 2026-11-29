@@ -15,7 +15,7 @@ cat > "$CURL" <<'FAKE'
 d="$(dirname "$0")"; echo "$*" > "$d/curl_argv"; cat > "$d/curl_stdin"; printf 200
 FAKE
 chmod +x "$DOCKER" "$CURL"
-DAILY="compose run --rm -T -e TRIAGE_NOTIFY=p1 -e TRIAGE_PRINT_DIGEST=false cve-triage"
+DAILY="compose run --rm -T -e TRIAGE_NOTIFY=p1 -e TRIAGE_PRINT_DIGEST=false -e TRIAGE_DEFERRED_CAP=40 cve-triage"
 pass=0; fail=0
 check() { if eval "$2"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL: $1"; fi; }
 calls() { cat "$T/calls" 2>/dev/null; }
@@ -59,6 +59,15 @@ rm -f "$T/calls"
 echo 'AGENT_OPS_SCHEDULE=on' > "$T/.env"
 "$OPS/run-job.sh" cve-digest-weekly >/dev/null
 check "weekly job runs the weekly module with delivery on" '[[ "$(calls)" == "compose run --rm -T -e TRIAGE_NOTIFY=always -e TRIAGE_PRINT_DIGEST=false cve-triage python -m cve_triage.weekly" ]]'
+rm -f "$T/calls"
+
+printf 'AGENT_OPS_SCHEDULE=on\nAGENT_OPS_DEFERRED_CAP=0\n' > "$T/.env"
+"$OPS/run-job.sh" cve-triage-daily >/dev/null
+check "AGENT_OPS_DEFERRED_CAP=0 turns the backlog pass off" '[[ "$(calls)" == *"TRIAGE_DEFERRED_CAP=0 cve-triage" ]]'
+rm -f "$T/calls"
+printf 'AGENT_OPS_SCHEDULE=on\nAGENT_OPS_DEFERRED_CAP=40; rm -rf /\n' > "$T/.env"
+"$OPS/run-job.sh" cve-triage-daily >/dev/null
+check "non-numeric cap falls back to 40" '[[ "$(calls)" == *"TRIAGE_DEFERRED_CAP=40 cve-triage" ]]'
 rm -f "$T/calls"
 
 out="$("$OPS/run-job.sh" 'rm -rf /' 2>&1)"; rc=$?

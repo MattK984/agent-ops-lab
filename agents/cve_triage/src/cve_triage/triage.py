@@ -17,6 +17,8 @@ Checkpoint B:
 - persist_analyses: append-only rows in cve.analyses, with embedding and evidence
 - digest: markdown in cve.digests (and on stdout)
 - delivery (Q-2.1-05): TRIAGE_NOTIFY=p1 sends a Telegram alert when the run has new P1s (notify.py)
+- deferred pass (Q-2.1-05): TRIAGE_DEFERRED_CAP > 0 assesses that many backlog pairs after the run
+  (KEV, CVSS, oldest first), as its own run with a zero-width window
 
     python -m cve_triage.triage            # or: docker compose run --rm cve-triage
 """
@@ -68,6 +70,8 @@ class State(TypedDict, total=False):
     analyses: list[dict[str, Any]]        # rows written to cve.analyses (embedding stripped)
     stored_analyses: int
     digest: str
+    # deferred pass (Q-2.1-05 step 4)
+    backlog: dict[str, int]
 
 
 class Settings(TypedDict, total=False):
@@ -77,6 +81,8 @@ class Settings(TypedDict, total=False):
     price_in: float | None   # USD per million input tokens (TRIAGE_PRICE_IN_PER_MTOK)
     price_out: float | None  # USD per million output tokens (TRIAGE_PRICE_OUT_PER_MTOK)
 
+
+SOURCE_NVD, SOURCE_DEFERRED = "nvd", "deferred"
 
 DEFAULT_SETTINGS: Settings = {"min_cvss": 7.0, "cap": 40, "recall_k": 3, "price_in": None, "price_out": None}
 
@@ -106,7 +112,10 @@ def compute_window(store: Store, now: datetime | None = None, backfill_days: int
 
 def build_graph(store: Store, inventory: Inventory, fetch_pages: PageFetcher = nvd.iter_modified,
                 assessor: Assessor | None = None, embedder: Embedder | None = None,
-                settings: Settings | None = None):
+                settings: Settings | None = None, source: str = SOURCE_NVD, deferred_cap: int = 0):
+    """source "nvd": fetch the window from NVD (the daily run).
+    source "deferred": no NVD call; take the first `deferred_cap` pairs of the deferred backlog
+    (KEV, CVSS, age), re-match them against the current inventory and assess them."""
     cfg: Settings = {**DEFAULT_SETTINGS, **(settings or {})}
     model_name = getattr(assessor, "model", None) or "none"
     embeddings: dict[str, list[float]] = {}   # kept out of graph state, so traces stay small
@@ -118,6 +127,18 @@ def build_graph(store: Store, inventory: Inventory, fetch_pages: PageFetcher = n
             fetched += len(page)
             keep.extend(r for r in page if inventory.is_candidate(r))
         return {"fetched": fetched, "candidates": keep, "candidate_count": len(keep)}
+
+    def load_deferred(state: State) -> State:
+        backlog = store.deferred_backlog()
+        picked = backlog[:deferred_cap]
+        wanted = {(r["cve_id"], r["host_id"]) for r in picked}
+        raws = {r["cve_id"]: r["raw"] for r in picked}
+        normalized = [normalize(r) for r in raws.values()]
+        # re-match: the pair is only assessed if the host is still affected by today's inventory
+        matches = [m for n in normalized for m in match_cve(n, inventory) if (m.cve_id, m.host_id) in wanted]
+        return {"fetched": 0, "candidates": list(raws.values()), "candidate_count": len(raws),
+                "normalized": normalized, "matches": matches,
+                "backlog": {"before": len(backlog), "picked": len(picked)}}
 
     def normalize_node(state: State) -> State:
         return {"normalized": [normalize(r) for r in state["candidates"]]}
@@ -270,7 +291,10 @@ def build_graph(store: Store, inventory: Inventory, fetch_pages: PageFetcher = n
             "model": model_name,
             "prompt_version": PROMPT_VERSION,
             "langsmith_run_id": state.get("trace_id"),
+            "pass": source,
         }
+        if source == SOURCE_DEFERRED:
+            summary["backlog"] = dict(state.get("backlog", {}))
         return {"summary": summary}
 
     def digest(state: State) -> State:
@@ -279,15 +303,20 @@ def build_graph(store: Store, inventory: Inventory, fetch_pages: PageFetcher = n
         return {"digest": md}
 
     g = StateGraph(State)
-    for name, fn in [("fetch_nvd", fetch_nvd), ("normalize", normalize_node),
-                     ("match_inventory", match_inventory), ("persist", persist), ("select", select),
-                     ("recall", recall), ("assess", assess), ("guard", guard_node),
-                     ("persist_analyses", persist_analyses), ("summarize", summarize), ("digest", digest)]:
+    front = [("load_deferred", load_deferred)] if source == SOURCE_DEFERRED else \
+        [("fetch_nvd", fetch_nvd), ("normalize", normalize_node), ("match_inventory", match_inventory)]
+    for name, fn in front + [("persist", persist), ("select", select),
+                             ("recall", recall), ("assess", assess), ("guard", guard_node),
+                             ("persist_analyses", persist_analyses), ("summarize", summarize), ("digest", digest)]:
         g.add_node(name, fn)
-    g.add_edge(START, "fetch_nvd")
-    g.add_edge("fetch_nvd", "normalize")
-    g.add_edge("normalize", "match_inventory")
-    g.add_conditional_edges("match_inventory", route_matches, ["persist", "summarize"])
+    if source == SOURCE_DEFERRED:
+        g.add_edge(START, "load_deferred")
+        g.add_conditional_edges("load_deferred", route_matches, ["persist", "summarize"])
+    else:
+        g.add_edge(START, "fetch_nvd")
+        g.add_edge("fetch_nvd", "normalize")
+        g.add_edge("normalize", "match_inventory")
+        g.add_conditional_edges("match_inventory", route_matches, ["persist", "summarize"])
     # Neither model nor embedder: checkpoint-A behaviour (deterministic part only)
     g.add_conditional_edges("persist", lambda _: "select" if (assessor or embedder) else "summarize",
                             ["select", "summarize"])
@@ -305,17 +334,26 @@ def run(store: Store, inventory: Inventory, fetch_pages: PageFetcher = nvd.iter_
         *, now: datetime | None = None, backfill_days: int = 7,
         start_override: str | None = None, end_override: str | None = None,
         assessor: Assessor | None = None, embedder: Embedder | None = None,
-        settings: Settings | None = None) -> dict[str, Any]:
-    """One full run with bookkeeping in cve.runs. Returns the summary (digest under "digest")."""
-    start, end = compute_window(store, now, backfill_days, start_override, end_override)
+        settings: Settings | None = None, source: str = SOURCE_NVD, deferred_cap: int = 0) -> dict[str, Any]:
+    """One full run with bookkeeping in cve.runs. Returns the summary (digest under "digest").
+
+    source="deferred" is the backlog pass: a zero-width window at the last successful window end,
+    so it never moves where the next daily run starts reading NVD."""
+    if source == SOURCE_DEFERRED:
+        start = end = store.last_ok_window_end() or (now or datetime.now(UTC))
+        tags = ["q-2.1-05", "deferred-pass"]
+    else:
+        start, end = compute_window(store, now, backfill_days, start_override, end_override)
+        tags = ["q-2.1-04", "checkpoint-b"]
     run_id = store.start_run(start, end)
     trace_id = str(uuid.uuid4())
     try:
-        out = build_graph(store, inventory, fetch_pages, assessor, embedder, settings).invoke(
+        out = build_graph(store, inventory, fetch_pages, assessor, embedder, settings, source,
+                          deferred_cap).invoke(
             {"run_id": run_id, "window_start": start.isoformat(), "window_end": end.isoformat(),
              "trace_id": trace_id},
-            config={"run_name": "cve-triage", "run_id": trace_id,
-                    "tags": ["q-2.1-04", "checkpoint-b"], "metadata": {"db_run_id": run_id}},
+            config={"run_name": "cve-triage" if source == SOURCE_NVD else "cve-triage-deferred",
+                    "run_id": trace_id, "tags": tags, "metadata": {"db_run_id": run_id}},
         )
     except Exception as exc:
         store.finish_run(run_id, status="failed", langsmith_trace=trace_id,
@@ -326,6 +364,8 @@ def run(store: Store, inventory: Inventory, fetch_pages: PageFetcher = nvd.iter_
                      matches_found=s["by_result"].get(AFFECTED, 0) + s["by_result"].get(NEEDS_REVIEW, 0),
                      langsmith_trace=trace_id, cost_usd=s["usage"]["cost_usd"])
     s["digest"] = out.get("digest", "")
+    if source == SOURCE_DEFERRED:
+        s["backlog"]["left"] = len(store.deferred_backlog())
     return s
 
 
@@ -362,16 +402,27 @@ def main() -> None:
     notifier = notify.TelegramNotifier.from_env() if notify_mode != "off" else None
     if notify_mode != "off" and notifier is None:
         raise SystemExit("TRIAGE_NOTIFY is on but TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID are not set")
+    deferred_cap = int(os.getenv("TRIAGE_DEFERRED_CAP") or 0)
     store = PostgresStore()
+    embedder = FastEmbedder()
     delivery: dict[str, Any] = {"mode": notify_mode, "sent": False}
+    deferred: dict[str, Any] | None = None
+    deferred_error: str | None = None
     try:
         summary = run(store, inventory, backfill_days=int(os.getenv("TRIAGE_BACKFILL_DAYS", "7")),
                       start_override=os.getenv("TRIAGE_WINDOW_START") or None,
                       end_override=os.getenv("TRIAGE_WINDOW_END") or None,
-                      assessor=assessor, embedder=FastEmbedder(), settings=settings)
+                      assessor=assessor, embedder=embedder, settings=settings)
+        # Backlog pass (Q-2.1-05 step 4): own run row, own cap; a failure here keeps the main alert
+        if assessor is not None and deferred_cap > 0:
+            try:
+                deferred = run(store, inventory, assessor=assessor, embedder=embedder, settings=settings,
+                               source=SOURCE_DEFERRED, deferred_cap=deferred_cap)
+            except Exception as exc:  # recorded as a failed run by run()
+                deferred_error = f"{type(exc).__name__}: {exc}"[:500]
         if notifier is not None:
             delivery = notify.deliver_daily(summary, summary.get("digest", ""), notifier, notify_mode,
-                                            store.mark_digest_delivered)
+                                            store.mark_digest_delivered, deferred=deferred)
     finally:
         store.close()
         try:
@@ -381,12 +432,20 @@ def main() -> None:
         except ImportError:
             pass
     digest = summary.pop("digest", "")
+    if deferred is not None:
+        deferred_digest = deferred.pop("digest", "")
+        summary["deferred_pass"] = deferred
+        digest += "\n" + "-" * 72 + "\n" + deferred_digest
+    elif deferred_error:
+        summary["deferred_pass"] = {"error": deferred_error}
     summary["delivery"] = delivery
     print(json.dumps(summary, indent=2, default=str))
     if os.getenv("TRIAGE_PRINT_DIGEST", "true").lower() not in ("false", "0", "off"):
         print("\n" + "-" * 72 + "\n" + digest)
     if delivery.get("error"):
         raise SystemExit(3)  # run stored fine, delivery failed: visible as a failed job in systemd
+    if deferred_error:
+        raise SystemExit(4)  # main run + alert fine, backlog pass failed: failed job, host alert
 
 
 if __name__ == "__main__":

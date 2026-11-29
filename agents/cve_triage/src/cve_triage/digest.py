@@ -48,11 +48,17 @@ def render(summary: dict[str, Any], analyses: list[dict[str, Any]]) -> str:
     for rows in by_prio.values():
         rows.sort(key=lambda a: (-(a.get("cvss") or 0), a["host_id"], a["cve_id"]))
 
+    if s.get("pass") == "deferred":
+        b = s.get("backlog", {})
+        head = [f"# CVE triage digest · run {s['run_id']} · backlog pass", "",
+                f"Deferred pairs worked: {b.get('picked', 0)} of {b.get('before', 0)} (KEV, then CVSS, then oldest)"
+                " · no NVD fetch · Musterbank AG (synthetic estate)", ""]
+    else:
+        head = [f"# CVE triage digest · run {s['run_id']}", "",
+                f"Window {s['window_start'][:16]} → {s['window_end'][:16]} UTC · Musterbank AG (synthetic estate)",
+                ""]
     lines = [
-        f"# CVE triage digest · run {s['run_id']}",
-        "",
-        f"Window {s['window_start'][:16]} → {s['window_end'][:16]} UTC · Musterbank AG (synthetic estate)",
-        "",
+        *head,
         "| | |",
         "|---|---|",
         f"| CVEs read from NVD | {s.get('fetched', 0)} |",

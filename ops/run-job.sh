@@ -56,10 +56,13 @@ fi
 # Allow-list: job name -> compose arguments (after `docker compose run --rm -T`)
 case "$job" in
   # daily run: alert only if the run has new or changed P1s (cve_triage/notify.py)
-  cve-triage-daily) cmd=(-e TRIAGE_NOTIFY=p1 -e TRIAGE_PRINT_DIGEST=false cve-triage) ;;
+  # + backlog pass: AGENT_OPS_DEFERRED_CAP deferred pairs (default 40, 0 = off) after the run
+  cve-triage-daily)
+    dcap="$(env_value AGENT_OPS_DEFERRED_CAP)"
+    [[ "$dcap" =~ ^[0-9]+$ ]] || dcap=40
+    cmd=(-e TRIAGE_NOTIFY=p1 -e TRIAGE_PRINT_DIGEST=false -e "TRIAGE_DEFERRED_CAP=$dcap" cve-triage) ;;
   # weekly digest: current state + the week's activity, always delivered (cve_triage/weekly.py)
   cve-digest-weekly) cmd=(-e TRIAGE_NOTIFY=always -e TRIAGE_PRINT_DIGEST=false cve-triage python -m cve_triage.weekly) ;;
-  # added in step 4 of Q-2.1-05: cve-triage-deferred
   *)
     log "job=$job result=refused reason=unknown-job"
     exit 2
