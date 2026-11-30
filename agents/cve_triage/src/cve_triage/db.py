@@ -66,16 +66,53 @@ PRIVILEGE_FLAGS = ("superuser", "createrole", "createdb", "bypassrls", "owns_dat
                    "create_on_database", "create_on_schema")
 
 
+# Every relation in schema `cve`: who owns it, and which grants could change or remove rows.
+# Sequences only count for ownership (the privilege columns are NULL for them).
+TABLES_SQL = """
+SELECT c.relname::text,
+       pg_has_role(current_user, c.relowner, 'MEMBER'),
+       CASE WHEN c.relkind IN ('r', 'p') THEN has_table_privilege(c.oid, 'DELETE') END,
+       CASE WHEN c.relkind IN ('r', 'p') THEN has_table_privilege(c.oid, 'TRUNCATE') END,
+       CASE WHEN c.relkind IN ('r', 'p') THEN has_table_privilege(c.oid, 'UPDATE') END,
+       CASE WHEN c.relkind IN ('r', 'p') THEN has_table_privilege(c.oid, 'TRIGGER') END
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = 'cve' AND c.relkind IN ('r', 'p', 'S', 'v', 'm', 'f')
+ ORDER BY 1
+"""
+# Append-only tables: INSERT and SELECT only. TRUNCATE matters on its own, because the
+# row-level trigger on cve.analyses does not fire for it.
+APPEND_ONLY = ("analyses", "matches")
+TRIGGER_SQL = """
+SELECT EXISTS (SELECT 1 FROM pg_trigger t
+                WHERE t.tgrelid = to_regclass('cve.analyses')
+                  AND t.tgname = 'analyses_append_only' AND t.tgenabled <> 'D')
+"""
+
+
 def require_least_privilege(conn: Any) -> str:
-    """Check the connected role before any work: no superuser, no role/db creation, not the owner of
-    the database or the `cve` schema, no CREATE (DDL). Returns the role name; exits loudly otherwise."""
+    """Check the connected role before any work. Refused: superuser, role/db creation, BYPASSRLS,
+    owning the database, the `cve` schema or any relation in it, CREATE (DDL), DELETE / TRUNCATE /
+    TRIGGER on any cve table, UPDATE on the append-only tables, or a missing/disabled append-only
+    trigger. Returns the role name; exits loudly otherwise."""
     with conn.cursor() as cur:
         cur.execute(PRIVILEGE_SQL)
         user, *flags = cur.fetchone()
-    bad = [name for name, on in zip(PRIVILEGE_FLAGS, flags) if on]
+        bad = [name for name, on in zip(PRIVILEGE_FLAGS, flags) if on]
+        cur.execute(TABLES_SQL)
+        for rel, owns, delete, truncate, update, trigger in cur.fetchall():
+            if owns:
+                bad.append(f"owns cve.{rel}")
+            bad += [f"{priv} on cve.{rel}" for priv, on in
+                    (("DELETE", delete), ("TRUNCATE", truncate), ("TRIGGER", trigger)) if on]
+            if update and rel in APPEND_ONLY:
+                bad.append(f"UPDATE on cve.{rel}")
+        cur.execute(TRIGGER_SQL)
+        if not cur.fetchone()[0]:
+            bad.append("trigger analyses_append_only on cve.analyses missing or disabled")
     if bad:
         raise SystemExit(f"refusing to start: role {user!r} breaks least privilege ({', '.join(bad)}). "
-                         "Connect as the dedicated agent role (CVE_AGENT_USER), never as the owner.")
+                         "Connect as the dedicated agent role (CVE_AGENT_USER), never as the owner; "
+                         "grants: db/migrations/002_cve_agent_role.sql.")
     return user
 
 

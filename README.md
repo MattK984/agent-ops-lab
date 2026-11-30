@@ -85,15 +85,23 @@ Requires Docker with the Compose plugin, plus an NVD API key, a LangSmith key an
 ```bash
 git clone https://github.com/MattK984/agent-ops-lab.git
 cd agent-ops-lab
-cp .env.example .env && chmod 600 .env   # set POSTGRES_PASSWORD and the API keys
+cp .env.example .env && chmod 600 .env
+# set POSTGRES_PASSWORD and the API keys in .env, then give the agent role its own password
+# (hex survives shell sourcing; Compose refuses to run while CVE_AGENT_USER/PASSWORD are unset):
+sed -i.bak "s/^CVE_AGENT_PASSWORD=.*/CVE_AGENT_PASSWORD=$(openssl rand -hex 24)/" .env && rm .env.bak   # GNU + BSD sed
 docker compose up -d
 docker compose ps                        # postgres should show (healthy)
 ```
 
-On a fresh volume the `cve` schema is created automatically. Then create the agent role and run the agent once:
+On a fresh volume the `cve` schema is created automatically. Then create the agent role and run the agent once; it refuses to start as the owner or as any role that could alter the audit tables:
 
 ```bash
-# least-privilege role (see docs/cve-triage/checkpoint-b.md §2 for the full command)
+# least-privilege role from CVE_AGENT_USER / CVE_AGENT_PASSWORD (idempotent; re-running rotates the password)
+AU=$(grep '^CVE_AGENT_USER=' .env | cut -d= -f2-); AP=$(grep '^CVE_AGENT_PASSWORD=' .env | cut -d= -f2-)
+for f in db/migrations/002_cve_agent_role.sql db/migrations/003_weekly_digests.sql; do
+  docker compose exec -T postgres sh -c \
+    'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v agent_user="$1" -v agent_pw="$2"' _ "$AU" "$AP" < "$f"
+done; unset AP
 docker compose build cve-triage
 docker compose run --rm cve-triage       # prints the JSON summary, then the digest
 ```

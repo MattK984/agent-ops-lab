@@ -153,19 +153,29 @@ def test_startup_with_agent_credentials_passes(monkeypatch):
     db.require_agent_credentials()
 
 
-class FakeConn:
-    """Answers the privilege query with one row."""
+AGENT_TABLES = {  # what db/migrations/002 + 003 grant cve_agent: (owns, delete, truncate, update, trigger)
+    "analyses": (False, False, False, False, False), "matches": (False, False, False, False, False),
+    "runs": (False, False, False, True, False), "cves": (False, False, False, True, False),
+    "digests": (False, False, False, False, False), "weekly_digests": (False, False, False, False, False),
+    "runs_id_seq": (False, None, None, None, None),
+}
 
-    def __init__(self, **flags):
+
+class FakeConn:
+    """Answers the three privilege queries: role flags, cve relations, the append-only trigger."""
+
+    def __init__(self, tables=None, trigger=True, **flags):
         self.row = {"current_user": "cve_agent", "superuser": False, "createrole": False, "createdb": False,
                     "bypassrls": False, "owns_database": False, "owns_schema": False, "create_on_database": False,
                     "create_on_schema": False, **flags}
+        self.tables = {**AGENT_TABLES, **(tables or {})}
+        self.trigger = trigger
 
     def cursor(self):
         conn = self
 
         class Cur:
-            description = [(k,) for k in conn.row]
+            sql = ""
 
             def __enter__(self):
                 return self
@@ -174,10 +184,15 @@ class FakeConn:
                 return False
 
             def execute(self, sql, params=None):
-                pass
+                self.sql = sql
 
             def fetchone(self):
+                if "pg_trigger" in self.sql:
+                    return (conn.trigger,)
                 return tuple(conn.row.values())
+
+            def fetchall(self):
+                return [(name, *flags) for name, flags in conn.tables.items()]
         return Cur()
 
 
@@ -186,6 +201,28 @@ class FakeConn:
 def test_owner_or_privileged_role_is_refused(flag):
     with pytest.raises(SystemExit, match="least privilege"):
         db.require_least_privilege(FakeConn(current_user="agent_ops", **{flag: True}))
+
+
+@pytest.mark.parametrize("table,flags,why", [
+    ("analyses", (True, False, False, False, False), "owns cve.analyses"),
+    ("analyses", (False, True, False, False, False), "DELETE on cve.analyses"),
+    ("analyses", (False, False, True, False, False), "TRUNCATE on cve.analyses"),
+    ("analyses", (False, False, False, True, False), "UPDATE on cve.analyses"),
+    ("analyses", (False, False, False, False, True), "TRIGGER on cve.analyses"),
+    ("matches", (False, False, False, True, False), "UPDATE on cve.matches"),
+    ("runs", (False, True, False, True, False), "DELETE on cve.runs"),
+    ("cves", (False, False, True, True, False), "TRUNCATE on cve.cves"),
+    ("runs_id_seq", (True, None, None, None, None), "owns cve.runs_id_seq"),
+])
+def test_role_that_could_alter_audit_data_is_refused(table, flags, why):
+    """Review of Q-2.1-08: role flags alone miss table ownership and table grants."""
+    with pytest.raises(SystemExit, match=why.replace(".", r"\.")):
+        db.require_least_privilege(FakeConn(tables={table: flags}))
+
+
+def test_missing_append_only_trigger_is_refused():
+    with pytest.raises(SystemExit, match="analyses_append_only"):
+        db.require_least_privilege(FakeConn(trigger=False))
 
 
 def test_agent_role_is_accepted():
