@@ -36,6 +36,49 @@ def _vec(v: list[float] | None) -> str | None:
     return None if v is None else "[" + ",".join(f"{x:.7g}" for x in v) + "]"
 
 
+# ---------------------------------------------------------------- least privilege (Q-2.1-08)
+
+def require_agent_credentials() -> None:
+    """Refuse to start without the dedicated agent login (CVE_AGENT_USER / CVE_AGENT_PASSWORD in .env,
+    passed as PGUSER / PGPASSWORD by compose.yaml). DATABASE_URL is for tests and admin work only;
+    the database check below still applies to it."""
+    if os.getenv("DATABASE_URL"):
+        return
+    if not (os.getenv("PGUSER") or "").strip() or not os.getenv("PGPASSWORD"):
+        raise SystemExit("refusing to start: no agent database credentials. Set CVE_AGENT_USER and "
+                         "CVE_AGENT_PASSWORD in .env (role from db/migrations/002_cve_agent_role.sql); "
+                         "the agent never connects as the database owner.")
+
+
+PRIVILEGE_SQL = """
+SELECT current_user::text,
+       r.rolsuper, r.rolcreaterole, r.rolcreatedb, r.rolbypassrls,
+       pg_has_role(current_user, d.datdba, 'MEMBER'),
+       coalesce(pg_has_role(current_user, n.nspowner, 'MEMBER'), false),
+       has_database_privilege(current_database(), 'CREATE'),
+       coalesce(has_schema_privilege(n.oid, 'CREATE'), false)
+  FROM pg_roles r
+  JOIN pg_database d ON d.datname = current_database()
+  LEFT JOIN pg_namespace n ON n.nspname = 'cve'
+ WHERE r.rolname = current_user
+"""
+PRIVILEGE_FLAGS = ("superuser", "createrole", "createdb", "bypassrls", "owns_database", "owns_schema",
+                   "create_on_database", "create_on_schema")
+
+
+def require_least_privilege(conn: Any) -> str:
+    """Check the connected role before any work: no superuser, no role/db creation, not the owner of
+    the database or the `cve` schema, no CREATE (DDL). Returns the role name; exits loudly otherwise."""
+    with conn.cursor() as cur:
+        cur.execute(PRIVILEGE_SQL)
+        user, *flags = cur.fetchone()
+    bad = [name for name, on in zip(PRIVILEGE_FLAGS, flags) if on]
+    if bad:
+        raise SystemExit(f"refusing to start: role {user!r} breaks least privilege ({', '.join(bad)}). "
+                         "Connect as the dedicated agent role (CVE_AGENT_USER), never as the owner.")
+    return user
+
+
 ANALYSIS_COLUMNS = ("run_id", "cve_id", "host_id", "rule_priority", "final_priority", "rationale",
                     "recommended_action", "evidence", "guard_result", "needs_review", "model",
                     "prompt_version", "langsmith_run_id", "embedding")

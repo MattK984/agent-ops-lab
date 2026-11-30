@@ -23,6 +23,8 @@ from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from cve_triage.digest import action
+
 PRIOS = ("P1", "P2", "P3", "P4")
 TOP_P2 = 15
 MAX_P1_ROWS = 50
@@ -163,7 +165,7 @@ def render(d: dict[str, Any]) -> str:
         for r in p1[:MAX_P1_ROWS]:
             lines.append(f"| {r['host_id']} | [{r['cve_id']}](https://nvd.nist.gov/vuln/detail/{r['cve_id']}) | "
                          f"{r['cvss'] if r['cvss'] is not None else '–'} | {'KEV' if r['kev'] else ''} | "
-                         f"{r['created_at'].astimezone(UTC):%m-%d} | {_how(r)} | {_cell(r['recommended_action'])} |")
+                         f"{r['created_at'].astimezone(UTC):%m-%d} | {_how(r)} | {_cell(action(r))} |")
         if len(p1) > MAX_P1_ROWS:
             lines.append(f"\n… {len(p1) - MAX_P1_ROWS} more P1 rows (see cve.analyses).")
     else:
@@ -179,7 +181,7 @@ def render(d: dict[str, Any]) -> str:
             for r in top:
                 lines.append(f"| {r['host_id']} | [{r['cve_id']}](https://nvd.nist.gov/vuln/detail/{r['cve_id']}) | "
                              f"{r['cvss'] if r['cvss'] is not None else '–'} | {'KEV' if r['kev'] else ''} | "
-                             f"{_how(r)} | {_cell(r['recommended_action'])} |")
+                             f"{_how(r)} | {_cell(action(r))} |")
         per_host = Counter(r["host_id"] for r in p2)
         lines += ["", "Per host: " + " · ".join(f"{h} {n}" for h, n in sorted(per_host.items()))]
     else:
@@ -267,7 +269,9 @@ def main() -> None:
     import psycopg
 
     from cve_triage import notify
+    from cve_triage.db import require_agent_credentials, require_least_privilege
 
+    require_agent_credentials()
     mode = notify.mode_from_env()
     notifier = notify.TelegramNotifier.from_env() if mode != "off" else None
     if mode != "off" and notifier is None:
@@ -276,6 +280,7 @@ def main() -> None:
     open_days = int(os.getenv("WEEKLY_OPEN_DAYS") or 30)
     end = datetime.fromisoformat(os.environ["WEEKLY_END"]) if os.getenv("WEEKLY_END") else datetime.now(UTC)
     with psycopg.connect(os.getenv("DATABASE_URL", ""), autocommit=True) as conn:
+        require_least_privilege(conn)
         d = load(conn, end, days, open_days)
         md = render(d)
         digest_id = save(conn, d, md)

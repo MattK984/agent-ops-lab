@@ -31,7 +31,7 @@ flowchart LR
   P --> D[digest]
 ```
 
-The split matters: **code decides *whether* a machine is affected; the model only helps decide *how urgent* it is.** The guard stops it from inventing findings or lowering a priority without a documented compensating control.
+The split matters: **code decides *whether* a machine is affected; the model only helps decide *how urgent* it is.** The guard stops it from inventing findings or lowering a priority without a documented compensating control. A rejected answer never reaches the operator: alerts and digests show the rule priority and "model output rejected"; the raw answer is kept in the evidence for audit.
 
 ### How the four questions are answered today
 
@@ -70,7 +70,7 @@ Details: [product brief](docs/cve-triage/product-brief.md) · [checkpoint A runb
 - **Isolation.** Own Compose project, network, volumes and secrets. It shares a host with other workloads and must never touch them.
 - **No public surface.** No published ports. Admin access via SSH/Tailscale only.
 - **Resource limits on every container.** A looping agent hits its own ceiling, not the host's.
-- **Least privilege.** `.env` is `chmod 600`. Agents connect with their own database role, not the owner. No exchange, brokerage or payment keys in this stack, ever.
+- **Least privilege.** `.env` is `chmod 600`. Agents connect with their own database role, not the owner; the CVE agent refuses to start without it or when the role could own or change the schema. No exchange, brokerage or payment keys in this stack, ever.
 - **Deterministic before probabilistic.** Code decides facts (is this host affected?); the model only judges, and a guard checks the judgement.
 - **Append-only audit.** Analyses are never updated or deleted; a re-assessment is a new row.
 - **Human approval before side effects.** Agents draft; a person approves anything that leaves the system (enforced in the graph from cycle 2.4 on).

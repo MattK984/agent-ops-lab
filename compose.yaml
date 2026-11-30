@@ -96,12 +96,13 @@ services:
       HOME: /tmp
       WEEKLY_OPEN_DAYS: ${WEEKLY_OPEN_DAYS:-30}
       # libpq variables: no connection URL, so special characters in the password are safe.
-      # Least privilege: the dedicated role from db/migrations/002_cve_agent_role.sql;
-      # falls back to the owner until CVE_AGENT_USER is set in .env.
+      # Least privilege (Q-2.1-08): only the dedicated role from db/migrations/002_cve_agent_role.sql,
+      # never the owner. Compose refuses to start without it, and the agent checks the role again
+      # before any work (cve_triage.db.require_least_privilege).
       PGHOST: postgres
       PGPORT: "5432"
-      PGUSER: ${CVE_AGENT_USER:-${POSTGRES_USER}}
-      PGPASSWORD: ${CVE_AGENT_PASSWORD:-${POSTGRES_PASSWORD}}
+      PGUSER: ${CVE_AGENT_USER:?set CVE_AGENT_USER in .env (dedicated agent role, not the owner)}
+      PGPASSWORD: ${CVE_AGENT_PASSWORD:?set CVE_AGENT_PASSWORD in .env}
       PGDATABASE: ${POSTGRES_DB:-agent_ops}
     volumes:
       # Edit the inventory without rebuilding the image

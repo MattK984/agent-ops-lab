@@ -213,15 +213,22 @@ def build_graph(store: Store, inventory: Inventory, fetch_pages: PageFetcher = n
                               allowed_cve_ids={r["cve_id"] for r in c.recalled})
                 rationale = (a.rationale.strip() if a and g.result != "rejected" else "") or \
                     f"Rule priority kept: {c.rule_reason}. Model output rejected by guard."
+                rejected = g.result == "rejected"
                 evidence = {**base_evidence,
                             "model_priority": a.priority if a else None,
                             "cited_fields": a.cited_fields if a else [],
                             "compensating_control": a.compensating_control if a else None,
                             "guard_reasons": g.reasons, "model_error": o.error,
                             "tokens": {"input": o.input_tokens, "output": o.output_tokens}}
+                if rejected and a is not None:
+                    # Q-2.1-08: a rejected answer is kept for audit only, never in the columns
+                    # that operator output (alert, daily and weekly digest) reads
+                    evidence["rejected_output"] = {"cve_id": a.cve_id, "host_id": a.host_id,
+                                                   "priority": a.priority, "rationale": a.rationale,
+                                                   "recommended_action": a.recommended_action}
                 rows.append(dict(final_priority=g.final_priority, guard_result=g.result,
                                  needs_review=g.needs_review, rationale=rationale,
-                                 recommended_action=a.recommended_action if a else None,
+                                 recommended_action=None if rejected or a is None else a.recommended_action,
                                  model=model_name, evidence=evidence, _c=c))
             else:
                 why = ("over the LLM cap for this run" if assessor is not None
@@ -283,7 +290,8 @@ def build_graph(store: Store, inventory: Inventory, fetch_pages: PageFetcher = n
             "p1": sorted(({"host_id": a["host_id"], "cve_id": a["cve_id"],
                            "cvss": a["evidence"].get("cvss"), "kev": bool(a["evidence"].get("kev")),
                            "route": a["evidence"].get("route", "llm"), "rule_priority": a["rule_priority"],
-                           "action": a.get("recommended_action")}
+                           "guard_result": a["guard_result"], "rejected": a["guard_result"] == "rejected",
+                           "action": None if a["guard_result"] == "rejected" else a.get("recommended_action")}
                           for a in analyses if a["final_priority"] == "P1"),
                          key=lambda r: (-(r["cvss"] or 0), r["host_id"], r["cve_id"])),
             "stored_analyses": state.get("stored_analyses", 0),
@@ -376,7 +384,9 @@ def _float_env(name: str) -> float | None:
 
 def main() -> None:
     from cve_triage.assess import PROVIDERS, LLMAssessor
-    from cve_triage.db import PostgresStore
+    from cve_triage.db import PostgresStore, require_agent_credentials, require_least_privilege
+
+    require_agent_credentials()
     from cve_triage.memory import FastEmbedder
 
     inventory = Inventory.load(os.getenv("CVE_INVENTORY") or DEFAULT_INVENTORY)
@@ -404,6 +414,11 @@ def main() -> None:
         raise SystemExit("TRIAGE_NOTIFY is on but TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID are not set")
     deferred_cap = int(os.getenv("TRIAGE_DEFERRED_CAP") or 0)
     store = PostgresStore()
+    try:
+        require_least_privilege(store.conn)
+    except SystemExit:
+        store.close()
+        raise
     embedder = FastEmbedder()
     delivery: dict[str, Any] = {"mode": notify_mode, "sent": False}
     deferred: dict[str, Any] | None = None

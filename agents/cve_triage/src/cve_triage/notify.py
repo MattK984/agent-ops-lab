@@ -98,7 +98,10 @@ def daily_alert(summary: dict[str, Any]) -> str:
         lines.append(f"• <b>{_e(r['host_id'])}</b> "
                      f"<a href=\"https://nvd.nist.gov/vuln/detail/{_e(r['cve_id'])}\">{_e(r['cve_id'])}</a> "
                      f"CVSS {_e(r.get('cvss'))}" + (f" · {_e(tags)}" if tags else ""))
-        if r.get("action"):
+        if r.get("rejected") or r.get("guard_result") == "rejected":
+            # Q-2.1-08: never the rejected model text, only the rule floor
+            lines.append(f"  ↳ model output rejected · rule floor {_e(r.get('rule_priority') or 'P1')}")
+        elif r.get("action"):
             act = " ".join(str(r["action"]).split())
             lines.append(f"  ↳ {_e(act[:160] + ('…' if len(act) > 160 else ''))}")
     if len(p1) > MAX_P1_ROWS:

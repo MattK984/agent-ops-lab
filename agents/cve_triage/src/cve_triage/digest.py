@@ -26,6 +26,14 @@ def _guard(a: dict[str, Any]) -> str:
     return g
 
 
+def action(a: dict[str, Any]) -> str:
+    """What operator output shows as the action. A guard-rejected model answer is never shown
+    (Q-2.1-08), also for rows stored before the fix that still carry it in the column."""
+    if a.get("guard_result") == "rejected":
+        return f"model output rejected · rule floor {a.get('rule_priority') or a.get('final_priority')}"
+    return a.get("recommended_action") or ""
+
+
 def _cell(s: Any, n: int = 160) -> str:
     s = " ".join(str(s or "").split()).replace("|", "/")
     return s if len(s) <= n else s[: n - 1] + "…"
@@ -106,7 +114,7 @@ def render(summary: dict[str, Any], analyses: list[dict[str, Any]]) -> str:
         for a in assessed:
             lines.append(f"| {a['host_id']} | [{a['cve_id']}](https://nvd.nist.gov/vuln/detail/{a['cve_id']}) | "
                          f"{a.get('cvss') if a.get('cvss') is not None else '–'} | {_kev(a)} | "
-                         f"{_cell(a.get('recommended_action'))} | {_guard(a)} |")
+                         f"{_cell(action(a))} | {_guard(a)} |")
         lines += lines_after
 
     low = [a for p in ("P3", "P4") for a in by_prio.get(p, [])]
