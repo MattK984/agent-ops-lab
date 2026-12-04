@@ -436,8 +436,14 @@ def main() -> None:
             except Exception as exc:  # recorded as a failed run by run()
                 deferred_error = f"{type(exc).__name__}: {exc}"[:500]
         if notifier is not None:
+            # Q-2.1-09: stored in cve.notifications first; older pending ones are resent before it
+            from cve_triage import weekly
+
             delivery = notify.deliver_daily(summary, summary.get("digest", ""), notifier, notify_mode,
-                                            store.mark_digest_delivered, deferred=deferred)
+                                            store.mark_digest_delivered, deferred=deferred,
+                                            outbox=notify.PostgresOutbox(store.conn),
+                                            marks={"daily": store.mark_digest_delivered,
+                                                   "weekly": lambda i: weekly.mark_delivered(store.conn, i)})
     finally:
         store.close()
         try:
@@ -457,8 +463,9 @@ def main() -> None:
     print(json.dumps(summary, indent=2, default=str))
     if os.getenv("TRIAGE_PRINT_DIGEST", "true").lower() not in ("false", "0", "off"):
         print("\n" + "-" * 72 + "\n" + digest)
-    if delivery.get("error"):
-        raise SystemExit(3)  # run stored fine, delivery failed: visible as a failed job in systemd
+    if delivery.get("error") or (delivery.get("retried") or {}).get("failed"):
+        # run stored fine, a send failed (kept pending) or an older one gave up: failed job in systemd
+        raise SystemExit(3)
     if deferred_error:
         raise SystemExit(4)  # main run + alert fine, backlog pass failed: failed job, host alert
 

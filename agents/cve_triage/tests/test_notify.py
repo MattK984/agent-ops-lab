@@ -111,7 +111,8 @@ def test_api_error_is_reported_without_token_and_not_marked():
 def test_network_error_never_leaks_the_url():
     api = Api(raise_exc=httpx.ConnectError(f"cannot reach https://api.telegram.org/bot{TOKEN}/sendDocument"))
     res = notify.deliver_daily(summary([p1row()]), "# d", api.notifier(), "p1")
-    assert res == {"mode": "p1", "sent": False, "error": "telegram sendDocument: ConnectError"}
+    assert res["sent"] is False and res["error"] == "telegram sendDocument: ConnectError"
+    assert TOKEN not in str(res)
 
 
 def test_run_summary_lists_new_p1_rows(inv):  # noqa: F811

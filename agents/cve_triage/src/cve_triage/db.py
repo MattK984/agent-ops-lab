@@ -116,6 +116,14 @@ def require_least_privilege(conn: Any) -> str:
     return user
 
 
+def mark_digest_delivered(conn: Any, run_id: int) -> None:
+    """Set cve.digests.delivered_at; cve_agent may UPDATE only this column (002_cve_agent_role.sql).
+    Module-level so the weekly job and `notify --retry` can use it on their own connection."""
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute("UPDATE cve.digests SET delivered_at = now() WHERE run_id = %s AND delivered_at IS NULL",
+                    (run_id,))
+
+
 ANALYSIS_COLUMNS = ("run_id", "cve_id", "host_id", "rule_priority", "final_priority", "rationale",
                     "recommended_action", "evidence", "guard_result", "needs_review", "model",
                     "prompt_version", "langsmith_run_id", "embedding")
@@ -302,10 +310,7 @@ class PostgresStore:
             cur.execute("INSERT INTO cve.digests (run_id, markdown) VALUES (%s, %s)", (run_id, markdown))
 
     def mark_digest_delivered(self, run_id):
-        # cve_agent may UPDATE only this column (db/migrations/002_cve_agent_role.sql)
-        with self.conn.transaction(), self.conn.cursor() as cur:
-            cur.execute("UPDATE cve.digests SET delivered_at = now() WHERE run_id = %s AND delivered_at IS NULL",
-                        (run_id,))
+        mark_digest_delivered(self.conn, run_id)
 
 
 class MemoryStore:

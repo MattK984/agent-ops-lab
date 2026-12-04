@@ -9,7 +9,13 @@ as a .md attachment. Only TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are read. The 
 of every Bot API URL, so errors are reported by type and API description only, never with the
 request URL.
 
+Delivery is recoverable (Q-2.1-09): every alert is stored in the outbox (cve.notifications)
+before it is sent. Each run first resends whatever is still pending, from the stored text, so no
+model call is repeated. After 2 failed attempts a notification is `failed` and the next alert
+carries a warning line (on a quiet day in p1 mode that warning is sent on its own).
+
     python -m cve_triage.notify --test     # one test message to the configured chat
+    python -m cve_triage.notify --retry    # resend pending notifications now (any TRIAGE_NOTIFY mode)
 """
 
 from __future__ import annotations
@@ -21,6 +27,8 @@ from collections.abc import Callable
 from typing import Any
 
 import httpx
+
+from cve_triage.outbox import MAX_ATTEMPTS, MemoryOutbox, Outbox, PostgresOutbox
 
 API = "https://api.telegram.org"
 MODES = ("off", "p1", "always")
@@ -122,7 +130,71 @@ def daily_alert(summary: dict[str, Any]) -> str:
     cost = (s.get("usage") or {}).get("cost_usd")
     if cost is not None:
         lines.append(f"Cost ${cost:.4f}")
+    lines += failure_lines(s.get("undelivered") or [])
     return "\n".join(lines)
+
+
+def _what(n: dict[str, Any]) -> str:
+    refs = ", ".join(str(r) for r in n["ref_ids"])
+    return f"daily alert of run {refs}" if n["kind"] == "daily" else f"weekly digest #{refs}"
+
+
+def failure_lines(failed: list[dict[str, Any]]) -> list[str]:
+    """Q-2.1-09: notifications that gave up after MAX_ATTEMPTS, named once in the next alert."""
+    if not failed:
+        return []
+    out = ["", (f"⚠️ <b>{len(failed)} undelivered notification{'s' if len(failed) > 1 else ''}</b> "
+                f"(gave up after {MAX_ATTEMPTS} attempts; stored in cve.notifications)")]
+    for n in failed[:5]:
+        out.append(f"• {_e(_what(n))} · created {_e(str(n.get('created_at') or '')[:16])} · "
+                   f"{_e(str(n.get('last_error') or '')[:120])}")
+    if len(failed) > 5:
+        out.append(f"… and {len(failed) - 5} more")
+    return out
+
+
+def _send(notifier: TelegramNotifier, caption: str, filename: str, document: str) -> int:
+    """One alert: caption on the file if it fits, otherwise message + file. Returns the alert's message_id.
+    If the message goes out and the file fails, a retry sends both again (a duplicate beats a gap)."""
+    if len(caption) <= MAX_CAPTION:
+        return notifier.send_document(filename, document.encode(), caption)
+    mid = notifier.send_message(caption)
+    notifier.send_document(filename, document.encode())
+    return mid
+
+
+def _flush(outbox: Outbox, notifier: TelegramNotifier, marks: dict[str, Callable[[int], None] | None],
+           only: int | None = None) -> tuple[dict[str, int], dict[int, str | None]]:
+    """Send every pending notification (or just `only`), oldest first, one attempt each.
+    Returns counts and {id: error or None}."""
+    counts: dict[str, int] = {"sent": 0, "failed": 0, "pending": 0}
+    results: dict[int, str | None] = {}
+    for n in outbox.pending():
+        if only is not None and n["id"] != only:
+            continue
+        try:
+            mid = _send(notifier, n["caption"], n["filename"], n["document"])
+        except NotifyError as exc:
+            give_up = n["attempts"] + 1 >= MAX_ATTEMPTS
+            outbox.record(n["id"], error=str(exc), give_up=give_up)
+            counts["failed" if give_up else "pending"] += 1
+            results[n["id"]] = str(exc)
+            continue
+        outbox.record(n["id"], message_id=mid)
+        mark = marks.get(n["kind"])
+        if mark:
+            for rid in n["ref_ids"]:
+                mark(rid)
+        counts["sent"] += 1
+        results[n["id"]] = None
+    return counts, results
+
+
+def retry(outbox: Outbox, notifier: TelegramNotifier,
+          marks: dict[str, Callable[[int], None] | None]) -> dict[str, int]:
+    """Resend what is pending from the stored text (no model call). Counts: sent now, given up
+    (now `failed`), still pending."""
+    return _flush(outbox, notifier, marks)[0]
 
 
 def _total_cost(*summaries: dict[str, Any]) -> float | None:
@@ -151,31 +223,65 @@ def combine(summary: dict[str, Any], digest_md: str, deferred: dict[str, Any] | 
 
 def deliver_daily(summary: dict[str, Any], digest_md: str, notifier: TelegramNotifier, mode: str,
                   mark_delivered: Callable[[int], None] | None = None,
-                  deferred: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Send the alert (+ digest file) if the mode asks for it. Never raises: the runs are already stored.
-    `deferred` is the summary of the same morning's backlog pass (P1s from it count for p1 mode)."""
+                  deferred: dict[str, Any] | None = None, outbox: Outbox | None = None,
+                  marks: dict[str, Callable[[int], None] | None] | None = None) -> dict[str, Any]:
+    """Resend anything pending, then store and send today's alert (+ digest file) if the mode asks for
+    it. Never raises on a failed send: the runs are already stored and the alert stays pending.
+    `deferred` is the summary of the same morning's backlog pass (P1s from it count for p1 mode).
+    `marks` maps outbox kinds to their delivered-marker (default: daily -> mark_delivered)."""
+    outbox = outbox if outbox is not None else MemoryOutbox()
+    marks = marks if marks is not None else {"daily": mark_delivered}
     summary, digest_md, run_ids = combine(summary, digest_md, deferred)
     p1 = len(summary.get("p1") or [])
-    if mode == "off" or (mode == "p1" and p1 == 0):
-        return {"mode": mode, "sent": False, "reason": "no new P1" if mode == "p1" else "off"}
+    retried = _flush(outbox, notifier, marks)[0] if outbox.pending() else None   # older first
+    failed = outbox.unreported_failures() if mode != "off" else []
+    res: dict[str, Any] = {"mode": mode}
+    # a quiet day in p1 mode stays quiet unless a notification gave up: that must not vanish
+    if mode == "off" or (mode == "p1" and p1 == 0 and not failed):
+        res.update(sent=False, reason="no new P1" if mode == "p1" else "off")
+    else:
+        nid = outbox.add("daily", run_ids, daily_alert({**summary, "undelivered": failed}),
+                         f"cve-digest-run-{summary['run_id']}.md", digest_md)
+        outbox.mark_reported([n["id"] for n in failed])   # the stored alert carries the warning
+        error = _flush(outbox, notifier, marks, only=nid)[1][nid]
+        res.update(sent=True, p1=p1) if error is None else res.update(sent=False, error=error, notification_id=nid)
+    if retried:
+        res["retried"] = retried
+    return res
+
+
+def retry_main() -> None:
+    """`--retry`: resend pending notifications now, as the agent role, whatever TRIAGE_NOTIFY says."""
+    import json
+
+    from cve_triage import weekly
+    from cve_triage.db import PostgresStore, require_agent_credentials, require_least_privilege
+
+    n = TelegramNotifier.from_env()
+    if n is None:
+        raise SystemExit("TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID are not set")
+    require_agent_credentials()
+    store = PostgresStore()
     try:
-        text = daily_alert(summary)
-        if len(text) <= MAX_CAPTION:
-            notifier.send_document(f"cve-digest-run-{summary['run_id']}.md", digest_md.encode(), text)
-        else:
-            notifier.send_message(text)
-            notifier.send_document(f"cve-digest-run-{summary['run_id']}.md", digest_md.encode())
-        if mark_delivered:
-            for rid in run_ids:
-                mark_delivered(rid)
-        return {"mode": mode, "sent": True, "p1": p1}
-    except NotifyError as exc:
-        return {"mode": mode, "sent": False, "error": str(exc)}
+        require_least_privilege(store.conn)
+        box = PostgresOutbox(store.conn)
+        res = retry(box, n, {"daily": store.mark_digest_delivered,
+                             "weekly": lambda i: weekly.mark_delivered(store.conn, i)})
+        failed = box.unreported_failures()
+    finally:
+        store.close()
+    print(json.dumps({**res, "undelivered": [{"id": f["id"], "what": _what(f), "error": f["last_error"]}
+                                              for f in failed]}, indent=2, default=str))
+    if res["failed"] or res["pending"]:
+        raise SystemExit(3)
 
 
 def main() -> None:
-    if "--test" not in sys.argv[1:]:
-        raise SystemExit("usage: python -m cve_triage.notify --test")
+    args = sys.argv[1:]
+    if "--retry" in args:
+        return retry_main()
+    if "--test" not in args:
+        raise SystemExit("usage: python -m cve_triage.notify --test | --retry")
     n = TelegramNotifier.from_env()
     if n is None:
         raise SystemExit("TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID are not set")

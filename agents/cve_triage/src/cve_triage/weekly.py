@@ -252,24 +252,30 @@ def mark_delivered(conn, digest_id: int) -> None:
                     (digest_id,))
 
 
-def deliver(d: dict[str, Any], markdown: str, digest_id: int, notifier, mark=None) -> dict[str, Any]:
-    from cve_triage.notify import NotifyError
+def deliver(d: dict[str, Any], markdown: str, digest_id: int, notifier, mark=None, outbox=None,
+            marks=None) -> dict[str, Any]:
+    """Store the weekly digest in the outbox, resend anything older still pending, then send it
+    (Q-2.1-09). A failed send stays pending for the next run or `python -m cve_triage.notify --retry`."""
+    from cve_triage import notify
 
-    try:
-        notifier.send_document(f"cve-weekly-{d['week_end'].astimezone(UTC):%Y-%m-%d}.md", markdown.encode(),
-                               caption(d))
-        if mark:
-            mark(digest_id)
-        return {"sent": True}
-    except NotifyError as exc:
-        return {"sent": False, "error": str(exc)}
+    outbox = outbox if outbox is not None else notify.MemoryOutbox()
+    marks = {**(marks or {}), "weekly": mark}
+    retried = notify.retry(outbox, notifier, marks) if outbox.pending() else None
+    nid = outbox.add("weekly", [digest_id], caption(d),
+                     f"cve-weekly-{d['week_end'].astimezone(UTC):%Y-%m-%d}.md", markdown)
+    error = notify._flush(outbox, notifier, marks, only=nid)[1][nid]
+    res: dict[str, Any] = {"sent": True} if error is None else {"sent": False, "error": error,
+                                                                 "notification_id": nid}
+    if retried:
+        res["retried"] = retried
+    return res
 
 
 def main() -> None:
     import psycopg
 
     from cve_triage import notify
-    from cve_triage.db import require_agent_credentials, require_least_privilege
+    from cve_triage.db import mark_digest_delivered, require_agent_credentials, require_least_privilege
 
     require_agent_credentials()
     mode = notify.mode_from_env()
@@ -284,8 +290,12 @@ def main() -> None:
         d = load(conn, end, days, open_days)
         md = render(d)
         digest_id = save(conn, d, md)
-        delivery = deliver(d, md, digest_id, notifier, lambda i: mark_delivered(conn, i)) if notifier else \
-            {"sent": False, "reason": "TRIAGE_NOTIFY=off"}
+        if notifier:
+            delivery = deliver(d, md, digest_id, notifier, lambda i: mark_delivered(conn, i),
+                               outbox=notify.PostgresOutbox(conn),
+                               marks={"daily": lambda i: mark_digest_delivered(conn, i)})
+        else:
+            delivery = {"sent": False, "reason": "TRIAGE_NOTIFY=off"}
     print(json.dumps({"weekly_digest_id": digest_id, "stats": stats(d), "delivery": delivery}, indent=2, default=str))
     if os.getenv("TRIAGE_PRINT_DIGEST", "true").lower() not in ("false", "0", "off"):
         print("\n" + "-" * 72 + "\n" + md)
