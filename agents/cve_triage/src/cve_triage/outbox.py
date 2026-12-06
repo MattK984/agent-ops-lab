@@ -15,16 +15,40 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 KINDS = ("daily", "weekly")
-MAX_ATTEMPTS = 2   # his choice 2026-12-04: two tries, then `failed` and a warning in the next alert
-COLUMNS = ("id", "kind", "ref_ids", "caption", "filename", "document", "status", "attempts", "last_error",
-           "message_id", "created_at", "last_attempt_at", "sent_at", "reported_at")
+MAX_ATTEMPTS = (
+    2  # his choice 2026-12-04: two tries, then `failed` and a warning in the next alert
+)
+COLUMNS = (
+    "id",
+    "kind",
+    "ref_ids",
+    "caption",
+    "filename",
+    "document",
+    "status",
+    "attempts",
+    "last_error",
+    "message_id",
+    "created_at",
+    "last_attempt_at",
+    "sent_at",
+    "reported_at",
+)
 
 
 class Outbox(Protocol):
-    def add(self, kind: str, ref_ids: list[int], caption: str, filename: str, document: str) -> int: ...
+    def add(
+        self, kind: str, ref_ids: list[int], caption: str, filename: str, document: str
+    ) -> int: ...
     def pending(self) -> list[dict[str, Any]]: ...
-    def record(self, nid: int, *, message_id: int | None = None, error: str | None = None,
-               give_up: bool = False) -> None: ...
+    def record(
+        self,
+        nid: int,
+        *,
+        message_id: int | None = None,
+        error: str | None = None,
+        give_up: bool = False,
+    ) -> None: ...
     def unreported_failures(self) -> list[dict[str, Any]]: ...
     def mark_reported(self, ids: list[int]) -> None: ...
 
@@ -33,7 +57,9 @@ def _check(kind: str, ref_ids: list[int]) -> None:
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {KINDS}, not {kind!r}")
     if not ref_ids:
-        raise ValueError("ref_ids must name the run(s) or weekly digest the notification belongs to")
+        raise ValueError(
+            "ref_ids must name the run(s) or weekly digest the notification belongs to"
+        )
 
 
 class MemoryOutbox:
@@ -45,10 +71,22 @@ class MemoryOutbox:
     def add(self, kind, ref_ids, caption, filename, document):
         _check(kind, ref_ids)
         nid = len(self.rows) + 1
-        self.rows[nid] = {"id": nid, "kind": kind, "ref_ids": list(ref_ids), "caption": caption,
-                          "filename": filename, "document": document, "status": "pending", "attempts": 0,
-                          "last_error": None, "message_id": None, "created_at": datetime.now(UTC),
-                          "last_attempt_at": None, "sent_at": None, "reported_at": None}
+        self.rows[nid] = {
+            "id": nid,
+            "kind": kind,
+            "ref_ids": list(ref_ids),
+            "caption": caption,
+            "filename": filename,
+            "document": document,
+            "status": "pending",
+            "attempts": 0,
+            "last_error": None,
+            "message_id": None,
+            "created_at": datetime.now(UTC),
+            "last_attempt_at": None,
+            "sent_at": None,
+            "reported_at": None,
+        }
         return nid
 
     def pending(self):
@@ -65,12 +103,18 @@ class MemoryOutbox:
             r.update(last_error=error, status="failed" if give_up else "pending")
 
     def unreported_failures(self):
-        return [dict(r) for r in self.rows.values() if r["status"] == "failed" and r["reported_at"] is None]
+        return [
+            dict(r)
+            for r in self.rows.values()
+            if r["status"] == "failed" and r["reported_at"] is None
+        ]
 
     def mark_reported(self, ids):
         for i in ids:
             if self.rows[i]["status"] == "failed":
-                self.rows[i]["reported_at"] = self.rows[i]["reported_at"] or datetime.now(UTC)
+                self.rows[i]["reported_at"] = self.rows[i][
+                    "reported_at"
+                ] or datetime.now(UTC)
 
 
 class PostgresOutbox:
@@ -81,14 +125,19 @@ class PostgresOutbox:
 
     def _rows(self, where: str) -> list[dict[str, Any]]:
         with self.conn.cursor() as cur:
-            cur.execute(f"SELECT {', '.join(COLUMNS)} FROM cve.notifications WHERE {where} ORDER BY id")
+            cur.execute(
+                f"SELECT {', '.join(COLUMNS)} FROM cve.notifications WHERE {where} ORDER BY id"
+            )
             return [dict(zip(COLUMNS, row)) for row in cur.fetchall()]
 
     def add(self, kind, ref_ids, caption, filename, document):
         _check(kind, ref_ids)
         with self.conn.transaction(), self.conn.cursor() as cur:
-            cur.execute("INSERT INTO cve.notifications (kind, ref_ids, caption, filename, document) "
-                        "VALUES (%s, %s, %s, %s, %s) RETURNING id", (kind, list(ref_ids), caption, filename, document))
+            cur.execute(
+                "INSERT INTO cve.notifications (kind, ref_ids, caption, filename, document) "
+                "VALUES (%s, %s, %s, %s, %s) RETURNING id",
+                (kind, list(ref_ids), caption, filename, document),
+            )
             return cur.fetchone()[0]
 
     def pending(self):
@@ -98,13 +147,17 @@ class PostgresOutbox:
         # only a pending row moves; a sent or failed one is final
         with self.conn.transaction(), self.conn.cursor() as cur:
             if message_id is not None:
-                cur.execute("UPDATE cve.notifications SET status = 'sent', message_id = %s, attempts = attempts + 1, "
-                            "last_attempt_at = now(), sent_at = now() WHERE id = %s AND status = 'pending'",
-                            (message_id, nid))
+                cur.execute(
+                    "UPDATE cve.notifications SET status = 'sent', message_id = %s, attempts = attempts + 1, "
+                    "last_attempt_at = now(), sent_at = now() WHERE id = %s AND status = 'pending'",
+                    (message_id, nid),
+                )
             else:
-                cur.execute("UPDATE cve.notifications SET status = %s, last_error = %s, attempts = attempts + 1, "
-                            "last_attempt_at = now() WHERE id = %s AND status = 'pending'",
-                            ("failed" if give_up else "pending", error, nid))
+                cur.execute(
+                    "UPDATE cve.notifications SET status = %s, last_error = %s, attempts = attempts + 1, "
+                    "last_attempt_at = now() WHERE id = %s AND status = 'pending'",
+                    ("failed" if give_up else "pending", error, nid),
+                )
 
     def unreported_failures(self):
         return self._rows("status = 'failed' AND reported_at IS NULL")
@@ -113,5 +166,8 @@ class PostgresOutbox:
         if not ids:
             return
         with self.conn.transaction(), self.conn.cursor() as cur:
-            cur.execute("UPDATE cve.notifications SET reported_at = now() "
-                        "WHERE id = ANY(%s) AND status = 'failed' AND reported_at IS NULL", (list(ids),))
+            cur.execute(
+                "UPDATE cve.notifications SET reported_at = now() "
+                "WHERE id = ANY(%s) AND status = 'failed' AND reported_at IS NULL",
+                (list(ids),),
+            )

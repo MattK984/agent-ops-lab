@@ -14,7 +14,11 @@ REJECTED = "Rejected"
 # Statuses where NVD has not (yet) added CPE configurations
 PENDING = {"Received", "Awaiting Analysis", "Undergoing Analysis", "Deferred"}
 
-_CVSS_KEYS = (("cvssMetricV40", "4.0"), ("cvssMetricV31", "3.1"), ("cvssMetricV30", "3.0"))
+_CVSS_KEYS = (
+    ("cvssMetricV40", "4.0"),
+    ("cvssMetricV31", "3.1"),
+    ("cvssMetricV30", "3.0"),
+)
 
 
 @dataclass
@@ -41,8 +45,14 @@ class CpeMatch:
 
     @property
     def has_range(self) -> bool:
-        return any((self.version_start_including, self.version_start_excluding,
-                    self.version_end_including, self.version_end_excluding))
+        return any(
+            (
+                self.version_start_including,
+                self.version_start_excluding,
+                self.version_end_including,
+                self.version_end_excluding,
+            )
+        )
 
 
 @dataclass
@@ -103,14 +113,23 @@ def pick_cvss(metrics: dict[str, Any]) -> CvssScore | None:
             if data.get("baseScore") is None:
                 continue
             primary = m.get("type") == "Primary"
-            candidates.append((0 if primary else 1, rank, CvssScore(
-                score=float(data["baseScore"]),
-                vector=data.get("vectorString"),
-                version=data.get("version", version),
-                severity=(data.get("baseSeverity") or m.get("baseSeverity") or "").upper() or None,
-                source=m.get("source"),
-                primary=primary,
-            )))
+            candidates.append(
+                (
+                    0 if primary else 1,
+                    rank,
+                    CvssScore(
+                        score=float(data["baseScore"]),
+                        vector=data.get("vectorString"),
+                        version=data.get("version", version),
+                        severity=(
+                            data.get("baseSeverity") or m.get("baseSeverity") or ""
+                        ).upper()
+                        or None,
+                        source=m.get("source"),
+                        primary=primary,
+                    ),
+                )
+            )
     if not candidates:
         return None
     candidates.sort(key=lambda c: (c[0], c[1]))
@@ -156,11 +175,13 @@ def _configurations(cve: dict[str, Any]) -> list[Configuration]:
             for n in conf.get("nodes", [])
         ]
         if nodes:
-            out.append(Configuration(
-                operator=conf.get("operator", "OR").upper(),
-                negate=bool(conf.get("negate", False)),
-                nodes=nodes,
-            ))
+            out.append(
+                Configuration(
+                    operator=conf.get("operator", "OR").upper(),
+                    negate=bool(conf.get("negate", False)),
+                    nodes=nodes,
+                )
+            )
     return out
 
 

@@ -31,12 +31,20 @@ import uuid
 from collections import Counter
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
-from typing import Any, TypedDict
+from typing import Any, TypedDict, cast
 
 from langgraph.graph import END, START, StateGraph
 
 from cve_triage import nvd
-from cve_triage.assess import CAP, LLM, PROMPT_VERSION, Assessor, Candidate, Outcome, select_candidates
+from cve_triage.assess import (
+    CAP,
+    LLM,
+    PROMPT_VERSION,
+    Assessor,
+    Candidate,
+    Outcome,
+    select_candidates,
+)
 from cve_triage.db import Store
 from cve_triage.digest import render
 from cve_triage.matcher import AFFECTED, NEEDS_REVIEW, Inventory, MatchResult, match_cve
@@ -45,7 +53,9 @@ from cve_triage.normalize import NormalizedCve, normalize
 from cve_triage.priority import guard as run_guard
 
 DEFAULT_INVENTORY = "/app/inventory/bank-estate.yaml"
-OVERLAP = timedelta(minutes=15)  # re-read the tail of the last window; upserts are idempotent
+OVERLAP = timedelta(
+    minutes=15
+)  # re-read the tail of the last window; upserts are idempotent
 
 PageFetcher = Callable[[datetime, datetime], Iterator[list[dict[str, Any]]]]
 
@@ -55,7 +65,9 @@ class State(TypedDict, total=False):
     window_start: str
     window_end: str
     fetched: int
-    candidates: list[dict[str, Any]]   # raw NVD records that passed the pre-filter (cleared after persist)
+    candidates: list[
+        dict[str, Any]
+    ]  # raw NVD records that passed the pre-filter (cleared after persist)
     candidate_count: int
     normalized: list[NormalizedCve]
     matches: list[MatchResult]
@@ -66,8 +78,8 @@ class State(TypedDict, total=False):
     trace_id: str
     assess_candidates: list[Candidate]
     assess_stats: dict[str, int]
-    outcomes: dict[str, Outcome]          # "cve|host" -> model outcome (llm route only)
-    analyses: list[dict[str, Any]]        # rows written to cve.analyses (embedding stripped)
+    outcomes: dict[str, Outcome]  # "cve|host" -> model outcome (llm route only)
+    analyses: list[dict[str, Any]]  # rows written to cve.analyses (embedding stripped)
     stored_analyses: int
     digest: str
     # deferred pass (Q-2.1-05 step 4)
@@ -75,16 +87,22 @@ class State(TypedDict, total=False):
 
 
 class Settings(TypedDict, total=False):
-    min_cvss: float        # TRIAGE_LLM_MIN_CVSS, default 7.0
-    cap: int               # TRIAGE_LLM_CAP, default 40
-    recall_k: int          # TRIAGE_RECALL_K, default 3
-    price_in: float | None   # USD per million input tokens (TRIAGE_PRICE_IN_PER_MTOK)
+    min_cvss: float  # TRIAGE_LLM_MIN_CVSS, default 7.0
+    cap: int  # TRIAGE_LLM_CAP, default 40
+    recall_k: int  # TRIAGE_RECALL_K, default 3
+    price_in: float | None  # USD per million input tokens (TRIAGE_PRICE_IN_PER_MTOK)
     price_out: float | None  # USD per million output tokens (TRIAGE_PRICE_OUT_PER_MTOK)
 
 
 SOURCE_NVD, SOURCE_DEFERRED = "nvd", "deferred"
 
-DEFAULT_SETTINGS: Settings = {"min_cvss": 7.0, "cap": 40, "recall_k": 3, "price_in": None, "price_out": None}
+DEFAULT_SETTINGS: Settings = {
+    "min_cvss": 7.0,
+    "cap": 40,
+    "recall_k": 3,
+    "price_in": None,
+    "price_out": None,
+}
 
 
 def _k(cve_id: str, host_id: str) -> str:
@@ -96,10 +114,18 @@ def _parse_ts(value: str) -> datetime:
     return ts if ts.tzinfo else ts.replace(tzinfo=UTC)
 
 
-def compute_window(store: Store, now: datetime | None = None, backfill_days: int = 7,
-                   start_override: str | None = None,
-                   end_override: str | None = None) -> tuple[datetime, datetime]:
-    end = _parse_ts(end_override) if end_override else (now or datetime.now(UTC)).replace(microsecond=0)
+def compute_window(
+    store: Store,
+    now: datetime | None = None,
+    backfill_days: int = 7,
+    start_override: str | None = None,
+    end_override: str | None = None,
+) -> tuple[datetime, datetime]:
+    end = (
+        _parse_ts(end_override)
+        if end_override
+        else (now or datetime.now(UTC)).replace(microsecond=0)
+    )
     if start_override:
         start = _parse_ts(start_override)
     else:
@@ -110,20 +136,32 @@ def compute_window(store: Store, now: datetime | None = None, backfill_days: int
     return start.astimezone(UTC), end.astimezone(UTC)
 
 
-def build_graph(store: Store, inventory: Inventory, fetch_pages: PageFetcher = nvd.iter_modified,
-                assessor: Assessor | None = None, embedder: Embedder | None = None,
-                settings: Settings | None = None, source: str = SOURCE_NVD, deferred_cap: int = 0):
+def build_graph(
+    store: Store,
+    inventory: Inventory,
+    fetch_pages: PageFetcher = nvd.iter_modified,
+    assessor: Assessor | None = None,
+    embedder: Embedder | None = None,
+    settings: Settings | None = None,
+    source: str = SOURCE_NVD,
+    deferred_cap: int = 0,
+):
     """source "nvd": fetch the window from NVD (the daily run).
     source "deferred": no NVD call; take the first `deferred_cap` pairs of the deferred backlog
     (KEV, CVSS, age), re-match them against the current inventory and assess them."""
     cfg: Settings = {**DEFAULT_SETTINGS, **(settings or {})}
     model_name = getattr(assessor, "model", None) or "none"
-    embeddings: dict[str, list[float]] = {}   # kept out of graph state, so traces stay small
+    embeddings: dict[
+        str, list[float]
+    ] = {}  # kept out of graph state, so traces stay small
 
     def fetch_nvd(state: State) -> State:
-        fetched, keep = 0, []
-        for page in fetch_pages(datetime.fromisoformat(state["window_start"]),
-                                datetime.fromisoformat(state["window_end"])):
+        fetched = 0
+        keep: list[dict[str, Any]] = []
+        for page in fetch_pages(
+            datetime.fromisoformat(state["window_start"]),
+            datetime.fromisoformat(state["window_end"]),
+        ):
             fetched += len(page)
             keep.extend(r for r in page if inventory.is_candidate(r))
         return {"fetched": fetched, "candidates": keep, "candidate_count": len(keep)}
@@ -135,10 +173,20 @@ def build_graph(store: Store, inventory: Inventory, fetch_pages: PageFetcher = n
         raws = {r["cve_id"]: r["raw"] for r in picked}
         normalized = [normalize(r) for r in raws.values()]
         # re-match: the pair is only assessed if the host is still affected by today's inventory
-        matches = [m for n in normalized for m in match_cve(n, inventory) if (m.cve_id, m.host_id) in wanted]
-        return {"fetched": 0, "candidates": list(raws.values()), "candidate_count": len(raws),
-                "normalized": normalized, "matches": matches,
-                "backlog": {"before": len(backlog), "picked": len(picked)}}
+        matches = [
+            m
+            for n in normalized
+            for m in match_cve(n, inventory)
+            if (m.cve_id, m.host_id) in wanted
+        ]
+        return {
+            "fetched": 0,
+            "candidates": list(raws.values()),
+            "candidate_count": len(raws),
+            "normalized": normalized,
+            "matches": matches,
+            "backlog": {"before": len(backlog), "picked": len(picked)},
+        }
 
     def normalize_node(state: State) -> State:
         return {"normalized": [normalize(r) for r in state["candidates"]]}
@@ -155,22 +203,34 @@ def build_graph(store: Store, inventory: Inventory, fetch_pages: PageFetcher = n
     def persist(state: State) -> State:
         matched_ids = {m.cve_id for m in state["matches"]}
         raw_by_id = {r["id"]: r for r in state["candidates"]}
-        cves = [(n, raw_by_id[n.cve_id]) for n in state["normalized"] if n.cve_id in matched_ids]
+        cves = [
+            (n, raw_by_id[n.cve_id])
+            for n in state["normalized"]
+            if n.cve_id in matched_ids
+        ]
         return {
             "stored_cves": store.save_cves(cves),
             "stored_matches": store.save_matches(state["run_id"], state["matches"]),
-            "candidates": [],   # raw NVD JSON is stored now; drop it from state (memory, trace size)
+            "candidates": [],  # raw NVD JSON is stored now; drop it from state (memory, trace size)
         }
 
     # ------------------------------------------------------------ checkpoint B
 
     def select(state: State) -> State:
         by_id = {n.cve_id: n for n in state["normalized"]}
-        keys = sorted({(m.cve_id, m.host_id) for m in state["matches"] if m.result == AFFECTED})
+        keys = sorted(
+            {(m.cve_id, m.host_id) for m in state["matches"] if m.result == AFFECTED}
+        )
         previous = store.latest_fingerprints(keys)
-        cands, stats = select_candidates(state["matches"], by_id, inventory, previous,
-                                         min_cvss=cfg["min_cvss"], cap=cfg["cap"],
-                                         llm_enabled=assessor is not None)
+        cands, stats = select_candidates(
+            state["matches"],
+            by_id,
+            inventory,
+            previous,
+            min_cvss=cfg["min_cvss"],
+            cap=cfg["cap"],
+            llm_enabled=assessor is not None,
+        )
         return {"assess_candidates": cands, "assess_stats": stats}
 
     def route_selected(state: State) -> str:
@@ -198,61 +258,121 @@ def build_graph(store: Store, inventory: Inventory, fetch_pages: PageFetcher = n
         for c in state["assess_candidates"]:
             controls = list(c.host.get("compensating_controls") or [])
             base_evidence = {
-                "fingerprint": c.fingerprint, "previous_fingerprint": c.previous, "route": c.route,
-                "cpes": c.cpes, "rule_reason": c.rule_reason,
-                "cvss": c.cve.get("cvss_score"), "kev": c.cve.get("kev_added"),
-                "recalled": [{"cve_id": r["cve_id"], "host_id": r["host_id"],
-                              "final_priority": r["final_priority"], "similarity": r.get("similarity")}
-                             for r in c.recalled],
+                "fingerprint": c.fingerprint,
+                "previous_fingerprint": c.previous,
+                "route": c.route,
+                "cpes": c.cpes,
+                "rule_reason": c.rule_reason,
+                "cvss": c.cve.get("cvss_score"),
+                "kev": c.cve.get("kev_added"),
+                "recalled": [
+                    {
+                        "cve_id": r["cve_id"],
+                        "host_id": r["host_id"],
+                        "final_priority": r["final_priority"],
+                        "similarity": r.get("similarity"),
+                    }
+                    for r in c.recalled
+                ],
             }
             if c.route == LLM:
                 o = state["outcomes"].get(_k(*c.key)) or Outcome(None, "no outcome")
                 a = o.assessment
-                g = run_guard(cve_id=c.cve_id, host_id=c.host_id, rule=c.rule_priority, controls=controls,
-                              output=a, error=o.error,
-                              allowed_cve_ids={r["cve_id"] for r in c.recalled})
-                rationale = (a.rationale.strip() if a and g.result != "rejected" else "") or \
-                    f"Rule priority kept: {c.rule_reason}. Model output rejected by guard."
+                g = run_guard(
+                    cve_id=c.cve_id,
+                    host_id=c.host_id,
+                    rule=c.rule_priority,
+                    controls=controls,
+                    output=a,
+                    error=o.error,
+                    allowed_cve_ids={r["cve_id"] for r in c.recalled},
+                )
+                rationale = (
+                    (a.rationale.strip() if a and g.result != "rejected" else "")
+                    or f"Rule priority kept: {c.rule_reason}. Model output rejected by guard."
+                )
                 rejected = g.result == "rejected"
-                evidence = {**base_evidence,
-                            "model_priority": a.priority if a else None,
-                            "cited_fields": a.cited_fields if a else [],
-                            "compensating_control": a.compensating_control if a else None,
-                            "guard_reasons": g.reasons, "model_error": o.error,
-                            "tokens": {"input": o.input_tokens, "output": o.output_tokens}}
+                evidence = {
+                    **base_evidence,
+                    "model_priority": a.priority if a else None,
+                    "cited_fields": a.cited_fields if a else [],
+                    "compensating_control": a.compensating_control if a else None,
+                    "guard_reasons": g.reasons,
+                    "model_error": o.error,
+                    "tokens": {"input": o.input_tokens, "output": o.output_tokens},
+                }
                 if rejected and a is not None:
                     # Q-2.1-08: a rejected answer is kept for audit only, never in the columns
                     # that operator output (alert, daily and weekly digest) reads
-                    evidence["rejected_output"] = {"cve_id": a.cve_id, "host_id": a.host_id,
-                                                   "priority": a.priority, "rationale": a.rationale,
-                                                   "recommended_action": a.recommended_action}
-                rows.append(dict(final_priority=g.final_priority, guard_result=g.result,
-                                 needs_review=g.needs_review, rationale=rationale,
-                                 recommended_action=None if rejected or a is None else a.recommended_action,
-                                 model=model_name, evidence=evidence, _c=c))
+                    evidence["rejected_output"] = {
+                        "cve_id": a.cve_id,
+                        "host_id": a.host_id,
+                        "priority": a.priority,
+                        "rationale": a.rationale,
+                        "recommended_action": a.recommended_action,
+                    }
+                rows.append(
+                    {
+                        "final_priority": g.final_priority,
+                        "guard_result": g.result,
+                        "needs_review": g.needs_review,
+                        "rationale": rationale,
+                        "recommended_action": None
+                        if rejected or a is None
+                        else a.recommended_action,
+                        "model": model_name,
+                        "evidence": evidence,
+                        "_c": c,
+                    }
+                )
             else:
-                why = ("over the LLM cap for this run" if assessor is not None
-                       else "LLM disabled") if c.route == CAP else \
-                    f"below the LLM threshold (CVSS < {cfg['min_cvss']}, not KEV)"
+                why = (
+                    (
+                        "over the LLM cap for this run"
+                        if assessor is not None
+                        else "LLM disabled"
+                    )
+                    if c.route == CAP
+                    else f"below the LLM threshold (CVSS < {cfg['min_cvss']}, not KEV)"
+                )
                 evidence = {**base_evidence, "guard_reasons": [f"rule-only: {why}"]}
                 if c.route == CAP:
                     # deferred: the fingerprint never equals a real one, so the pair is assessed
                     # by the model the next time it appears (new NVD version or a window replay)
                     evidence["fingerprint"] = {**c.fingerprint, "deferred": True}
-                rows.append(dict(final_priority=c.rule_priority, guard_result="passed",
-                                 needs_review=c.route == CAP,
-                                 rationale=f"Rule priority: {c.rule_reason}. Not sent to the model: {why}.",
-                                 recommended_action=None, model="rule-only", evidence=evidence, _c=c))
+                rows.append(
+                    {
+                        "final_priority": c.rule_priority,
+                        "guard_result": "passed",
+                        "needs_review": c.route == CAP,
+                        "rationale": f"Rule priority: {c.rule_reason}. Not sent to the model: {why}.",
+                        "recommended_action": None,
+                        "model": "rule-only",
+                        "evidence": evidence,
+                        "_c": c,
+                    }
+                )
         analyses = []
         for r in rows:
-            c: Candidate = r.pop("_c")
-            analyses.append({**r, "run_id": state["run_id"], "cve_id": c.cve_id, "host_id": c.host_id,
-                             "rule_priority": c.rule_priority, "prompt_version": PROMPT_VERSION,
-                             "langsmith_run_id": state.get("trace_id")})
+            c = cast(Candidate, r.pop("_c"))  # stored by the loop above
+            analyses.append(
+                {
+                    **r,
+                    "run_id": state["run_id"],
+                    "cve_id": c.cve_id,
+                    "host_id": c.host_id,
+                    "rule_priority": c.rule_priority,
+                    "prompt_version": PROMPT_VERSION,
+                    "langsmith_run_id": state.get("trace_id"),
+                }
+            )
         return {"analyses": analyses}
 
     def persist_analyses(state: State) -> State:
-        rows = [{**a, "embedding": embeddings.get(_k(a["cve_id"], a["host_id"]))} for a in state["analyses"]]
+        rows = [
+            {**a, "embedding": embeddings.get(_k(a["cve_id"], a["host_id"]))}
+            for a in state["analyses"]
+        ]
         return {"stored_analyses": store.save_analyses(rows)}
 
     # ------------------------------------------------------------ report
@@ -280,20 +400,37 @@ def build_graph(store: Store, inventory: Inventory, fetch_pages: PageFetcher = n
             "match_rows": len(matches),
             "by_result": dict(sorted(by_result.items())),
             "by_host": {h: dict(sorted(c.items())) for h, c in sorted(by_host.items())},
-            "actionable_sample": [f"{m.cve_id} -> {m.host_id} ({m.result})" for m in actionable[:15]],
+            "actionable_sample": [
+                f"{m.cve_id} -> {m.host_id} ({m.result})" for m in actionable[:15]
+            ],
             "stored_cves": state.get("stored_cves", 0),
             "needs_review": {"rows": len(nr), "cves": len({m.cve_id for m in nr})},
             "assessment": state.get("assess_stats", {}),
             "guard": dict(sorted(Counter(a["guard_result"] for a in analyses).items())),
-            "final_priority": dict(sorted(Counter(a["final_priority"] for a in analyses).items())),
+            "final_priority": dict(
+                sorted(Counter(a["final_priority"] for a in analyses).items())
+            ),
             # new or changed P1s of this run, for the daily alert (notify.py)
-            "p1": sorted(({"host_id": a["host_id"], "cve_id": a["cve_id"],
-                           "cvss": a["evidence"].get("cvss"), "kev": bool(a["evidence"].get("kev")),
-                           "route": a["evidence"].get("route", "llm"), "rule_priority": a["rule_priority"],
-                           "guard_result": a["guard_result"], "rejected": a["guard_result"] == "rejected",
-                           "action": None if a["guard_result"] == "rejected" else a.get("recommended_action")}
-                          for a in analyses if a["final_priority"] == "P1"),
-                         key=lambda r: (-(r["cvss"] or 0), r["host_id"], r["cve_id"])),
+            "p1": sorted(
+                (
+                    {
+                        "host_id": a["host_id"],
+                        "cve_id": a["cve_id"],
+                        "cvss": a["evidence"].get("cvss"),
+                        "kev": bool(a["evidence"].get("kev")),
+                        "route": a["evidence"].get("route", "llm"),
+                        "rule_priority": a["rule_priority"],
+                        "guard_result": a["guard_result"],
+                        "rejected": a["guard_result"] == "rejected",
+                        "action": None
+                        if a["guard_result"] == "rejected"
+                        else a.get("recommended_action"),
+                    }
+                    for a in analyses
+                    if a["final_priority"] == "P1"
+                ),
+                key=lambda r: (-(r["cvss"] or 0), r["host_id"], r["cve_id"]),
+            ),
             "stored_analyses": state.get("stored_analyses", 0),
             "usage": {"input_tokens": tin, "output_tokens": tout, "cost_usd": cost},
             "model": model_name,
@@ -311,23 +448,44 @@ def build_graph(store: Store, inventory: Inventory, fetch_pages: PageFetcher = n
         return {"digest": md}
 
     g = StateGraph(State)
-    front = [("load_deferred", load_deferred)] if source == SOURCE_DEFERRED else \
-        [("fetch_nvd", fetch_nvd), ("normalize", normalize_node), ("match_inventory", match_inventory)]
-    for name, fn in front + [("persist", persist), ("select", select),
-                             ("recall", recall), ("assess", assess), ("guard", guard_node),
-                             ("persist_analyses", persist_analyses), ("summarize", summarize), ("digest", digest)]:
+    front = (
+        [("load_deferred", load_deferred)]
+        if source == SOURCE_DEFERRED
+        else [
+            ("fetch_nvd", fetch_nvd),
+            ("normalize", normalize_node),
+            ("match_inventory", match_inventory),
+        ]
+    )
+    for name, fn in front + [
+        ("persist", persist),
+        ("select", select),
+        ("recall", recall),
+        ("assess", assess),
+        ("guard", guard_node),
+        ("persist_analyses", persist_analyses),
+        ("summarize", summarize),
+        ("digest", digest),
+    ]:
         g.add_node(name, fn)
     if source == SOURCE_DEFERRED:
         g.add_edge(START, "load_deferred")
-        g.add_conditional_edges("load_deferred", route_matches, ["persist", "summarize"])
+        g.add_conditional_edges(
+            "load_deferred", route_matches, ["persist", "summarize"]
+        )
     else:
         g.add_edge(START, "fetch_nvd")
         g.add_edge("fetch_nvd", "normalize")
         g.add_edge("normalize", "match_inventory")
-        g.add_conditional_edges("match_inventory", route_matches, ["persist", "summarize"])
+        g.add_conditional_edges(
+            "match_inventory", route_matches, ["persist", "summarize"]
+        )
     # Neither model nor embedder: checkpoint-A behaviour (deterministic part only)
-    g.add_conditional_edges("persist", lambda _: "select" if (assessor or embedder) else "summarize",
-                            ["select", "summarize"])
+    g.add_conditional_edges(
+        "persist",
+        lambda _: "select" if (assessor or embedder) else "summarize",
+        ["select", "summarize"],
+    )
     g.add_conditional_edges("select", route_selected, ["recall", "summarize"])
     g.add_edge("recall", "assess")
     g.add_edge("assess", "guard")
@@ -338,11 +496,21 @@ def build_graph(store: Store, inventory: Inventory, fetch_pages: PageFetcher = n
     return g.compile()
 
 
-def run(store: Store, inventory: Inventory, fetch_pages: PageFetcher = nvd.iter_modified,
-        *, now: datetime | None = None, backfill_days: int = 7,
-        start_override: str | None = None, end_override: str | None = None,
-        assessor: Assessor | None = None, embedder: Embedder | None = None,
-        settings: Settings | None = None, source: str = SOURCE_NVD, deferred_cap: int = 0) -> dict[str, Any]:
+def run(
+    store: Store,
+    inventory: Inventory,
+    fetch_pages: PageFetcher = nvd.iter_modified,
+    *,
+    now: datetime | None = None,
+    backfill_days: int = 7,
+    start_override: str | None = None,
+    end_override: str | None = None,
+    assessor: Assessor | None = None,
+    embedder: Embedder | None = None,
+    settings: Settings | None = None,
+    source: str = SOURCE_NVD,
+    deferred_cap: int = 0,
+) -> dict[str, Any]:
     """One full run with bookkeeping in cve.runs. Returns the summary (digest under "digest").
 
     source="deferred" is the backlog pass: a zero-width window at the last successful window end,
@@ -351,26 +519,56 @@ def run(store: Store, inventory: Inventory, fetch_pages: PageFetcher = nvd.iter_
         start = end = store.last_ok_window_end() or (now or datetime.now(UTC))
         tags = ["q-2.1-05", "deferred-pass"]
     else:
-        start, end = compute_window(store, now, backfill_days, start_override, end_override)
+        start, end = compute_window(
+            store, now, backfill_days, start_override, end_override
+        )
         tags = ["q-2.1-04", "checkpoint-b"]
     run_id = store.start_run(start, end)
     trace_id = str(uuid.uuid4())
     try:
-        out = build_graph(store, inventory, fetch_pages, assessor, embedder, settings, source,
-                          deferred_cap).invoke(
-            {"run_id": run_id, "window_start": start.isoformat(), "window_end": end.isoformat(),
-             "trace_id": trace_id},
-            config={"run_name": "cve-triage" if source == SOURCE_NVD else "cve-triage-deferred",
-                    "run_id": trace_id, "tags": tags, "metadata": {"db_run_id": run_id}},
+        out = build_graph(
+            store,
+            inventory,
+            fetch_pages,
+            assessor,
+            embedder,
+            settings,
+            source,
+            deferred_cap,
+        ).invoke(
+            {
+                "run_id": run_id,
+                "window_start": start.isoformat(),
+                "window_end": end.isoformat(),
+                "trace_id": trace_id,
+            },
+            config={
+                "run_name": "cve-triage"
+                if source == SOURCE_NVD
+                else "cve-triage-deferred",
+                "run_id": trace_id,
+                "tags": tags,
+                "metadata": {"db_run_id": run_id},
+            },
         )
     except Exception as exc:
-        store.finish_run(run_id, status="failed", langsmith_trace=trace_id,
-                         error=f"{type(exc).__name__}: {exc}"[:2000])
+        store.finish_run(
+            run_id,
+            status="failed",
+            langsmith_trace=trace_id,
+            error=f"{type(exc).__name__}: {exc}"[:2000],
+        )
         raise
     s = out["summary"]
-    store.finish_run(run_id, status="ok", cves_fetched=s["fetched"],
-                     matches_found=s["by_result"].get(AFFECTED, 0) + s["by_result"].get(NEEDS_REVIEW, 0),
-                     langsmith_trace=trace_id, cost_usd=s["usage"]["cost_usd"])
+    store.finish_run(
+        run_id,
+        status="ok",
+        cves_fetched=s["fetched"],
+        matches_found=s["by_result"].get(AFFECTED, 0)
+        + s["by_result"].get(NEEDS_REVIEW, 0),
+        langsmith_trace=trace_id,
+        cost_usd=s["usage"]["cost_usd"],
+    )
     s["digest"] = out.get("digest", "")
     if source == SOURCE_DEFERRED:
         s["backlog"]["left"] = len(store.deferred_backlog())
@@ -384,7 +582,11 @@ def _float_env(name: str) -> float | None:
 
 def main() -> None:
     from cve_triage.assess import PROVIDERS, LLMAssessor
-    from cve_triage.db import PostgresStore, require_agent_credentials, require_least_privilege
+    from cve_triage.db import (
+        PostgresStore,
+        require_agent_credentials,
+        require_least_privilege,
+    )
 
     require_agent_credentials()
     from cve_triage.memory import FastEmbedder
@@ -393,12 +595,23 @@ def main() -> None:
     llm_on = os.getenv("TRIAGE_LLM", "on").lower() not in ("off", "0", "false")
     provider = (os.getenv("TRIAGE_LLM_PROVIDER") or "anthropic").lower()
     if provider not in PROVIDERS:
-        raise SystemExit(f"TRIAGE_LLM_PROVIDER must be one of {sorted(PROVIDERS)}, not {provider!r}")
+        raise SystemExit(
+            f"TRIAGE_LLM_PROVIDER must be one of {sorted(PROVIDERS)}, not {provider!r}"
+        )
     key_var = PROVIDERS[provider][1]
     if llm_on and not os.getenv(key_var):
-        raise SystemExit(f"{key_var} is not set for provider {provider} (or set TRIAGE_LLM=off for a rule-only run)")
-    assessor = LLMAssessor(provider, os.getenv("TRIAGE_LLM_MODEL") or None,
-                           reasoning_effort=os.getenv("TRIAGE_LLM_REASONING_EFFORT") or None) if llm_on else None
+        raise SystemExit(
+            f"{key_var} is not set for provider {provider} (or set TRIAGE_LLM=off for a rule-only run)"
+        )
+    assessor = (
+        LLMAssessor(
+            provider,
+            os.getenv("TRIAGE_LLM_MODEL") or None,
+            reasoning_effort=os.getenv("TRIAGE_LLM_REASONING_EFFORT") or None,
+        )
+        if llm_on
+        else None
+    )
     settings: Settings = {
         "min_cvss": float(os.getenv("TRIAGE_LLM_MIN_CVSS") or 7.0),
         "cap": int(os.getenv("TRIAGE_LLM_CAP") or 40),
@@ -411,7 +624,9 @@ def main() -> None:
     notify_mode = notify.mode_from_env()
     notifier = notify.TelegramNotifier.from_env() if notify_mode != "off" else None
     if notify_mode != "off" and notifier is None:
-        raise SystemExit("TRIAGE_NOTIFY is on but TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID are not set")
+        raise SystemExit(
+            "TRIAGE_NOTIFY is on but TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID are not set"
+        )
     deferred_cap = int(os.getenv("TRIAGE_DEFERRED_CAP") or 0)
     store = PostgresStore()
     try:
@@ -424,26 +639,47 @@ def main() -> None:
     deferred: dict[str, Any] | None = None
     deferred_error: str | None = None
     try:
-        summary = run(store, inventory, backfill_days=int(os.getenv("TRIAGE_BACKFILL_DAYS", "7")),
-                      start_override=os.getenv("TRIAGE_WINDOW_START") or None,
-                      end_override=os.getenv("TRIAGE_WINDOW_END") or None,
-                      assessor=assessor, embedder=embedder, settings=settings)
+        summary = run(
+            store,
+            inventory,
+            backfill_days=int(os.getenv("TRIAGE_BACKFILL_DAYS", "7")),
+            start_override=os.getenv("TRIAGE_WINDOW_START") or None,
+            end_override=os.getenv("TRIAGE_WINDOW_END") or None,
+            assessor=assessor,
+            embedder=embedder,
+            settings=settings,
+        )
         # Backlog pass (Q-2.1-05 step 4): own run row, own cap; a failure here keeps the main alert
         if assessor is not None and deferred_cap > 0:
             try:
-                deferred = run(store, inventory, assessor=assessor, embedder=embedder, settings=settings,
-                               source=SOURCE_DEFERRED, deferred_cap=deferred_cap)
-            except Exception as exc:  # recorded as a failed run by run()
+                deferred = run(
+                    store,
+                    inventory,
+                    assessor=assessor,
+                    embedder=embedder,
+                    settings=settings,
+                    source=SOURCE_DEFERRED,
+                    deferred_cap=deferred_cap,
+                )
+            except Exception as exc:  # noqa: BLE001  (recorded as a failed run by run())
                 deferred_error = f"{type(exc).__name__}: {exc}"[:500]
         if notifier is not None:
             # Q-2.1-09: stored in cve.notifications first; older pending ones are resent before it
             from cve_triage import weekly
 
-            delivery = notify.deliver_daily(summary, summary.get("digest", ""), notifier, notify_mode,
-                                            store.mark_digest_delivered, deferred=deferred,
-                                            outbox=notify.PostgresOutbox(store.conn),
-                                            marks={"daily": store.mark_digest_delivered,
-                                                   "weekly": lambda i: weekly.mark_delivered(store.conn, i)})
+            delivery = notify.deliver_daily(
+                summary,
+                summary.get("digest", ""),
+                notifier,
+                notify_mode,
+                store.mark_digest_delivered,
+                deferred=deferred,
+                outbox=notify.PostgresOutbox(store.conn),
+                marks={
+                    "daily": store.mark_digest_delivered,
+                    "weekly": lambda i: weekly.mark_delivered(store.conn, i),
+                },
+            )
     finally:
         store.close()
         try:
@@ -467,7 +703,9 @@ def main() -> None:
         # run stored fine, a send failed (kept pending) or an older one gave up: failed job in systemd
         raise SystemExit(3)
     if deferred_error:
-        raise SystemExit(4)  # main run + alert fine, backlog pass failed: failed job, host alert
+        raise SystemExit(
+            4
+        )  # main run + alert fine, backlog pass failed: failed job, host alert
 
 
 if __name__ == "__main__":

@@ -49,10 +49,21 @@ def fetch_nvd(state: State) -> State:
 
 
 def summarize(state: State) -> State:
-    print(json.dumps(
-        {k: state.get(k) for k in ("window_start", "window_end", "total", "by_severity", "sample")},
-        indent=2,
-    ))
+    print(
+        json.dumps(
+            {
+                k: state.get(k)
+                for k in (
+                    "window_start",
+                    "window_end",
+                    "total",
+                    "by_severity",
+                    "sample",
+                )
+            },
+            indent=2,
+        )
+    )
     return {}
 
 
@@ -82,7 +93,9 @@ def main() -> None:
     except ImportError:
         pass
     if os.getenv("LANGSMITH_TRACING", "").lower() == "true":
-        print(f"Trace sent to LangSmith project '{os.getenv('LANGSMITH_PROJECT', 'default')}'.")
+        print(
+            f"Trace sent to LangSmith project '{os.getenv('LANGSMITH_PROJECT', 'default')}'."
+        )
 
 
 if __name__ == "__main__":

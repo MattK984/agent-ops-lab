@@ -1,6 +1,6 @@
-from cve_triage.normalize import normalize, pick_cvss
-
 import fixtures as fx
+
+from cve_triage.normalize import normalize, pick_cvss
 
 
 def test_fields():
@@ -22,10 +22,28 @@ def test_pending_and_rejected():
 
 def test_nvd_primary_beats_newer_cna_score():
     metrics = {
-        "cvssMetricV40": [{"source": "cna@example", "type": "Secondary",
-                           "cvssData": {"version": "4.0", "baseScore": 9.3, "baseSeverity": "CRITICAL"}}],
-        "cvssMetricV31": [{"source": "nvd@nist.gov", "type": "Primary",
-                           "cvssData": {"version": "3.1", "baseScore": 7.5, "baseSeverity": "HIGH"}}],
+        "cvssMetricV40": [
+            {
+                "source": "cna@example",
+                "type": "Secondary",
+                "cvssData": {
+                    "version": "4.0",
+                    "baseScore": 9.3,
+                    "baseSeverity": "CRITICAL",
+                },
+            }
+        ],
+        "cvssMetricV31": [
+            {
+                "source": "nvd@nist.gov",
+                "type": "Primary",
+                "cvssData": {
+                    "version": "3.1",
+                    "baseScore": 7.5,
+                    "baseSeverity": "HIGH",
+                },
+            }
+        ],
     }
     s = pick_cvss(metrics)
     assert (s.score, s.version, s.primary) == (7.5, "3.1", True)

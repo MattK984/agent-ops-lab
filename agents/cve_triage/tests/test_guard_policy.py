@@ -12,13 +12,13 @@ import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import fixtures as fx
 import httpx
 import pytest
+from test_checkpoint_b import FakeAssessor, go, inv  # noqa: F401  (inv is a fixture)
 
-import fixtures as fx
 from cve_triage import db, notify, weekly
 from cve_triage.db import MemoryStore
-from test_checkpoint_b import FakeAssessor, go, inv  # noqa: F401  (inv is a fixture)
 
 LEAK = "LEAK-7f3a isolate pay-gw-01 and wipe the HSM"
 REPO = Path(__file__).resolve().parents[3]
@@ -31,10 +31,16 @@ class Api:
 
     def handler(self, request):
         self.bodies.append(request.content)
-        return httpx.Response(200, json={"ok": True, "result": {"message_id": len(self.bodies)}})
+        return httpx.Response(
+            200, json={"ok": True, "result": {"message_id": len(self.bodies)}}
+        )
 
     def notifier(self):
-        return notify.TelegramNotifier("1:T", "42", client=httpx.Client(transport=httpx.MockTransport(self.handler)))
+        return notify.TelegramNotifier(
+            "1:T",
+            "42",
+            client=httpx.Client(transport=httpx.MockTransport(self.handler)),
+        )
 
 
 def wrong_host(c):
@@ -45,6 +51,7 @@ def wrong_host(c):
 
 
 # ------------------------------------------------------------------ (a) guard
+
 
 def test_rejected_wrong_host_assessment_never_reaches_any_payload(inv):  # noqa: F811
     store = MemoryStore()
@@ -82,61 +89,123 @@ def test_rejected_wrong_host_assessment_never_reaches_any_payload(inv):  # noqa:
 
 def test_rows_stored_before_the_fix_are_masked_too():
     """Older rejected rows in cve.analyses still carry the model's action in the column."""
-    legacy = {"cve_id": "CVE-2026-3", "host_id": "dc-ad-01", "final_priority": "P1", "rule_priority": "P1",
-              "guard_result": "rejected", "needs_review": True, "recommended_action": LEAK,
-              "rationale": "Rule priority kept. Model output rejected by guard.", "model": "fake-model",
-              "evidence": {"route": "llm", "cvss": 9.1, "guard_reasons": ["identity mismatch"]}}
+    legacy = {
+        "cve_id": "CVE-2026-3",
+        "host_id": "dc-ad-01",
+        "final_priority": "P1",
+        "rule_priority": "P1",
+        "guard_result": "rejected",
+        "needs_review": True,
+        "recommended_action": LEAK,
+        "rationale": "Rule priority kept. Model output rejected by guard.",
+        "model": "fake-model",
+        "evidence": {
+            "route": "llm",
+            "cvss": 9.1,
+            "guard_reasons": ["identity mismatch"],
+        },
+    }
     from cve_triage import digest
 
-    md = digest.render({"run_id": 1, "window_start": "2026-11-29T00:00", "window_end": "2026-11-30T00:00"}, [legacy])
+    md = digest.render(
+        {
+            "run_id": 1,
+            "window_start": "2026-11-29T00:00",
+            "window_end": "2026-11-30T00:00",
+        },
+        [legacy],
+    )
     assert LEAK not in md and "model output rejected · rule floor P1" in md
     md = weekly.render(weekly_data([weekly_row(legacy)]))
     assert LEAK not in md and "model output rejected · rule floor P1" in md
-    alert = notify.daily_alert({"run_id": 1, "p1": [{"host_id": "dc-ad-01", "cve_id": "CVE-2026-3", "cvss": 9.1,
-                                                     "route": "llm", "rule_priority": "P1", "action": LEAK,
-                                                     "guard_result": "rejected"}]})
+    alert = notify.daily_alert(
+        {
+            "run_id": 1,
+            "p1": [
+                {
+                    "host_id": "dc-ad-01",
+                    "cve_id": "CVE-2026-3",
+                    "cvss": 9.1,
+                    "route": "llm",
+                    "rule_priority": "P1",
+                    "action": LEAK,
+                    "guard_result": "rejected",
+                }
+            ],
+        }
+    )
     assert LEAK not in alert and "model output rejected" in alert
 
 
 def test_corrected_and_passed_actions_are_still_shown(inv):  # noqa: F811
     store = MemoryStore()
     s = go(store, inv, fx.ALL, FakeAssessor())
-    assert all(a["recommended_action"] == "Patch in the next window." for a in store.analyses
-               if a["evidence"]["route"] == "llm")
+    assert all(
+        a["recommended_action"] == "Patch in the next window."
+        for a in store.analyses
+        if a["evidence"]["route"] == "llm"
+    )
     assert "Patch in the next window." in s["digest"]
 
 
 def weekly_row(a):
     ev = a.get("evidence") or {}
-    return {"cve_id": a["cve_id"], "host_id": a["host_id"], "final_priority": a["final_priority"],
-            "rule_priority": a["rule_priority"], "guard_result": a["guard_result"],
-            "needs_review": a["needs_review"], "recommended_action": a["recommended_action"],
-            "created_at": END - timedelta(days=1), "route": ev.get("route", "llm"), "cvss": ev.get("cvss"),
-            "kev": bool(ev.get("kev")), "deferred": False}
+    return {
+        "cve_id": a["cve_id"],
+        "host_id": a["host_id"],
+        "final_priority": a["final_priority"],
+        "rule_priority": a["rule_priority"],
+        "guard_result": a["guard_result"],
+        "needs_review": a["needs_review"],
+        "recommended_action": a["recommended_action"],
+        "created_at": END - timedelta(days=1),
+        "route": ev.get("route", "llm"),
+        "cvss": ev.get("cvss"),
+        "kev": bool(ev.get("kev")),
+        "deferred": False,
+    }
 
 
 END = datetime(2026, 11, 30, 6, 0, tzinfo=UTC)
 
 
 def weekly_data(rows):
-    return {"week_start": END - timedelta(days=7), "week_end": END, "open_days": 30,
-            "runs": {"ok": {"status": "ok", "n": 1, "fetched": 10, "cost": 0.01}},
-            "activity": [{"route": "llm", "guard_result": "rejected", "rule_priority": "P1", "final_priority": "P1",
-                          "n": len(rows), "tin": 0, "tout": 0}],
-            "alerts_delivered": 0, "open": rows, "backlog": {"start": 0, "end": 0}}
+    return {
+        "week_start": END - timedelta(days=7),
+        "week_end": END,
+        "open_days": 30,
+        "runs": {"ok": {"status": "ok", "n": 1, "fetched": 10, "cost": 0.01}},
+        "activity": [
+            {
+                "route": "llm",
+                "guard_result": "rejected",
+                "rule_priority": "P1",
+                "final_priority": "P1",
+                "n": len(rows),
+                "tin": 0,
+                "tout": 0,
+            }
+        ],
+        "alerts_delivered": 0,
+        "open": rows,
+        "backlog": {"start": 0, "end": 0},
+    }
 
 
 # ------------------------------------------------------------------ (b) least privilege
 
+
 def test_compose_has_no_owner_fallback_for_the_agent():
     compose = (REPO / "compose.yaml").read_text()
-    pguser = re.search(r"^\s*PGUSER:\s*(.+)$", compose, re.M).group(1)
-    pgpw = re.search(r"^\s*PGPASSWORD:\s*(.+)$", compose, re.M).group(1)
+    pguser = re.search(r"^\s*PGUSER:\s*(.+)$", compose, re.MULTILINE).group(1)
+    pgpw = re.search(r"^\s*PGPASSWORD:\s*(.+)$", compose, re.MULTILINE).group(1)
     assert "POSTGRES_USER" not in pguser and "${CVE_AGENT_USER:?" in pguser
     assert "POSTGRES_PASSWORD" not in pgpw and "${CVE_AGENT_PASSWORD:?" in pgpw
 
 
-@pytest.mark.parametrize("env", [{}, {"PGUSER": "cve_agent"}, {"PGUSER": "", "PGPASSWORD": "x"}])
+@pytest.mark.parametrize(
+    "env", [{}, {"PGUSER": "cve_agent"}, {"PGUSER": "", "PGPASSWORD": "x"}]
+)
 def test_startup_without_agent_credentials_fails_loudly(monkeypatch, env):
     for k in ("DATABASE_URL", "PGUSER", "PGPASSWORD"):
         monkeypatch.delenv(k, raising=False)
@@ -154,9 +223,12 @@ def test_startup_with_agent_credentials_passes(monkeypatch):
 
 
 AGENT_TABLES = {  # what db/migrations/002 + 003 grant cve_agent: (owns, delete, truncate, update, trigger)
-    "analyses": (False, False, False, False, False), "matches": (False, False, False, False, False),
-    "runs": (False, False, False, True, False), "cves": (False, False, False, True, False),
-    "digests": (False, False, False, False, False), "weekly_digests": (False, False, False, False, False),
+    "analyses": (False, False, False, False, False),
+    "matches": (False, False, False, False, False),
+    "runs": (False, False, False, True, False),
+    "cves": (False, False, False, True, False),
+    "digests": (False, False, False, False, False),
+    "weekly_digests": (False, False, False, False, False),
     "runs_id_seq": (False, None, None, None, None),
 }
 
@@ -165,9 +237,18 @@ class FakeConn:
     """Answers the three privilege queries: role flags, cve relations, the append-only trigger."""
 
     def __init__(self, tables=None, trigger=True, **flags):
-        self.row = {"current_user": "cve_agent", "superuser": False, "createrole": False, "createdb": False,
-                    "bypassrls": False, "owns_database": False, "owns_schema": False, "create_on_database": False,
-                    "create_on_schema": False, **flags}
+        self.row = {
+            "current_user": "cve_agent",
+            "superuser": False,
+            "createrole": False,
+            "createdb": False,
+            "bypassrls": False,
+            "owns_database": False,
+            "owns_schema": False,
+            "create_on_database": False,
+            "create_on_schema": False,
+            **flags,
+        }
         self.tables = {**AGENT_TABLES, **(tables or {})}
         self.trigger = trigger
 
@@ -193,27 +274,42 @@ class FakeConn:
 
             def fetchall(self):
                 return [(name, *flags) for name, flags in conn.tables.items()]
+
         return Cur()
 
 
-@pytest.mark.parametrize("flag", ["superuser", "createrole", "createdb", "bypassrls", "owns_database",
-                                  "owns_schema", "create_on_database", "create_on_schema"])
+@pytest.mark.parametrize(
+    "flag",
+    [
+        "superuser",
+        "createrole",
+        "createdb",
+        "bypassrls",
+        "owns_database",
+        "owns_schema",
+        "create_on_database",
+        "create_on_schema",
+    ],
+)
 def test_owner_or_privileged_role_is_refused(flag):
     with pytest.raises(SystemExit, match="least privilege"):
         db.require_least_privilege(FakeConn(current_user="agent_ops", **{flag: True}))
 
 
-@pytest.mark.parametrize("table,flags,why", [
-    ("analyses", (True, False, False, False, False), "owns cve.analyses"),
-    ("analyses", (False, True, False, False, False), "DELETE on cve.analyses"),
-    ("analyses", (False, False, True, False, False), "TRUNCATE on cve.analyses"),
-    ("analyses", (False, False, False, True, False), "UPDATE on cve.analyses"),
-    ("analyses", (False, False, False, False, True), "TRIGGER on cve.analyses"),
-    ("matches", (False, False, False, True, False), "UPDATE on cve.matches"),
-    ("runs", (False, True, False, True, False), "DELETE on cve.runs"),
-    ("cves", (False, False, True, True, False), "TRUNCATE on cve.cves"),
-    ("runs_id_seq", (True, None, None, None, None), "owns cve.runs_id_seq"),
-])
+@pytest.mark.parametrize(
+    "table,flags,why",
+    [
+        ("analyses", (True, False, False, False, False), "owns cve.analyses"),
+        ("analyses", (False, True, False, False, False), "DELETE on cve.analyses"),
+        ("analyses", (False, False, True, False, False), "TRUNCATE on cve.analyses"),
+        ("analyses", (False, False, False, True, False), "UPDATE on cve.analyses"),
+        ("analyses", (False, False, False, False, True), "TRIGGER on cve.analyses"),
+        ("matches", (False, False, False, True, False), "UPDATE on cve.matches"),
+        ("runs", (False, True, False, True, False), "DELETE on cve.runs"),
+        ("cves", (False, False, True, True, False), "TRUNCATE on cve.cves"),
+        ("runs_id_seq", (True, None, None, None, None), "owns cve.runs_id_seq"),
+    ],
+)
 def test_role_that_could_alter_audit_data_is_refused(table, flags, why):
     """Review of Q-2.1-08: role flags alone miss table ownership and table grants."""
     with pytest.raises(SystemExit, match=why.replace(".", r"\.")):
@@ -234,7 +330,7 @@ def test_privilege_check_against_postgres():
     import psycopg
 
     with psycopg.connect(DSN, autocommit=True) as conn:
-        with pytest.raises(SystemExit):           # the test DSN is the owner
+        with pytest.raises(SystemExit):  # the test DSN is the owner
             db.require_least_privilege(conn)
         with conn.transaction(force_rollback=True), conn.cursor() as cur:
             cur.execute("SET LOCAL ROLE cve_agent")

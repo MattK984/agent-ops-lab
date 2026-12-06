@@ -32,8 +32,8 @@ from cve_triage.outbox import MAX_ATTEMPTS, MemoryOutbox, Outbox, PostgresOutbox
 
 API = "https://api.telegram.org"
 MODES = ("off", "p1", "always")
-MAX_TEXT = 4096       # Telegram message limit
-MAX_CAPTION = 1024    # Telegram document caption limit
+MAX_TEXT = 4096  # Telegram message limit
+MAX_CAPTION = 1024  # Telegram document caption limit
 MAX_P1_ROWS = 10
 
 
@@ -49,7 +49,13 @@ def mode_from_env() -> str:
 
 
 class TelegramNotifier:
-    def __init__(self, token: str, chat_id: str, client: httpx.Client | None = None, api: str = API):
+    def __init__(
+        self,
+        token: str,
+        chat_id: str,
+        client: httpx.Client | None = None,
+        api: str = API,
+    ):
         self._token = token
         self.chat_id = chat_id
         self._client = client or httpx.Client(timeout=20)
@@ -68,19 +74,34 @@ class TelegramNotifier:
         except (httpx.HTTPError, ValueError) as exc:
             raise NotifyError(f"telegram {method}: {type(exc).__name__}") from None
         if not body.get("ok"):
-            desc = str(body.get("description", f"HTTP {r.status_code}")).replace(self._token, "***")
+            desc = str(body.get("description", f"HTTP {r.status_code}")).replace(
+                self._token, "***"
+            )
             raise NotifyError(f"telegram {method}: {desc}")
         return body["result"]
 
     def send_message(self, text: str) -> int:
-        res = self._call("sendMessage", data={"chat_id": self.chat_id, "text": text[:MAX_TEXT],
-                                               "parse_mode": "HTML", "disable_web_page_preview": "true"})
+        res = self._call(
+            "sendMessage",
+            data={
+                "chat_id": self.chat_id,
+                "text": text[:MAX_TEXT],
+                "parse_mode": "HTML",
+                "disable_web_page_preview": "true",
+            },
+        )
         return res["message_id"]
 
     def send_document(self, filename: str, content: bytes, caption: str = "") -> int:
-        res = self._call("sendDocument", data={"chat_id": self.chat_id, "caption": caption[:MAX_CAPTION],
-                                                "parse_mode": "HTML"},
-                         files={"document": (filename, content, "text/markdown")})
+        res = self._call(
+            "sendDocument",
+            data={
+                "chat_id": self.chat_id,
+                "caption": caption[:MAX_CAPTION],
+                "parse_mode": "HTML",
+            },
+            files={"document": (filename, content, "text/markdown")},
+        )
         return res["message_id"]
 
 
@@ -94,21 +115,42 @@ def daily_alert(summary: dict[str, Any]) -> str:
     p1 = s.get("p1") or []
     a = s.get("assessment") or {}
     prio = s.get("final_priority") or {}
-    head = (f"🔴 <b>CVE triage · {len(p1)} new P1</b>" if p1 else "🟢 <b>CVE triage · no new P1</b>")
-    lines = [head, f"Run {_e(s.get('run_id'))} · {_e(str(s.get('window_start', ''))[:16])} → "
-                   f"{_e(str(s.get('window_end', ''))[:16])} UTC", ""]
+    head = (
+        f"🔴 <b>CVE triage · {len(p1)} new P1</b>"
+        if p1
+        else "🟢 <b>CVE triage · no new P1</b>"
+    )
+    lines = [
+        head,
+        (
+            f"Run {_e(s.get('run_id'))} · {_e(str(s.get('window_start', ''))[:16])} → "
+            f"{_e(str(s.get('window_end', ''))[:16])} UTC"
+        ),
+        "",
+    ]
     for r in p1[:MAX_P1_ROWS]:
-        tags = " · ".join(t for t in ("KEV" if r.get("kev") else "",
-                                      "from backlog" if r.get("backlog") else "",
-                                      f"model {r['rule_priority']}→P1" if r.get("route") == "llm"
-                                      and r.get("rule_priority") != "P1" else "",
-                                      "rule only" if r.get("route") != "llm" else "") if t)
-        lines.append(f"• <b>{_e(r['host_id'])}</b> "
-                     f"<a href=\"https://nvd.nist.gov/vuln/detail/{_e(r['cve_id'])}\">{_e(r['cve_id'])}</a> "
-                     f"CVSS {_e(r.get('cvss'))}" + (f" · {_e(tags)}" if tags else ""))
+        tags = " · ".join(
+            t
+            for t in (
+                "KEV" if r.get("kev") else "",
+                "from backlog" if r.get("backlog") else "",
+                f"model {r['rule_priority']}→P1"
+                if r.get("route") == "llm" and r.get("rule_priority") != "P1"
+                else "",
+                "rule only" if r.get("route") != "llm" else "",
+            )
+            if t
+        )
+        lines.append(
+            f"• <b>{_e(r['host_id'])}</b> "
+            f'<a href="https://nvd.nist.gov/vuln/detail/{_e(r["cve_id"])}">{_e(r["cve_id"])}</a> '
+            f"CVSS {_e(r.get('cvss'))}" + (f" · {_e(tags)}" if tags else "")
+        )
         if r.get("rejected") or r.get("guard_result") == "rejected":
             # Q-2.1-08: never the rejected model text, only the rule floor
-            lines.append(f"  ↳ model output rejected · rule floor {_e(r.get('rule_priority') or 'P1')}")
+            lines.append(
+                f"  ↳ model output rejected · rule floor {_e(r.get('rule_priority') or 'P1')}"
+            )
         elif r.get("action"):
             act = " ".join(str(r["action"]).split())
             lines.append(f"  ↳ {_e(act[:160] + ('…' if len(act) > 160 else ''))}")
@@ -116,17 +158,27 @@ def daily_alert(summary: dict[str, Any]) -> str:
         lines.append(f"… and {len(p1) - MAX_P1_ROWS} more in the attached digest")
     if p1:
         lines.append("")
-    lines.append(f"Affected pairs {_e(a.get('affected_pairs', 0))} · new/changed "
-                 f"{_e(sum(prio.values()))} (P1 {_e(prio.get('P1', 0))} / P2 {_e(prio.get('P2', 0))} / "
-                 f"P3 {_e(prio.get('P3', 0))} / P4 {_e(prio.get('P4', 0))})")
+    lines.append(
+        f"Affected pairs {_e(a.get('affected_pairs', 0))} · new/changed "
+        f"{_e(sum(prio.values()))} (P1 {_e(prio.get('P1', 0))} / P2 {_e(prio.get('P2', 0))} / "
+        f"P3 {_e(prio.get('P3', 0))} / P4 {_e(prio.get('P4', 0))})"
+    )
     g = s.get("guard") or {}
-    guard = " / ".join(str(g.get(k, 0)) for k in ("passed", "corrected", "rejected")) if g else "–"
-    lines.append(f"Model {_e(a.get('llm', 0))} · rule only {_e(a.get('rule-only', 0))} · "
-                 f"deferred {_e(a.get('cap', 0))} · guard {_e(guard)}")
+    guard = (
+        " / ".join(str(g.get(k, 0)) for k in ("passed", "corrected", "rejected"))
+        if g
+        else "–"
+    )
+    lines.append(
+        f"Model {_e(a.get('llm', 0))} · rule only {_e(a.get('rule-only', 0))} · "
+        f"deferred {_e(a.get('cap', 0))} · guard {_e(guard)}"
+    )
     bp = s.get("backlog_pass")
     if bp:
-        lines.append(f"Backlog pass: {_e(bp['assessed'])} assessed ({_e(bp['p1'])} P1) · "
-                     f"{_e(bp['left'])} still deferred")
+        lines.append(
+            f"Backlog pass: {_e(bp['assessed'])} assessed ({_e(bp['p1'])} P1) · "
+            f"{_e(bp['left'])} still deferred"
+        )
     cost = (s.get("usage") or {}).get("cost_usd")
     if cost is not None:
         lines.append(f"Cost ${cost:.4f}")
@@ -136,24 +188,37 @@ def daily_alert(summary: dict[str, Any]) -> str:
 
 def _what(n: dict[str, Any]) -> str:
     refs = ", ".join(str(r) for r in n["ref_ids"])
-    return f"daily alert of run {refs}" if n["kind"] == "daily" else f"weekly digest #{refs}"
+    return (
+        f"daily alert of run {refs}"
+        if n["kind"] == "daily"
+        else f"weekly digest #{refs}"
+    )
 
 
 def failure_lines(failed: list[dict[str, Any]]) -> list[str]:
     """Q-2.1-09: notifications that gave up after MAX_ATTEMPTS, named once in the next alert."""
     if not failed:
         return []
-    out = ["", (f"⚠️ <b>{len(failed)} undelivered notification{'s' if len(failed) > 1 else ''}</b> "
-                f"(gave up after {MAX_ATTEMPTS} attempts; stored in cve.notifications)")]
+    out = [
+        "",
+        (
+            f"⚠️ <b>{len(failed)} undelivered notification{'s' if len(failed) > 1 else ''}</b> "
+            f"(gave up after {MAX_ATTEMPTS} attempts; stored in cve.notifications)"
+        ),
+    ]
     for n in failed[:5]:
-        out.append(f"• {_e(_what(n))} · created {_e(str(n.get('created_at') or '')[:16])} · "
-                   f"{_e(str(n.get('last_error') or '')[:120])}")
+        out.append(
+            f"• {_e(_what(n))} · created {_e(str(n.get('created_at') or '')[:16])} · "
+            f"{_e(str(n.get('last_error') or '')[:120])}"
+        )
     if len(failed) > 5:
         out.append(f"… and {len(failed) - 5} more")
     return out
 
 
-def _send(notifier: TelegramNotifier, caption: str, filename: str, document: str) -> int:
+def _send(
+    notifier: TelegramNotifier, caption: str, filename: str, document: str
+) -> int:
     """One alert: caption on the file if it fits, otherwise message + file. Returns the alert's message_id.
     If the message goes out and the file fails, a retry sends both again (a duplicate beats a gap)."""
     if len(caption) <= MAX_CAPTION:
@@ -163,8 +228,12 @@ def _send(notifier: TelegramNotifier, caption: str, filename: str, document: str
     return mid
 
 
-def _flush(outbox: Outbox, notifier: TelegramNotifier, marks: dict[str, Callable[[int], None] | None],
-           only: int | None = None) -> tuple[dict[str, int], dict[int, str | None]]:
+def _flush(
+    outbox: Outbox,
+    notifier: TelegramNotifier,
+    marks: dict[str, Callable[[int], None] | None],
+    only: int | None = None,
+) -> tuple[dict[str, int], dict[int, str | None]]:
     """Send every pending notification (or just `only`), oldest first, one attempt each.
     Returns counts and {id: error or None}."""
     counts: dict[str, int] = {"sent": 0, "failed": 0, "pending": 0}
@@ -190,41 +259,62 @@ def _flush(outbox: Outbox, notifier: TelegramNotifier, marks: dict[str, Callable
     return counts, results
 
 
-def retry(outbox: Outbox, notifier: TelegramNotifier,
-          marks: dict[str, Callable[[int], None] | None]) -> dict[str, int]:
+def retry(
+    outbox: Outbox,
+    notifier: TelegramNotifier,
+    marks: dict[str, Callable[[int], None] | None],
+) -> dict[str, int]:
     """Resend what is pending from the stored text (no model call). Counts: sent now, given up
     (now `failed`), still pending."""
     return _flush(outbox, notifier, marks)[0]
 
 
 def _total_cost(*summaries: dict[str, Any]) -> float | None:
-    costs = [(x.get("usage") or {}).get("cost_usd") for x in summaries]
-    costs = [c for c in costs if c is not None]
+    found = [(x.get("usage") or {}).get("cost_usd") for x in summaries]
+    costs: list[float] = [c for c in found if c is not None]
     return round(sum(costs), 4) if costs else None
 
 
-def combine(summary: dict[str, Any], digest_md: str, deferred: dict[str, Any] | None
-            ) -> tuple[dict[str, Any], str, list[int]]:
+def combine(
+    summary: dict[str, Any], digest_md: str, deferred: dict[str, Any] | None
+) -> tuple[dict[str, Any], str, list[int]]:
     """Fold the backlog pass into the daily alert: its P1s (tagged), one counts line, both digests."""
     if not deferred:
         return summary, digest_md, [summary["run_id"]]
     dp1 = [{**r, "backlog": True} for r in deferred.get("p1") or []]
     # a pair deferred this morning is a rule-floor P1 in the main run and assessed in the pass: keep one
     by_key = {(r["cve_id"], r["host_id"]): r for r in (summary.get("p1") or []) + dp1}
-    merged = {**summary, "p1": sorted(by_key.values(),
-                                      key=lambda r: (-(r.get("cvss") or 0), r["host_id"], r["cve_id"])),
-              "backlog_pass": {"assessed": (deferred.get("assessment") or {}).get("llm", 0), "p1": len(dp1),
-                               "left": (deferred.get("backlog") or {}).get("left", 0)},
-              # the alert's cost line is the whole morning: daily run + backlog pass
-              "usage": {**(summary.get("usage") or {}), "cost_usd": _total_cost(summary, deferred)}}
+    merged = {
+        **summary,
+        "p1": sorted(
+            by_key.values(),
+            key=lambda r: (-(r.get("cvss") or 0), r["host_id"], r["cve_id"]),
+        ),
+        "backlog_pass": {
+            "assessed": (deferred.get("assessment") or {}).get("llm", 0),
+            "p1": len(dp1),
+            "left": (deferred.get("backlog") or {}).get("left", 0),
+        },
+        # the alert's cost line is the whole morning: daily run + backlog pass
+        "usage": {
+            **(summary.get("usage") or {}),
+            "cost_usd": _total_cost(summary, deferred),
+        },
+    }
     md = digest_md + "\n---\n\n" + deferred.get("digest", "")
     return merged, md, [summary["run_id"], deferred["run_id"]]
 
 
-def deliver_daily(summary: dict[str, Any], digest_md: str, notifier: TelegramNotifier, mode: str,
-                  mark_delivered: Callable[[int], None] | None = None,
-                  deferred: dict[str, Any] | None = None, outbox: Outbox | None = None,
-                  marks: dict[str, Callable[[int], None] | None] | None = None) -> dict[str, Any]:
+def deliver_daily(
+    summary: dict[str, Any],
+    digest_md: str,
+    notifier: TelegramNotifier,
+    mode: str,
+    mark_delivered: Callable[[int], None] | None = None,
+    deferred: dict[str, Any] | None = None,
+    outbox: Outbox | None = None,
+    marks: dict[str, Callable[[int], None] | None] | None = None,
+) -> dict[str, Any]:
     """Resend anything pending, then store and send today's alert (+ digest file) if the mode asks for
     it. Never raises on a failed send: the runs are already stored and the alert stays pending.
     `deferred` is the summary of the same morning's backlog pass (P1s from it count for p1 mode).
@@ -233,18 +323,29 @@ def deliver_daily(summary: dict[str, Any], digest_md: str, notifier: TelegramNot
     marks = marks if marks is not None else {"daily": mark_delivered}
     summary, digest_md, run_ids = combine(summary, digest_md, deferred)
     p1 = len(summary.get("p1") or [])
-    retried = _flush(outbox, notifier, marks)[0] if outbox.pending() else None   # older first
+    retried = (
+        _flush(outbox, notifier, marks)[0] if outbox.pending() else None
+    )  # older first
     failed = outbox.unreported_failures() if mode != "off" else []
     res: dict[str, Any] = {"mode": mode}
     # a quiet day in p1 mode stays quiet unless a notification gave up: that must not vanish
     if mode == "off" or (mode == "p1" and p1 == 0 and not failed):
         res.update(sent=False, reason="no new P1" if mode == "p1" else "off")
     else:
-        nid = outbox.add("daily", run_ids, daily_alert({**summary, "undelivered": failed}),
-                         f"cve-digest-run-{summary['run_id']}.md", digest_md)
-        outbox.mark_reported([n["id"] for n in failed])   # the stored alert carries the warning
+        nid = outbox.add(
+            "daily",
+            run_ids,
+            daily_alert({**summary, "undelivered": failed}),
+            f"cve-digest-run-{summary['run_id']}.md",
+            digest_md,
+        )
+        outbox.mark_reported(
+            [n["id"] for n in failed]
+        )  # the stored alert carries the warning
         error = _flush(outbox, notifier, marks, only=nid)[1][nid]
-        res.update(sent=True, p1=p1) if error is None else res.update(sent=False, error=error, notification_id=nid)
+        res.update(sent=True, p1=p1) if error is None else res.update(
+            sent=False, error=error, notification_id=nid
+        )
     if retried:
         res["retried"] = retried
     return res
@@ -255,7 +356,11 @@ def retry_main() -> None:
     import json
 
     from cve_triage import weekly
-    from cve_triage.db import PostgresStore, require_agent_credentials, require_least_privilege
+    from cve_triage.db import (
+        PostgresStore,
+        require_agent_credentials,
+        require_least_privilege,
+    )
 
     n = TelegramNotifier.from_env()
     if n is None:
@@ -265,13 +370,30 @@ def retry_main() -> None:
     try:
         require_least_privilege(store.conn)
         box = PostgresOutbox(store.conn)
-        res = retry(box, n, {"daily": store.mark_digest_delivered,
-                             "weekly": lambda i: weekly.mark_delivered(store.conn, i)})
+        res = retry(
+            box,
+            n,
+            {
+                "daily": store.mark_digest_delivered,
+                "weekly": lambda i: weekly.mark_delivered(store.conn, i),
+            },
+        )
         failed = box.unreported_failures()
     finally:
         store.close()
-    print(json.dumps({**res, "undelivered": [{"id": f["id"], "what": _what(f), "error": f["last_error"]}
-                                              for f in failed]}, indent=2, default=str))
+    print(
+        json.dumps(
+            {
+                **res,
+                "undelivered": [
+                    {"id": f["id"], "what": _what(f), "error": f["last_error"]}
+                    for f in failed
+                ],
+            },
+            indent=2,
+            default=str,
+        )
+    )
     if res["failed"] or res["pending"]:
         raise SystemExit(3)
 
@@ -286,7 +408,9 @@ def main() -> None:
     if n is None:
         raise SystemExit("TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID are not set")
     try:
-        mid = n.send_message("✅ <b>agent-ops-lab</b> · test message from the CVE triage notifier")
+        mid = n.send_message(
+            "✅ <b>agent-ops-lab</b> · test message from the CVE triage notifier"
+        )
     except NotifyError as exc:
         raise SystemExit(str(exc)) from None
     print(f"sent, message_id={mid}")

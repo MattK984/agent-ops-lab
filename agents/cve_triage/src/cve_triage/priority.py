@@ -33,12 +33,17 @@ def level(p: str) -> int:
     return PRIORITIES.index(p)
 
 
-def rule_priority(cvss: float | None, kev: bool, zone: str | None,
-                  criticality: str | None) -> tuple[str, str]:
+def rule_priority(
+    cvss: float | None, kev: bool, zone: str | None, criticality: str | None
+) -> tuple[str, str]:
     internet = (zone or "") in EXPOSED_ZONES
     exposed = internet or (criticality or "") == "critical"
     # Say WHY the host counts, so the model is not told an internal host is internet-facing
-    why_host = ("internet-facing host" if internet else "critical internal host") if exposed else "host"
+    why_host = (
+        ("internet-facing host" if internet else "critical internal host")
+        if exposed
+        else "host"
+    )
     where = f"zone={zone}, criticality={criticality}"
     if kev:
         return "P1", "CVE is in CISA KEV (known exploited)"
@@ -58,7 +63,7 @@ def rule_priority(cvss: float | None, kev: bool, zone: str | None,
 @dataclass
 class GuardResult:
     final_priority: str
-    result: str                 # passed | corrected | rejected
+    result: str  # passed | corrected | rejected
     needs_review: bool
     reasons: list[str] = field(default_factory=list)
 
@@ -67,21 +72,34 @@ def _norm(s: str) -> str:
     return " ".join(s.split()).casefold()
 
 
-def guard(*, cve_id: str, host_id: str, rule: str, controls: list[str],
-          output: Any | None, error: str | None = None,
-          allowed_cve_ids: set[str] | None = None) -> GuardResult:
+def guard(
+    *,
+    cve_id: str,
+    host_id: str,
+    rule: str,
+    controls: list[str],
+    output: Any | None,
+    error: str | None = None,
+    allowed_cve_ids: set[str] | None = None,
+) -> GuardResult:
     """Check one LLM assessment (`output` has the Assessment fields) against the facts.
 
     `allowed_cve_ids`: CVE ids the text may mention (this CVE + recalled ones).
     """
+
     def reject(why: str) -> GuardResult:
         return GuardResult(rule, REJECTED, True, [why, f"rule priority {rule} stands"])
 
     if output is None:
         return reject(f"no usable model output ({error or 'empty'})")
-    if getattr(output, "cve_id", None) != cve_id or getattr(output, "host_id", None) != host_id:
-        return reject(f"identity mismatch: model answered for {getattr(output, 'cve_id', None)} / "
-                      f"{getattr(output, 'host_id', None)}, expected {cve_id} / {host_id}")
+    if (
+        getattr(output, "cve_id", None) != cve_id
+        or getattr(output, "host_id", None) != host_id
+    ):
+        return reject(
+            f"identity mismatch: model answered for {getattr(output, 'cve_id', None)} / "
+            f"{getattr(output, 'host_id', None)}, expected {cve_id} / {host_id}"
+        )
     prio = getattr(output, "priority", None)
     if prio not in PRIORITIES:
         return reject(f"invalid priority {prio!r}")
@@ -92,21 +110,38 @@ def guard(*, cve_id: str, host_id: str, rule: str, controls: list[str],
     text = f"{rationale} {getattr(output, 'recommended_action', '') or ''}"
     invented = sorted({m.upper() for m in _CVE_RE.findall(text)} - allowed)
     if invented:
-        return reject(f"mentions CVE ids that are not in the evidence: {', '.join(invented)}")
+        return reject(
+            f"mentions CVE ids that are not in the evidence: {', '.join(invented)}"
+        )
 
-    delta = level(prio) - level(rule)          # > 0 means the model lowered the priority
+    delta = level(prio) - level(rule)  # > 0 means the model lowered the priority
     if delta <= 0:
-        return GuardResult(prio, PASSED, False,
-                           ["raised above rule floor" if delta < 0 else "agrees with rule floor"])
+        return GuardResult(
+            prio,
+            PASSED,
+            False,
+            ["raised above rule floor" if delta < 0 else "agrees with rule floor"],
+        )
 
     cited = getattr(output, "compensating_control", None) or ""
     valid = {_norm(c) for c in controls}
     if not cited.strip() or _norm(cited) not in valid:
-        why = ("lowered without citing a compensating control" if not cited.strip()
-               else f"cited control {cited!r} is not listed for {host_id}")
-        return GuardResult(rule, CORRECTED, False, [why, f"reset to rule priority {rule}"])
+        why = (
+            "lowered without citing a compensating control"
+            if not cited.strip()
+            else f"cited control {cited!r} is not listed for {host_id}"
+        )
+        return GuardResult(
+            rule, CORRECTED, False, [why, f"reset to rule priority {rule}"]
+        )
     if delta > 1:
         clamped = PRIORITIES[level(rule) + 1]
-        return GuardResult(clamped, CORRECTED, False,
-                           [f"lowered {rule} -> {prio} exceeds one level", f"clamped to {clamped}"])
-    return GuardResult(prio, PASSED, False, [f"lowered one level citing control: {cited.strip()}"])
+        return GuardResult(
+            clamped,
+            CORRECTED,
+            False,
+            [f"lowered {rule} -> {prio} exceeds one level", f"clamped to {clamped}"],
+        )
+    return GuardResult(
+        prio, PASSED, False, [f"lowered one level citing control: {cited.strip()}"]
+    )

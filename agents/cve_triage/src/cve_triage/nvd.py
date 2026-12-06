@@ -31,8 +31,12 @@ def _fmt(ts: datetime) -> str:
 class _Session:
     """Shared plumbing: API key header, pause between calls, retries."""
 
-    def __init__(self, client: httpx.Client | None, api_key: str | None, max_retries: int):
-        self.api_key = api_key if api_key is not None else os.getenv("NVD_API_KEY") or None
+    def __init__(
+        self, client: httpx.Client | None, api_key: str | None, max_retries: int
+    ):
+        self.api_key = (
+            api_key if api_key is not None else os.getenv("NVD_API_KEY") or None
+        )
         self.headers = {"apiKey": self.api_key} if self.api_key else {}
         self.pause = 0.6 if self.api_key else 6.0  # stay under the rolling 30 s limit
         self.own_client = client is None
@@ -71,7 +75,10 @@ def iter_cve_pages(
     start_index = 0
     try:
         while True:
-            page = session.get(NVD_URL, {**params, "resultsPerPage": page_size, "startIndex": start_index})
+            page = session.get(
+                NVD_URL,
+                {**params, "resultsPerPage": page_size, "startIndex": start_index},
+            )
             yield [item["cve"] for item in page.get("vulnerabilities", [])]
             got = page.get("resultsPerPage", 0)
             start_index += got
@@ -99,7 +106,9 @@ def iter_modified(
     Windows longer than 120 days are split into chunks.
     """
     for a, b in _chunks(start, end):
-        yield from iter_cve_pages({"lastModStartDate": _fmt(a), "lastModEndDate": _fmt(b)}, **kwargs)
+        yield from iter_cve_pages(
+            {"lastModStartDate": _fmt(a), "lastModEndDate": _fmt(b)}, **kwargs
+        )
 
 
 def fetch_published(
@@ -114,7 +123,9 @@ def fetch_published(
     records: list[dict[str, Any]] = []
     for page in iter_cve_pages(
         {"pubStartDate": _fmt(start), "pubEndDate": _fmt(end)},
-        client=client, api_key=api_key, max_retries=max_retries,
+        client=client,
+        api_key=api_key,
+        max_retries=max_retries,
     ):
         records.extend(page)
     return records
@@ -135,7 +146,9 @@ def search_cpes(
     """
     session = _Session(client, api_key, max_retries)
     try:
-        page = session.get(CPE_URL, {"cpeMatchString": match_string, "resultsPerPage": limit})
+        page = session.get(
+            CPE_URL, {"cpeMatchString": match_string, "resultsPerPage": limit}
+        )
     finally:
         session.close()
     return page.get("totalResults", 0), [p["cpe"] for p in page.get("products", [])]
@@ -147,7 +160,9 @@ def severity(cve: dict[str, Any]) -> str:
     for key in ("cvssMetricV40", "cvssMetricV31", "cvssMetricV30"):
         entries = metrics.get(key) or []
         if entries:
-            primary = next((m for m in entries if m.get("type") == "Primary"), entries[0])
+            primary = next(
+                (m for m in entries if m.get("type") == "Primary"), entries[0]
+            )
             sev = primary.get("cvssData", {}).get("baseSeverity")
             if sev:
                 return sev.upper()

@@ -9,10 +9,32 @@ FAKE_PAGE = {
     "startIndex": 0,
     "totalResults": 3,
     "vulnerabilities": [
-        {"cve": {"id": "CVE-2026-0001", "metrics": {"cvssMetricV31": [
-            {"type": "Primary", "cvssData": {"baseScore": 9.8, "baseSeverity": "CRITICAL"}}]}}},
-        {"cve": {"id": "CVE-2026-0002", "metrics": {"cvssMetricV40": [
-            {"type": "Secondary", "cvssData": {"baseScore": 5.3, "baseSeverity": "MEDIUM"}}]}}},
+        {
+            "cve": {
+                "id": "CVE-2026-0001",
+                "metrics": {
+                    "cvssMetricV31": [
+                        {
+                            "type": "Primary",
+                            "cvssData": {"baseScore": 9.8, "baseSeverity": "CRITICAL"},
+                        }
+                    ]
+                },
+            }
+        },
+        {
+            "cve": {
+                "id": "CVE-2026-0002",
+                "metrics": {
+                    "cvssMetricV40": [
+                        {
+                            "type": "Secondary",
+                            "cvssData": {"baseScore": 5.3, "baseSeverity": "MEDIUM"},
+                        }
+                    ]
+                },
+            }
+        },
         {"cve": {"id": "CVE-2026-0003", "metrics": {}}},
     ],
 }
@@ -32,8 +54,14 @@ def test_graph_end_to_end(monkeypatch):
 
     real = nvd.fetch_published
     monkeypatch.setattr(
-        nvd, "fetch_published",
-        lambda s, e, **kw: real(s, e, client=httpx.Client(transport=httpx.MockTransport(handler)), api_key=""),
+        nvd,
+        "fetch_published",
+        lambda s, e, **kw: real(
+            s,
+            e,
+            client=httpx.Client(transport=httpx.MockTransport(handler)),
+            api_key="",
+        ),
     )
     out = hello_graph.build_graph().invoke({"hours": 24})
     assert out["total"] == 3

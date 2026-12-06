@@ -48,45 +48,65 @@ def _rows(cur, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
     return [dict(zip(cols, r)) for r in cur.fetchall()]
 
 
-def load(conn, week_end: datetime, days: int = 7, open_days: int = 30) -> dict[str, Any]:
+def load(
+    conn, week_end: datetime, days: int = 7, open_days: int = 30
+) -> dict[str, Any]:
     """Everything the digest needs, read with plain SELECTs (works as cve_agent)."""
     start, end = week_end - timedelta(days=days), week_end
     p = {"s": start, "e": end}
     with conn.cursor() as cur:
-        runs = _rows(cur, """
+        runs = _rows(
+            cur,
+            """
             SELECT status, count(*) AS n, coalesce(sum(cves_fetched), 0)::bigint AS fetched,
                    sum(cost_usd)::float AS cost
-              FROM cve.runs WHERE started_at >= %(s)s AND started_at < %(e)s GROUP BY status""", p)
-        activity = _rows(cur, """
+              FROM cve.runs WHERE started_at >= %(s)s AND started_at < %(e)s GROUP BY status""",
+            p,
+        )
+        activity = _rows(
+            cur,
+            """
             SELECT coalesce(evidence->>'route', 'llm') AS route, guard_result, rule_priority, final_priority,
                    count(*) AS n,
                    sum(coalesce((evidence->'tokens'->>'input')::bigint, 0))::bigint AS tin,
                    sum(coalesce((evidence->'tokens'->>'output')::bigint, 0))::bigint AS tout
               FROM cve.analyses WHERE created_at >= %(s)s AND created_at < %(e)s
-             GROUP BY 1, 2, 3, 4""", p)
-        cur.execute("SELECT count(*) FROM cve.digests WHERE delivered_at >= %(s)s AND delivered_at < %(e)s", p)
+             GROUP BY 1, 2, 3, 4""",
+            p,
+        )
+        cur.execute(
+            "SELECT count(*) FROM cve.digests WHERE delivered_at >= %(s)s AND delivered_at < %(e)s",
+            p,
+        )
         alerts = cur.fetchone()[0]
         latest_now = _rows(cur, _LATEST, {"as_of": end})
-        cur.execute(f"SELECT count(*) FROM ({_LATEST}) l WHERE deferred", {"as_of": start})
+        cur.execute(
+            f"SELECT count(*) FROM ({_LATEST}) l WHERE deferred", {"as_of": start}
+        )
         backlog_start = cur.fetchone()[0]
 
     cutoff = end - timedelta(days=open_days)
     open_rows = [r for r in latest_now if r["created_at"] >= cutoff]
     return {
-        "week_start": start, "week_end": end, "open_days": open_days,
+        "week_start": start,
+        "week_end": end,
+        "open_days": open_days,
         "runs": {r["status"]: r for r in runs},
         "activity": activity,
         "alerts_delivered": alerts,
         "open": open_rows,
-        "backlog": {"start": backlog_start, "end": sum(1 for r in latest_now if r["deferred"])},
+        "backlog": {
+            "start": backlog_start,
+            "end": sum(1 for r in latest_now if r["deferred"]),
+        },
     }
 
 
 def stats(d: dict[str, Any]) -> dict[str, Any]:
     """Aggregates shared by the markdown, the Telegram caption and cve.weekly_digests.stats."""
     act = d["activity"]
-    route = Counter()
-    guard = Counter()
+    route: Counter[str] = Counter()
+    guard: Counter[str] = Counter()
     raised = lowered = tin = tout = 0
     for r in act:
         route[r["route"]] += r["n"]
@@ -107,16 +127,23 @@ def stats(d: dict[str, Any]) -> dict[str, Any]:
         "runs_running": runs.get("running", {}).get("n", 0),
         "cves_fetched": sum(int(r["fetched"]) for r in runs.values()),
         "analyses": sum(route.values()),
-        "model": route.get("llm", 0), "rule_only": route.get("rule-only", 0), "deferred": route.get("cap", 0),
-        "raised": raised, "lowered": lowered,
+        "model": route.get("llm", 0),
+        "rule_only": route.get("rule-only", 0),
+        "deferred": route.get("cap", 0),
+        "raised": raised,
+        "lowered": lowered,
         "guard": {k: guard.get(k, 0) for k in ("passed", "corrected", "rejected")},
-        "tokens_in": tin, "tokens_out": tout,
+        "tokens_in": tin,
+        "tokens_out": tout,
         "cost_usd": round(sum(costs), 4) if costs else None,
         "alerts_delivered": d["alerts_delivered"],
         "open": {p: open_by.get(p, 0) for p in PRIOS},
         "open_deferred": sum(1 for r in d["open"] if r["deferred"]),
-        "open_needs_review": sum(1 for r in d["open"] if r["needs_review"] and not r["deferred"]),
-        "backlog_start": d["backlog"]["start"], "backlog_end": d["backlog"]["end"],
+        "open_needs_review": sum(
+            1 for r in d["open"] if r["needs_review"] and not r["deferred"]
+        ),
+        "backlog_start": d["backlog"]["start"],
+        "backlog_end": d["backlog"]["end"],
     }
 
 
@@ -139,8 +166,10 @@ def _how(r: dict[str, Any]) -> str:
 
 def render(d: dict[str, Any]) -> str:
     st = stats(d)
-    assessed = sorted((r for r in d["open"] if not r["deferred"]),
-                      key=lambda r: (-(r["cvss"] or 0), r["host_id"], r["cve_id"]))
+    assessed = sorted(
+        (r for r in d["open"] if not r["deferred"]),
+        key=lambda r: (-(r["cvss"] or 0), r["host_id"], r["cve_id"]),
+    )
     by_prio: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for r in assessed:
         by_prio[r["final_priority"]].append(r)
@@ -161,13 +190,21 @@ def render(d: dict[str, Any]) -> str:
     p1 = by_prio.get("P1", [])
     lines += ["", f"### P1 · {len(p1)}"]
     if p1:
-        lines += ["", "| Host | CVE | CVSS | | Assessed | How | Action |", "|---|---|---|---|---|---|---|"]
+        lines += [
+            "",
+            "| Host | CVE | CVSS | | Assessed | How | Action |",
+            "|---|---|---|---|---|---|---|",
+        ]
         for r in p1[:MAX_P1_ROWS]:
-            lines.append(f"| {r['host_id']} | [{r['cve_id']}](https://nvd.nist.gov/vuln/detail/{r['cve_id']}) | "
-                         f"{r['cvss'] if r['cvss'] is not None else '–'} | {'KEV' if r['kev'] else ''} | "
-                         f"{r['created_at'].astimezone(UTC):%m-%d} | {_how(r)} | {_cell(action(r))} |")
+            lines.append(
+                f"| {r['host_id']} | [{r['cve_id']}](https://nvd.nist.gov/vuln/detail/{r['cve_id']}) | "
+                f"{r['cvss'] if r['cvss'] is not None else '–'} | {'KEV' if r['kev'] else ''} | "
+                f"{r['created_at'].astimezone(UTC):%m-%d} | {_how(r)} | {_cell(action(r))} |"
+            )
         if len(p1) > MAX_P1_ROWS:
-            lines.append(f"\n… {len(p1) - MAX_P1_ROWS} more P1 rows (see cve.analyses).")
+            lines.append(
+                f"\n… {len(p1) - MAX_P1_ROWS} more P1 rows (see cve.analyses)."
+            )
     else:
         lines.append("None.")
 
@@ -176,51 +213,82 @@ def render(d: dict[str, Any]) -> str:
     if p2:
         top = [r for r in p2 if r["route"] == "llm"][:TOP_P2]
         if top:
-            lines += ["", f"Top {len(top)} model-assessed by CVSS:", "",
-                      "| Host | CVE | CVSS | | How | Action |", "|---|---|---|---|---|---|"]
+            lines += [
+                "",
+                f"Top {len(top)} model-assessed by CVSS:",
+                "",
+                "| Host | CVE | CVSS | | How | Action |",
+                "|---|---|---|---|---|---|",
+            ]
             for r in top:
-                lines.append(f"| {r['host_id']} | [{r['cve_id']}](https://nvd.nist.gov/vuln/detail/{r['cve_id']}) | "
-                             f"{r['cvss'] if r['cvss'] is not None else '–'} | {'KEV' if r['kev'] else ''} | "
-                             f"{_how(r)} | {_cell(action(r))} |")
+                lines.append(
+                    f"| {r['host_id']} | [{r['cve_id']}](https://nvd.nist.gov/vuln/detail/{r['cve_id']}) | "
+                    f"{r['cvss'] if r['cvss'] is not None else '–'} | {'KEV' if r['kev'] else ''} | "
+                    f"{_how(r)} | {_cell(action(r))} |"
+                )
         per_host = Counter(r["host_id"] for r in p2)
-        lines += ["", "Per host: " + " · ".join(f"{h} {n}" for h, n in sorted(per_host.items()))]
+        lines += [
+            "",
+            "Per host: " + " · ".join(f"{h} {n}" for h, n in sorted(per_host.items())),
+        ]
     else:
         lines.append("None.")
 
     hosts = sorted({r["host_id"] for r in d["open"]})
     if hosts:
-        lines += ["", "### Per host", "", "| Host | P1 | P2 | P3 | P4 | Deferred |", "|---|---|---|---|---|---|"]
+        lines += [
+            "",
+            "### Per host",
+            "",
+            "| Host | P1 | P2 | P3 | P4 | Deferred |",
+            "|---|---|---|---|---|---|",
+        ]
         for h in hosts:
             c = Counter(r["final_priority"] for r in assessed if r["host_id"] == h)
             dfr = sum(1 for r in d["open"] if r["host_id"] == h and r["deferred"])
-            lines.append(f"| {h} | " + " | ".join(str(c.get(p, 0)) for p in PRIOS) + f" | {dfr} |")
+            lines.append(
+                f"| {h} | "
+                + " | ".join(str(c.get(p, 0)) for p in PRIOS)
+                + f" | {dfr} |"
+            )
 
     g = st["guard"]
     delta = st["backlog_end"] - st["backlog_start"]
     cost = f" · ${st['cost_usd']:.4f}" if st["cost_usd"] is not None else ""
     lines += [
-        "", "## The week in numbers", "",
-        "| | |", "|---|---|",
+        "",
+        "## The week in numbers",
+        "",
+        "| | |",
+        "|---|---|",
         f"| Runs ok / failed | {st['runs_ok']} / {st['runs_failed']}"
-        + (f" (still running: {st['runs_running']})" if st["runs_running"] else "") + " |",
+        + (f" (still running: {st['runs_running']})" if st["runs_running"] else "")
+        + " |",
         f"| CVEs read from NVD | {st['cves_fetched']:,} |",
-        f"| New or changed analyses | {st['analyses']} · model {st['model']} / rule only {st['rule_only']}"
-        f" / deferred {st['deferred']} |",
+        (
+            f"| New or changed analyses | {st['analyses']} · model {st['model']} / rule only {st['rule_only']}"
+            f" / deferred {st['deferred']} |"
+        ),
         f"| Model changed the rule priority | raised {st['raised']} · lowered {st['lowered']} |",
         f"| Guard passed / corrected / rejected | {g['passed']} / {g['corrected']} / {g['rejected']} |",
         f"| Model usage | {st['tokens_in']:,} in / {st['tokens_out']:,} out tokens{cost} |",
         f"| P1 alerts delivered | {st['alerts_delivered']} |",
-        f"| Deferred backlog (pairs waiting for the model) | {st['backlog_start']} → {st['backlog_end']}"
-        f" ({delta:+d}) |",
+        (
+            f"| Deferred backlog (pairs waiting for the model) | {st['backlog_start']} → {st['backlog_end']}"
+            f" ({delta:+d}) |"
+        ),
     ]
-    lines += ["", "_Deterministic summary of cve.analyses and cve.runs; no model call._"]
+    lines += [
+        "",
+        "_Deterministic summary of cve.analyses and cve.runs; no model call._",
+    ]
     return "\n".join(lines) + "\n"
 
 
 def caption(d: dict[str, Any]) -> str:
     """Short HTML for the Telegram message that carries the markdown file."""
     st = stats(d)
-    e = lambda v: html.escape(str(v), quote=False)  # noqa: E731
+    e = lambda v: html.escape(str(v), quote=False)
     o = st["open"]
     cost = f" · ${st['cost_usd']:.2f}" if st["cost_usd"] is not None else ""
     head = "📋" if not st["runs_failed"] else "⚠️"
@@ -240,20 +308,31 @@ def caption(d: dict[str, Any]) -> str:
 
 def save(conn, d: dict[str, Any], markdown: str) -> int:
     with conn.transaction(), conn.cursor() as cur:
-        cur.execute("INSERT INTO cve.weekly_digests (week_start, week_end, markdown, stats) "
-                    "VALUES (%s, %s, %s, %s) RETURNING id",
-                    (d["week_start"], d["week_end"], markdown, json.dumps(stats(d))))
+        cur.execute(
+            "INSERT INTO cve.weekly_digests (week_start, week_end, markdown, stats) "
+            "VALUES (%s, %s, %s, %s) RETURNING id",
+            (d["week_start"], d["week_end"], markdown, json.dumps(stats(d))),
+        )
         return cur.fetchone()[0]
 
 
 def mark_delivered(conn, digest_id: int) -> None:
     with conn.transaction(), conn.cursor() as cur:
-        cur.execute("UPDATE cve.weekly_digests SET delivered_at = now() WHERE id = %s AND delivered_at IS NULL",
-                    (digest_id,))
+        cur.execute(
+            "UPDATE cve.weekly_digests SET delivered_at = now() WHERE id = %s AND delivered_at IS NULL",
+            (digest_id,),
+        )
 
 
-def deliver(d: dict[str, Any], markdown: str, digest_id: int, notifier, mark=None, outbox=None,
-            marks=None) -> dict[str, Any]:
+def deliver(
+    d: dict[str, Any],
+    markdown: str,
+    digest_id: int,
+    notifier,
+    mark=None,
+    outbox=None,
+    marks=None,
+) -> dict[str, Any]:
     """Store the weekly digest in the outbox, resend anything older still pending, then send it
     (Q-2.1-09). A failed send stays pending for the next run or `python -m cve_triage.notify --retry`."""
     from cve_triage import notify
@@ -261,11 +340,19 @@ def deliver(d: dict[str, Any], markdown: str, digest_id: int, notifier, mark=Non
     outbox = outbox if outbox is not None else notify.MemoryOutbox()
     marks = {**(marks or {}), "weekly": mark}
     retried = notify.retry(outbox, notifier, marks) if outbox.pending() else None
-    nid = outbox.add("weekly", [digest_id], caption(d),
-                     f"cve-weekly-{d['week_end'].astimezone(UTC):%Y-%m-%d}.md", markdown)
+    nid = outbox.add(
+        "weekly",
+        [digest_id],
+        caption(d),
+        f"cve-weekly-{d['week_end'].astimezone(UTC):%Y-%m-%d}.md",
+        markdown,
+    )
     error = notify._flush(outbox, notifier, marks, only=nid)[1][nid]
-    res: dict[str, Any] = {"sent": True} if error is None else {"sent": False, "error": error,
-                                                                 "notification_id": nid}
+    res: dict[str, Any] = (
+        {"sent": True}
+        if error is None
+        else {"sent": False, "error": error, "notification_id": nid}
+    )
     if retried:
         res["retried"] = retried
     return res
@@ -275,28 +362,50 @@ def main() -> None:
     import psycopg
 
     from cve_triage import notify
-    from cve_triage.db import mark_digest_delivered, require_agent_credentials, require_least_privilege
+    from cve_triage.db import (
+        mark_digest_delivered,
+        require_agent_credentials,
+        require_least_privilege,
+    )
 
     require_agent_credentials()
     mode = notify.mode_from_env()
     notifier = notify.TelegramNotifier.from_env() if mode != "off" else None
     if mode != "off" and notifier is None:
-        raise SystemExit("TRIAGE_NOTIFY is on but TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID are not set")
+        raise SystemExit(
+            "TRIAGE_NOTIFY is on but TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID are not set"
+        )
     days = int(os.getenv("WEEKLY_DAYS") or 7)
     open_days = int(os.getenv("WEEKLY_OPEN_DAYS") or 30)
-    end = datetime.fromisoformat(os.environ["WEEKLY_END"]) if os.getenv("WEEKLY_END") else datetime.now(UTC)
+    end = (
+        datetime.fromisoformat(os.environ["WEEKLY_END"])
+        if os.getenv("WEEKLY_END")
+        else datetime.now(UTC)
+    )
     with psycopg.connect(os.getenv("DATABASE_URL", ""), autocommit=True) as conn:
         require_least_privilege(conn)
         d = load(conn, end, days, open_days)
         md = render(d)
         digest_id = save(conn, d, md)
         if notifier:
-            delivery = deliver(d, md, digest_id, notifier, lambda i: mark_delivered(conn, i),
-                               outbox=notify.PostgresOutbox(conn),
-                               marks={"daily": lambda i: mark_digest_delivered(conn, i)})
+            delivery = deliver(
+                d,
+                md,
+                digest_id,
+                notifier,
+                lambda i: mark_delivered(conn, i),
+                outbox=notify.PostgresOutbox(conn),
+                marks={"daily": lambda i: mark_digest_delivered(conn, i)},
+            )
         else:
             delivery = {"sent": False, "reason": "TRIAGE_NOTIFY=off"}
-    print(json.dumps({"weekly_digest_id": digest_id, "stats": stats(d), "delivery": delivery}, indent=2, default=str))
+    print(
+        json.dumps(
+            {"weekly_digest_id": digest_id, "stats": stats(d), "delivery": delivery},
+            indent=2,
+            default=str,
+        )
+    )
     if os.getenv("TRIAGE_PRINT_DIGEST", "true").lower() not in ("false", "0", "off"):
         print("\n" + "-" * 72 + "\n" + md)
     if delivery.get("error"):

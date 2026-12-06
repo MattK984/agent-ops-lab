@@ -32,8 +32,19 @@ from cve_triage.normalize import Configuration, CpeMatch, NormalizedCve
 AFFECTED, NOT_AFFECTED, NEEDS_REVIEW = "affected", "not_affected", "needs_review"
 _RESULT = {True: AFFECTED, None: NEEDS_REVIEW, False: NOT_AFFECTED}
 
-CPE_FIELDS = ("part", "vendor", "product", "version", "update", "edition", "language",
-              "sw_edition", "target_sw", "target_hw", "other")
+CPE_FIELDS = (
+    "part",
+    "vendor",
+    "product",
+    "version",
+    "update",
+    "edition",
+    "language",
+    "sw_edition",
+    "target_sw",
+    "target_hw",
+    "other",
+)
 _EXTRA = ("edition", "language", "sw_edition", "target_sw", "target_hw", "other")
 ANY, NA = "*", "-"
 
@@ -134,7 +145,9 @@ def _not(v: Tri) -> Tri:
 class Software:
     cpe: Cpe
     keywords: list[str]
-    cna_sources: list[str] = field(default_factory=list)  # empty = no source restriction
+    cna_sources: list[str] = field(
+        default_factory=list
+    )  # empty = no source restriction
 
     def names_in(self, text: str, source: str | None) -> list[str]:
         """Keywords found in `text`, or [] if the filing source is not one of cna_sources."""
@@ -163,11 +176,13 @@ class Inventory:
             for s in h.get("software", []):
                 cpe = parse_cpe(s["cpe"])
                 default_kw = cpe.product.replace("_", " ")
-                sw.append(Software(
-                    cpe,
-                    [k.lower() for k in s.get("keywords") or [default_kw]],
-                    [c.lower() for c in s.get("cna_sources") or []],
-                ))
+                sw.append(
+                    Software(
+                        cpe,
+                        [k.lower() for k in s.get("keywords") or [default_kw]],
+                        [c.lower() for c in s.get("cna_sources") or []],
+                    )
+                )
             meta = {k: v for k, v in h.items() if k not in ("id", "software")}
             hosts.append(Host(h["id"], sw, meta))
         return cls(hosts)
@@ -200,7 +215,9 @@ class Inventory:
 
 
 def _mentions(text: str, keyword: str) -> bool:
-    return re.search(r"(?<![\w-])" + re.escape(keyword) + r"(?![\w-])", text) is not None
+    return (
+        re.search(r"(?<![\w-])" + re.escape(keyword) + r"(?![\w-])", text) is not None
+    )
 
 
 # ------------------------------------------------------------- matching
@@ -225,7 +242,10 @@ def _match_one(m: CpeMatch, crit: Cpe, sw: Cpe) -> tuple[Tri, str]:
     host_update = NA if sw.update == ANY else sw.update
 
     if m.has_range:
-        if crit.version not in (ANY, NA) and compare_versions(crit.version, sw.version) != 0:
+        if (
+            crit.version not in (ANY, NA)
+            and compare_versions(crit.version, sw.version) != 0
+        ):
             return False, f"version {sw.version} != {crit.version}"
         bounds = (
             (m.version_start_including, lambda c: c >= 0, ">="),
@@ -258,7 +278,9 @@ def _match_one(m: CpeMatch, crit: Cpe, sw: Cpe) -> tuple[Tri, str]:
         return False, f"version {sw.version} != {crit.version}"
     if crit.update not in (ANY,) and crit.update != host_update:
         return False, f"update {sw.update} != {crit.update}"
-    return True, f"exact version {crit.version}" + (f":{crit.update}" if crit.update not in (ANY, NA) else "")
+    return True, f"exact version {crit.version}" + (
+        f":{crit.update}" if crit.update not in (ANY, NA) else ""
+    )
 
 
 def _eval_config(
@@ -277,14 +299,27 @@ def _eval_config(
                 crit = parse_cpe(m.criteria)
             except ValueError:
                 values.append(None)
-                trail.append({"criteria": m.criteria, "value": None, "why": "unparseable criterion"})
+                trail.append(
+                    {
+                        "criteria": m.criteria,
+                        "value": None,
+                        "why": "unparseable criterion",
+                    }
+                )
                 continue
             if m.vulnerable:
                 if crit.key != target.cpe.key:
                     values.append(False)
                     continue
                 v, why = _match_one(m, crit, target.cpe)
-                trail.append({"criteria": m.criteria, "id": m.match_criteria_id, "value": v, "why": why})
+                trail.append(
+                    {
+                        "criteria": m.criteria,
+                        "id": m.match_criteria_id,
+                        "value": v,
+                        "why": why,
+                    }
+                )
                 values.append(v)
             else:
                 same = [s for s in host.software if s.cpe.key == crit.key]
@@ -292,8 +327,13 @@ def _eval_config(
                     v, why = None, "running-on product not in host inventory"
                 else:
                     v = _or([_match_one(m, crit, s.cpe)[0] for s in same])
-                    why = "running-on condition " + {True: "met", False: "not met", None: "unclear"}[v]
-                trail.append({"criteria": m.criteria, "platform": True, "value": v, "why": why})
+                    why = (
+                        "running-on condition "
+                        + {True: "met", False: "not met", None: "unclear"}[v]
+                    )
+                trail.append(
+                    {"criteria": m.criteria, "platform": True, "value": v, "why": why}
+                )
                 values.append(v)
         nv = _and(values) if node.operator == "AND" else _or(values)
         node_values.append(_not(nv) if node.negate else nv)
@@ -313,13 +353,21 @@ def match_cve(cve: NormalizedCve, inventory: Inventory) -> list[MatchResult]:
             for sw in host.software:
                 hits = sw.names_in(text, cve.source)
                 if hits:
-                    results.append(MatchResult(cve.cve_id, host.id, sw.cpe.raw, NEEDS_REVIEW, {
-                        "reason": f"no CPE configuration yet (vulnStatus={cve.status or 'unknown'}); "
-                                  "product named in description"
-                                  + (" by its own CNA" if sw.cna_sources else ""),
-                        "keywords": hits,
-                        "source": cve.source,
-                    }))
+                    results.append(
+                        MatchResult(
+                            cve.cve_id,
+                            host.id,
+                            sw.cpe.raw,
+                            NEEDS_REVIEW,
+                            {
+                                "reason": f"no CPE configuration yet (vulnStatus={cve.status or 'unknown'}); "
+                                "product named in description"
+                                + (" by its own CNA" if sw.cna_sources else ""),
+                                "keywords": hits,
+                                "source": cve.source,
+                            },
+                        )
+                    )
         return results
 
     vulnerable_keys = set()
@@ -338,8 +386,16 @@ def match_cve(cve: NormalizedCve, inventory: Inventory) -> list[MatchResult]:
             trail: list[dict[str, Any]] = []
             value = _or([_eval_config(c, sw, host, trail) for c in cve.configurations])
             decisive = [t for t in trail if t["value"] is value] or trail
-            results.append(MatchResult(cve.cve_id, host.id, sw.cpe.raw, _RESULT[value], {
-                "evaluated_criteria": len(trail),
-                "evidence": decisive[:10],
-            }))
+            results.append(
+                MatchResult(
+                    cve.cve_id,
+                    host.id,
+                    sw.cpe.raw,
+                    _RESULT[value],
+                    {
+                        "evaluated_criteria": len(trail),
+                        "evidence": decisive[:10],
+                    },
+                )
+            )
     return results

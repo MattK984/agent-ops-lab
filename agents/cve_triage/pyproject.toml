@@ -16,7 +16,12 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "mypy==2.4.1",
+    "pytest>=8",
+    "ruff==0.17.6",
+    "types-pyyaml>=6.0.12.20261206",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -24,3 +29,10 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/cve_triage"]
+
+# Checks (dev only; the Docker image installs with --no-dev). Versions are pinned because
+# ruff's default rule set changes between releases. Run from agents/cve_triage:
+#   uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest -q
+[tool.mypy]
+python_version = "3.12"
+files = ["src", "tests"]

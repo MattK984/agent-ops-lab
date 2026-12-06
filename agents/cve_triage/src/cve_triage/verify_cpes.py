@@ -26,7 +26,11 @@ def _prefix(cpe, upto: str) -> str:
 
 
 def main() -> int:
-    path = sys.argv[1] if len(sys.argv) > 1 else os.getenv("CVE_INVENTORY") or DEFAULT_INVENTORY
+    path = (
+        sys.argv[1]
+        if len(sys.argv) > 1
+        else os.getenv("CVE_INVENTORY") or DEFAULT_INVENTORY
+    )
     inv = Inventory.load(path)
     seen, problems = set(), 0
     for host in inv.hosts:
@@ -36,8 +40,10 @@ def main() -> int:
                 continue
             seen.add(cpe.raw)
             print(f"\n{host.id}: {cpe.raw}")
-            total, exact = nvd.search_cpes(cpe.raw, limit=5)
-            hit = next((p for p in exact if p["cpeName"].lower() == cpe.raw.lower()), None)
+            _total, exact = nvd.search_cpes(cpe.raw, limit=5)
+            hit = next(
+                (p for p in exact if p["cpeName"].lower() == cpe.raw.lower()), None
+            )
             if hit and not hit.get("deprecated"):
                 print("  OK      exact name in dictionary")
                 continue
@@ -47,13 +53,17 @@ def main() -> int:
                 print(f"  DEPRECATED  replaced by: {', '.join(by) or 'n/a'}")
                 continue
             n_prod, _ = nvd.search_cpes(_prefix(cpe, "product"), limit=1)
-            print(f"  MISSING exact name; vendor:product {'exists' if n_prod else 'NOT FOUND'} ({n_prod} names)")
+            print(
+                f"  MISSING exact name; vendor:product {'exists' if n_prod else 'NOT FOUND'} ({n_prod} names)"
+            )
             if n_prod:
                 n_ver, names = nvd.search_cpes(_prefix(cpe, "version"), limit=10)
                 if names:
                     print(f"  names for version {cpe.version} ({n_ver}):")
                     for p in names:
-                        print(f"    {'(deprecated) ' if p.get('deprecated') else ''}{p['cpeName']}")
+                        print(
+                            f"    {'(deprecated) ' if p.get('deprecated') else ''}{p['cpeName']}"
+                        )
                 else:
                     print(f"  no dictionary names for version {cpe.version}")
     print(f"\n{len(seen)} CPEs checked, {problems} need attention.")

@@ -19,12 +19,24 @@ class Store(Protocol):
     def start_run(self, window_start: datetime, window_end: datetime) -> int: ...
     def save_cves(self, cves: list[tuple[NormalizedCve, dict[str, Any]]]) -> int: ...
     def save_matches(self, run_id: int, matches: list[MatchResult]) -> int: ...
-    def finish_run(self, run_id: int, *, status: str, cves_fetched: int | None = None,
-                   matches_found: int | None = None, langsmith_trace: str | None = None,
-                   error: str | None = None, cost_usd: float | None = None) -> None: ...
+    def finish_run(
+        self,
+        run_id: int,
+        *,
+        status: str,
+        cves_fetched: int | None = None,
+        matches_found: int | None = None,
+        langsmith_trace: str | None = None,
+        error: str | None = None,
+        cost_usd: float | None = None,
+    ) -> None: ...
     # checkpoint B
-    def latest_fingerprints(self, keys: list[tuple[str, str]]) -> dict[tuple[str, str], dict[str, Any]]: ...
-    def recall(self, embedding: list[float], k: int, exclude_run_id: int) -> list[dict[str, Any]]: ...
+    def latest_fingerprints(
+        self, keys: list[tuple[str, str]]
+    ) -> dict[tuple[str, str], dict[str, Any]]: ...
+    def recall(
+        self, embedding: list[float], k: int, exclude_run_id: int
+    ) -> list[dict[str, Any]]: ...
     def save_analyses(self, rows: list[dict[str, Any]]) -> int: ...
     def save_digest(self, run_id: int, markdown: str) -> None: ...
     def mark_digest_delivered(self, run_id: int) -> None: ...
@@ -38,6 +50,7 @@ def _vec(v: list[float] | None) -> str | None:
 
 # ---------------------------------------------------------------- least privilege (Q-2.1-08)
 
+
 def require_agent_credentials() -> None:
     """Refuse to start without the dedicated agent login (CVE_AGENT_USER / CVE_AGENT_PASSWORD in .env,
     passed as PGUSER / PGPASSWORD by compose.yaml). DATABASE_URL is for tests and admin work only;
@@ -45,9 +58,11 @@ def require_agent_credentials() -> None:
     if os.getenv("DATABASE_URL"):
         return
     if not (os.getenv("PGUSER") or "").strip() or not os.getenv("PGPASSWORD"):
-        raise SystemExit("refusing to start: no agent database credentials. Set CVE_AGENT_USER and "
-                         "CVE_AGENT_PASSWORD in .env (role from db/migrations/002_cve_agent_role.sql); "
-                         "the agent never connects as the database owner.")
+        raise SystemExit(
+            "refusing to start: no agent database credentials. Set CVE_AGENT_USER and "
+            "CVE_AGENT_PASSWORD in .env (role from db/migrations/002_cve_agent_role.sql); "
+            "the agent never connects as the database owner."
+        )
 
 
 PRIVILEGE_SQL = """
@@ -62,8 +77,16 @@ SELECT current_user::text,
   LEFT JOIN pg_namespace n ON n.nspname = 'cve'
  WHERE r.rolname = current_user
 """
-PRIVILEGE_FLAGS = ("superuser", "createrole", "createdb", "bypassrls", "owns_database", "owns_schema",
-                   "create_on_database", "create_on_schema")
+PRIVILEGE_FLAGS = (
+    "superuser",
+    "createrole",
+    "createdb",
+    "bypassrls",
+    "owns_database",
+    "owns_schema",
+    "create_on_database",
+    "create_on_schema",
+)
 
 
 # Every relation in schema `cve`: who owns it, and which grants could change or remove rows.
@@ -102,17 +125,28 @@ def require_least_privilege(conn: Any) -> str:
         for rel, owns, delete, truncate, update, trigger in cur.fetchall():
             if owns:
                 bad.append(f"owns cve.{rel}")
-            bad += [f"{priv} on cve.{rel}" for priv, on in
-                    (("DELETE", delete), ("TRUNCATE", truncate), ("TRIGGER", trigger)) if on]
+            bad += [
+                f"{priv} on cve.{rel}"
+                for priv, on in (
+                    ("DELETE", delete),
+                    ("TRUNCATE", truncate),
+                    ("TRIGGER", trigger),
+                )
+                if on
+            ]
             if update and rel in APPEND_ONLY:
                 bad.append(f"UPDATE on cve.{rel}")
         cur.execute(TRIGGER_SQL)
         if not cur.fetchone()[0]:
-            bad.append("trigger analyses_append_only on cve.analyses missing or disabled")
+            bad.append(
+                "trigger analyses_append_only on cve.analyses missing or disabled"
+            )
     if bad:
-        raise SystemExit(f"refusing to start: role {user!r} breaks least privilege ({', '.join(bad)}). "
-                         "Connect as the dedicated agent role (CVE_AGENT_USER), never as the owner; "
-                         "grants: db/migrations/002_cve_agent_role.sql.")
+        raise SystemExit(
+            f"refusing to start: role {user!r} breaks least privilege ({', '.join(bad)}). "
+            "Connect as the dedicated agent role (CVE_AGENT_USER), never as the owner; "
+            "grants: db/migrations/002_cve_agent_role.sql."
+        )
     return user
 
 
@@ -120,13 +154,28 @@ def mark_digest_delivered(conn: Any, run_id: int) -> None:
     """Set cve.digests.delivered_at; cve_agent may UPDATE only this column (002_cve_agent_role.sql).
     Module-level so the weekly job and `notify --retry` can use it on their own connection."""
     with conn.transaction(), conn.cursor() as cur:
-        cur.execute("UPDATE cve.digests SET delivered_at = now() WHERE run_id = %s AND delivered_at IS NULL",
-                    (run_id,))
+        cur.execute(
+            "UPDATE cve.digests SET delivered_at = now() WHERE run_id = %s AND delivered_at IS NULL",
+            (run_id,),
+        )
 
 
-ANALYSIS_COLUMNS = ("run_id", "cve_id", "host_id", "rule_priority", "final_priority", "rationale",
-                    "recommended_action", "evidence", "guard_result", "needs_review", "model",
-                    "prompt_version", "langsmith_run_id", "embedding")
+ANALYSIS_COLUMNS = (
+    "run_id",
+    "cve_id",
+    "host_id",
+    "rule_priority",
+    "final_priority",
+    "rationale",
+    "recommended_action",
+    "evidence",
+    "guard_result",
+    "needs_review",
+    "model",
+    "prompt_version",
+    "langsmith_run_id",
+    "embedding",
+)
 
 
 class PostgresStore:
@@ -138,7 +187,8 @@ class PostgresStore:
         self._psycopg = psycopg
         # autocommit: every `with conn.transaction()` below is a real, self-contained transaction
         self.conn = psycopg.connect(
-            conninfo if conninfo is not None else os.getenv("DATABASE_URL", ""), autocommit=True
+            conninfo if conninfo is not None else os.getenv("DATABASE_URL", ""),
+            autocommit=True,
         )
 
     def close(self) -> None:
@@ -147,7 +197,9 @@ class PostgresStore:
     def last_ok_window_end(self) -> datetime | None:
         with self.conn.transaction(), self.conn.cursor() as cur:
             cur.execute("SELECT max(window_end) FROM cve.runs WHERE status = 'ok'")
-            return cur.fetchone()[0]
+            row = cur.fetchone()
+            assert row is not None  # an aggregate always returns one row
+            return row[0]
 
     def start_run(self, window_start: datetime, window_end: datetime) -> int:
         with self.conn.transaction(), self.conn.cursor() as cur:
@@ -155,7 +207,9 @@ class PostgresStore:
                 "INSERT INTO cve.runs (window_start, window_end) VALUES (%s, %s) RETURNING id",
                 (window_start, window_end),
             )
-            return cur.fetchone()[0]
+            row = cur.fetchone()
+            assert row is not None  # INSERT ... RETURNING returns the new row
+            return row[0]
 
     def save_cves(self, cves: list[tuple[NormalizedCve, dict[str, Any]]]) -> int:
         """Upsert; an older NVD version never overwrites a newer one."""
@@ -163,12 +217,17 @@ class PostgresStore:
 
         rows = [
             (
-                n.cve_id, n.published, n.last_modified,
+                n.cve_id,
+                n.published,
+                n.last_modified,
                 n.cvss.score if n.cvss else None,
                 n.cvss.vector if n.cvss else None,
                 n.cvss.version if n.cvss else None,
                 n.cvss.severity if n.cvss else None,
-                n.cwe, n.kev_added, n.description, Jsonb(raw),
+                n.cwe,
+                n.kev_added,
+                n.description,
+                Jsonb(raw),
             )
             for n, raw in cves
         ]
@@ -211,13 +270,24 @@ class PostgresStore:
                 VALUES (%s, %s, %s, %s, %s, %s)
                 ON CONFLICT (run_id, cve_id, host_id, cpe) DO NOTHING
                 """,
-                [(run_id, m.cve_id, m.host_id, m.cpe, m.result, Jsonb(m.detail)) for m in matches],
+                [
+                    (run_id, m.cve_id, m.host_id, m.cpe, m.result, Jsonb(m.detail))
+                    for m in matches
+                ],
             )
         return len(matches)
 
-    def finish_run(self, run_id: int, *, status: str, cves_fetched: int | None = None,
-                   matches_found: int | None = None, langsmith_trace: str | None = None,
-                   error: str | None = None, cost_usd: float | None = None) -> None:
+    def finish_run(
+        self,
+        run_id: int,
+        *,
+        status: str,
+        cves_fetched: int | None = None,
+        matches_found: int | None = None,
+        langsmith_trace: str | None = None,
+        error: str | None = None,
+        cost_usd: float | None = None,
+    ) -> None:
         with self.conn.transaction(), self.conn.cursor() as cur:
             cur.execute(
                 """
@@ -229,7 +299,15 @@ class PostgresStore:
                     error = %s
                 WHERE id = %s
                 """,
-                (status, cves_fetched, matches_found, langsmith_trace, cost_usd, error, run_id),
+                (
+                    status,
+                    cves_fetched,
+                    matches_found,
+                    langsmith_trace,
+                    cost_usd,
+                    error,
+                    run_id,
+                ),
             )
 
     def latest_fingerprints(self, keys):
@@ -269,9 +347,19 @@ class PostgresStore:
                  WHERE (l.evidence->'fingerprint'->>'deferred')::boolean IS TRUE
                     OR l.evidence->>'model_error' IS NOT NULL
                  ORDER BY 5 DESC, 6 DESC NULLS LAST, l.created_at, l.cve_id, l.host_id
-                """)
-            return [{"cve_id": c, "host_id": h, "deferred_at": t, "raw": raw, "kev": kev, "cvss": cvss}
-                    for c, h, t, raw, kev, cvss in cur.fetchall()]
+                """
+            )
+            return [
+                {
+                    "cve_id": c,
+                    "host_id": h,
+                    "deferred_at": t,
+                    "raw": raw,
+                    "kev": kev,
+                    "cvss": cvss,
+                }
+                for c, h, t, raw, kev, cvss in cur.fetchall()
+            ]
 
     def recall(self, embedding, k, exclude_run_id):
         with self.conn.transaction(), self.conn.cursor() as cur:
@@ -287,8 +375,16 @@ class PostgresStore:
                 """,
                 (_vec(embedding), exclude_run_id, _vec(embedding), k),
             )
-            cols = ("cve_id", "host_id", "final_priority", "rule_priority", "guard_result",
-                    "rationale", "date", "similarity")
+            cols = (
+                "cve_id",
+                "host_id",
+                "final_priority",
+                "rule_priority",
+                "guard_result",
+                "rationale",
+                "date",
+                "similarity",
+            )
             return [dict(zip(cols, r)) for r in cur.fetchall()]
 
     def save_analyses(self, rows):
@@ -296,18 +392,32 @@ class PostgresStore:
 
         if not rows:
             return 0
-        placeholders = ", ".join("%s::vector" if c == "embedding" else "%s" for c in ANALYSIS_COLUMNS)
+        placeholders = ", ".join(
+            "%s::vector" if c == "embedding" else "%s" for c in ANALYSIS_COLUMNS
+        )
         with self.conn.transaction(), self.conn.cursor() as cur:
             cur.executemany(
                 f"INSERT INTO cve.analyses ({', '.join(ANALYSIS_COLUMNS)}) VALUES ({placeholders})",
-                [tuple(Jsonb(r[c]) if c == "evidence" else _vec(r[c]) if c == "embedding" else r[c]
-                       for c in ANALYSIS_COLUMNS) for r in rows],
+                [
+                    tuple(
+                        Jsonb(r[c])
+                        if c == "evidence"
+                        else _vec(r[c])
+                        if c == "embedding"
+                        else r[c]
+                        for c in ANALYSIS_COLUMNS
+                    )
+                    for r in rows
+                ],
             )
         return len(rows)
 
     def save_digest(self, run_id, markdown):
         with self.conn.transaction(), self.conn.cursor() as cur:
-            cur.execute("INSERT INTO cve.digests (run_id, markdown) VALUES (%s, %s)", (run_id, markdown))
+            cur.execute(
+                "INSERT INTO cve.digests (run_id, markdown) VALUES (%s, %s)",
+                (run_id, markdown),
+            )
 
     def mark_digest_delivered(self, run_id):
         mark_digest_delivered(self.conn, run_id)
@@ -331,7 +441,11 @@ class MemoryStore:
 
     def start_run(self, window_start: datetime, window_end: datetime) -> int:
         rid = len(self.runs) + 1
-        self.runs[rid] = {"window_start": window_start, "window_end": window_end, "status": "running"}
+        self.runs[rid] = {
+            "window_start": window_start,
+            "window_end": window_end,
+            "status": "running",
+        }
         return rid
 
     def save_cves(self, cves):
@@ -343,10 +457,25 @@ class MemoryStore:
         self.matches.extend((run_id, m) for m in matches)
         return len(matches)
 
-    def finish_run(self, run_id, *, status, cves_fetched=None, matches_found=None,
-                   langsmith_trace=None, error=None, cost_usd=None):
-        self.runs[run_id].update(status=status, cves_fetched=cves_fetched, matches_found=matches_found,
-                                 langsmith_trace=langsmith_trace, error=error, cost_usd=cost_usd)
+    def finish_run(
+        self,
+        run_id,
+        *,
+        status,
+        cves_fetched=None,
+        matches_found=None,
+        langsmith_trace=None,
+        error=None,
+        cost_usd=None,
+    ):
+        self.runs[run_id].update(
+            status=status,
+            cves_fetched=cves_fetched,
+            matches_found=matches_found,
+            langsmith_trace=langsmith_trace,
+            error=error,
+            cost_usd=cost_usd,
+        )
 
     def latest_fingerprints(self, keys):
         wanted, out = set(keys), {}
@@ -354,7 +483,9 @@ class MemoryStore:
             k = (a["cve_id"], a["host_id"])
             if k in wanted:
                 fp = a["evidence"]["fingerprint"]
-                out[k] = {**fp, "deferred": True} if a["evidence"].get("model_error") else fp
+                out[k] = (
+                    {**fp, "deferred": True} if a["evidence"].get("model_error") else fp
+                )
         return out
 
     def deferred_backlog(self):
@@ -366,10 +497,26 @@ class MemoryStore:
             ev = a["evidence"]
             if ev.get("fingerprint", {}).get("deferred") or ev.get("model_error"):
                 n, raw = self.cves[c]
-                out.append({"cve_id": c, "host_id": h, "deferred_at": i, "raw": raw,
-                            "kev": bool(n.kev_added), "cvss": n.cvss.score if n.cvss else None})
-        out.sort(key=lambda r: (not r["kev"], r["cvss"] is None, -(r["cvss"] or 0), r["deferred_at"],
-                                r["cve_id"], r["host_id"]))
+                out.append(
+                    {
+                        "cve_id": c,
+                        "host_id": h,
+                        "deferred_at": i,
+                        "raw": raw,
+                        "kev": bool(n.kev_added),
+                        "cvss": n.cvss.score if n.cvss else None,
+                    }
+                )
+        out.sort(
+            key=lambda r: (
+                not r["kev"],
+                r["cvss"] is None,
+                -(r["cvss"] or 0),
+                r["deferred_at"],
+                r["cve_id"],
+                r["host_id"],
+            )
+        )
         return out
 
     def recall(self, embedding, k, exclude_run_id):
@@ -378,12 +525,24 @@ class MemoryStore:
             den = (sum(x * x for x in a) ** 0.5) * (sum(y * y for y in b) ** 0.5)
             return num / den if den else 0.0
 
-        scored = [(cos(embedding, a["embedding"]), a) for a in self.analyses
-                  if a["embedding"] is not None and a["run_id"] != exclude_run_id]
+        scored = [
+            (cos(embedding, a["embedding"]), a)
+            for a in self.analyses
+            if a["embedding"] is not None and a["run_id"] != exclude_run_id
+        ]
         scored.sort(key=lambda t: -t[0])
-        return [{"cve_id": a["cve_id"], "host_id": a["host_id"], "final_priority": a["final_priority"],
-                 "rule_priority": a["rule_priority"], "guard_result": a["guard_result"],
-                 "rationale": a["rationale"][:400], "similarity": round(sim, 3)} for sim, a in scored[:k]]
+        return [
+            {
+                "cve_id": a["cve_id"],
+                "host_id": a["host_id"],
+                "final_priority": a["final_priority"],
+                "rule_priority": a["rule_priority"],
+                "guard_result": a["guard_result"],
+                "rationale": a["rationale"][:400],
+                "similarity": round(sim, 3),
+            }
+            for sim, a in scored[:k]
+        ]
 
     def save_analyses(self, rows):
         self.analyses.extend(dict(r) for r in rows)
