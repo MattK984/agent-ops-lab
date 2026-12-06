@@ -13,6 +13,6 @@ WorkingDirectory=@REPO_DIR@
 ExecStart=@REPO_DIR@/ops/run-job.sh %i
 # A daily run takes ~1-2 min; a Patch-Tuesday week is the worst case.
 TimeoutStartSec=45min
-# Be the polite neighbour of the MA50 paper book on the same VPS.
+# Be a polite neighbour to the other workloads on the same VPS.
 Nice=10
 SyslogIdentifier=agent-ops-job
