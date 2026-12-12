@@ -4,7 +4,7 @@
 
 A working lab for running LangGraph agents in production on a small, shared server: human approval before actions, an audit trail, evals and tracing in LangSmith, and a known cost per completed task. Built in the open, on synthetic or public data only.
 
-> Status: **Automation #1 (CVE triage) runs end to end on the VPS.** Deterministic matching, LLM assessment, guard, append-only memory and digest are live and traced; a daily systemd timer is committed and off by default. Next: automatic digest delivery, then the eval set (see [Roadmap](#roadmap)).
+> Status: **Automation #1 (CVE triage) runs daily on the VPS and delivers to the operator over Telegram** (P1 alerts and a weekly digest). In this repo the systemd timers ship switched off (`AGENT_OPS_SCHEDULE=off`), so a clone sends nothing until you turn them on. Next: eval set + CI (cycle 2.3, in progress; see [Roadmap](#roadmap)).
 
 ## Why this matters for a bank
 
@@ -37,10 +37,30 @@ The split matters: **code decides *whether* a machine is affected; the model onl
 
 | Question | In this agent |
 |---|---|
-| Who approved it? | The agent only writes analyses and a digest, no external side effects. Priorities can only be lowered one level, and only by citing a compensating control listed for that host; otherwise the guard restores the rule priority |
+| Who approved it? | The agent takes no actions: it writes analyses and digests on the host and sends notifications to the operator's own Telegram chat in a fixed format, with no effect on other systems. Notifications need no approval; actions do, and the approval gate arrives with inbox triage in cycle 2.5. Priorities can only be lowered one level, and only by citing a compensating control listed for that host; otherwise the guard restores the rule priority |
 | What happened? | Every run, match and analysis is in Postgres with model, prompt version, guard result and evidence. `cve.analyses` is append-only twice: no UPDATE/DELETE grant for the agent role **and** a trigger. Every run is traced in LangSmith |
 | Does it still work? | Offline test suite plus Postgres tests as owner and as the least-privilege role. Hand-check of proposed cases agreed 6/6. Fixed eval set (≥15 cases) follows in cycle 2.3 |
 | What does it cost? | Tokens per run are stored on `cve.runs`; with a price set in `.env`, cost in USD too. Hard cap of 40 model calls per run, most urgent first |
+
+### What leaves the host
+
+| Destination | What it receives |
+|---|---|
+| NVD | The query only (time window, paging, API key); no host data in a triage run |
+| Model provider (Anthropic or OpenAI, one at a time) | One pair per call: host id, role, zone, criticality, data class, owner, compensating controls, patch window; the affected software with its installed version; the rule priority and its reason; CVE facts; recalled analyses |
+| LangSmith, only when tracing is on (EU endpoint by default) | The same prompts and outputs, plus the inputs and outputs of each graph step (matches, selected pairs with their host facts, analyses, run digest) and run metadata |
+| Telegram | P1 rows and run counts, the run digest and weekly digest files, failure alerts |
+
+- The inventory is synthetic. With a real inventory, the host fields above are what would be sent.
+- Recalled analyses are earlier results for similar cases and can name other hosts.
+- Pairs that never go to the model provider (rule priority only) still appear in the LangSmith trace.
+- Embeddings are computed locally; the database stays on the host.
+- The manual CPE check (`cve_triage.verify_cpes`) sends the inventory's CPE strings to NVD, without host ids. It is not part of a scheduled job.
+- Residency and retention at Anthropic or OpenAI: check the provider's terms.
+
+### Delivery
+
+After the daily run, a P1 alert goes to the operator's Telegram chat when there are new or changed P1s; every Monday at 07:00 Europe/Berlin the weekly digest follows. Both are stored before they are sent, so a failed send is resent later. The kill switch `AGENT_OPS_SCHEDULE` stops all scheduled jobs. Triggers, contents, recoverable delivery and exit codes: [scheduling](docs/cve-triage/scheduling.md).
 
 ### Results from the first real runs (Nov 2026)
 
@@ -60,10 +80,15 @@ Details: [product brief](docs/cve-triage/product-brief.md) · [checkpoint A runb
 | `.env.example` | Every setting the stack reads. Copy to `.env`, which is never committed |
 | `db/init/001_cve_memory.sql` | Schema `cve`: runs, CVE cache, deterministic matches, append-only analyses with embeddings, digests |
 | `db/migrations/002_cve_agent_role.sql` | Least-privilege role `cve_agent`: SELECT/INSERT, UPDATE only on run bookkeeping, no DELETE/TRUNCATE/DDL |
+| `db/migrations/003_weekly_digests.sql` | Table `cve.weekly_digests`: every weekly digest with its stats; the agent role may insert and set `delivered_at` only |
+| `db/migrations/004_notifications.sql` | Table `cve.notifications`: every P1 alert and weekly digest, stored before it is sent, with its delivery state (pending, sent, given up) |
 | `agents/cve_triage/` | The agent: Python package (uv), Dockerfile, tests. Matcher, rule floor + guard (`priority.py`), assessment (`assess.py`), local embeddings (`memory.py`), digest |
 | `agents/cve_triage/inventory/bank-estate.yaml` | Synthetic IT estate of a fictional bank (8 hosts with CPEs, zones, criticality, compensating controls) |
 | `ops/` | systemd timer + generic job unit, `run-job.sh` (allow-listed jobs, kill switch, host-wide lock), `schedule.sh on/off/status`, offline tests |
 | `docs/cve-triage/` | Product brief, setup, checkpoint A and B runbooks, scheduling |
+| `CODING_STANDARDS.md` | Judgement rules for people and coding agents working on this repo |
+| `GLOSSARY.md` | The project's terms (P1 alert, notification, action, pair, open finding …) and the words to avoid |
+| `docs/agents/` | How coding agents use the issue tracker, triage labels and domain docs |
 
 ## Guardrails (the rules this stack keeps)
 
@@ -73,7 +98,7 @@ Details: [product brief](docs/cve-triage/product-brief.md) · [checkpoint A runb
 - **Least privilege.** `.env` is `chmod 600`. Agents connect with their own database role, not the owner; the CVE agent refuses to start without it or when the role could own or change the schema. No exchange, brokerage or payment keys in this stack, ever.
 - **Deterministic before probabilistic.** Code decides facts (is this host affected?); the model only judges, and a guard checks the judgement.
 - **Append-only audit.** Analyses are never updated or deleted; a re-assessment is a new row.
-- **Human approval before side effects.** Agents draft; a person approves anything that leaves the system (enforced in the graph from cycle 2.4 on).
+- **Human approval before actions.** An action (writing to another system, contacting a third party) needs a person's approval; the approval gate arrives with inbox triage in cycle 2.5. Notifications to the operator's own chat, in a fixed format and with no effect on other systems, are not actions and need no approval.
 - **Kill switch.** Scheduled jobs run only when `AGENT_OPS_SCHEDULE=on`; one agent container at a time.
 - **Everything traced.** LangSmith tracing on from the first hello-world graph.
 - **Synthetic or public data only** in this repo. Personal config and real data stay private.
@@ -93,12 +118,13 @@ docker compose up -d
 docker compose ps                        # postgres should show (healthy)
 ```
 
-On a fresh volume the `cve` schema is created automatically. Then create the agent role and run the agent once; it refuses to start as the owner or as any role that could alter the audit tables:
+On a fresh volume the `cve` schema is created automatically. Then apply migrations 002, 003 and 004 (agent role, weekly digests, notifications) and run the agent once; it refuses to start as the owner or as any role that could alter the audit tables:
 
 ```bash
-# least-privilege role from CVE_AGENT_USER / CVE_AGENT_PASSWORD (idempotent; re-running rotates the password)
+# migrations 002 -> 003 -> 004 as the owner: least-privilege role from CVE_AGENT_USER / CVE_AGENT_PASSWORD,
+# weekly digests, notifications (idempotent; re-running rotates the password)
 AU=$(grep '^CVE_AGENT_USER=' .env | cut -d= -f2-); AP=$(grep '^CVE_AGENT_PASSWORD=' .env | cut -d= -f2-)
-for f in db/migrations/002_cve_agent_role.sql db/migrations/003_weekly_digests.sql; do
+for f in db/migrations/002_cve_agent_role.sql db/migrations/003_weekly_digests.sql db/migrations/004_notifications.sql; do
   docker compose exec -T postgres sh -c \
     'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v agent_user="$1" -v agent_pw="$2"' _ "$AU" "$AP" < "$f"
 done; unset AP
@@ -108,16 +134,29 @@ docker compose run --rm cve-triage       # prints the JSON summary, then the dig
 
 Scheduling on a Linux host with systemd: [docs/cve-triage/scheduling.md](docs/cve-triage/scheduling.md).
 
+## Development
+
+Run the checks from `agents/cve_triage` before a pull request:
+
+```bash
+uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest -q
+```
+
+- Postgres tests are skipped unless `TEST_DATABASE_URL` points at a throwaway database with the init script and migrations 002–004 applied.
+- `bash ops/tests/test_run_job.sh` runs on Linux only (it needs `flock`); on macOS, run it in a Linux container or on the VPS.
+- House rules: [CODING_STANDARDS.md](CODING_STANDARDS.md).
+
 ## Roadmap
 
 | Cycle | Dates | Ships | State |
 |---|---|---|---|
-| 2.1 | Nov 23 – Dec 6, 2026 | Stack + repo · LangSmith tracing · **CVE triage agent** (NVD → inventory match → assessment → pgvector memory) delivering a digest | Agent done; scheduled delivery in progress |
-| 2.2 | Dec 7 – Dec 20 | Automation #2: research/news digest | |
-| 2.3 | Dec 21 – Jan 3 | Eval set (≥15 cases) for the CVE triage agent | |
-| 2.4 | Jan 4 – Jan 17 | Automation #3: inbox/document triage with a human approval gate | |
-| 2.5 | Jan 18 – Jan 31 | Spec + architecture for a regulated document-intake template | |
-| 2.6 | Feb 1 – Feb 14, 2027 | Template v0.1 end to end: intake → extraction → approval → audit log | |
+| 2.1 | Nov 23 – Dec 1, 2026 | Stack, tracing and the CVE triage agent with scheduled Telegram delivery | Done |
+| 2.2 | Dec 1 – 12 | Software factory: spec → agent-built PR → acceptance → human merge | Done |
+| 2.3 | Dec 14 – 27 | Eval set (≥15 cases) + CI | In progress |
+| 2.4 | Dec 28 – Jan 10, 2027 | Research/news digest + local assistant | |
+| 2.5 | Jan 11 – Jan 24 | Inbox/document triage with a human approval gate | |
+| 2.6 | Jan 25 – Feb 7 | Spec + skeleton for a regulated document-intake template | |
+| 2.7 | Feb 8 – Feb 21 | Template v0.1 end to end | |
 
 ## Stack
 
