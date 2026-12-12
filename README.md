@@ -1,5 +1,7 @@
 # agent-ops-lab
 
+[![CI](https://github.com/MattK984/agent-ops-lab/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MattK984/agent-ops-lab/actions/workflows/ci.yml)
+
 **AI automations for settings where mistakes are expensive.**
 
 A working lab for running LangGraph agents in production on a small, shared server: human approval before actions, an audit trail, evals and tracing in LangSmith, and a known cost per completed task. Built in the open, on synthetic or public data only.
@@ -39,7 +41,7 @@ The split matters: **code decides *whether* a machine is affected; the model onl
 |---|---|
 | Who approved it? | The agent takes no actions: it writes analyses and digests on the host and sends notifications to the operator's own Telegram chat in a fixed format, with no effect on other systems. Notifications need no approval; actions do, and the approval gate arrives with inbox triage in cycle 2.5. Priorities can only be lowered one level, and only by citing a compensating control listed for that host; otherwise the guard restores the rule priority |
 | What happened? | Every run, match and analysis is in Postgres with model, prompt version, guard result and evidence. `cve.analyses` is append-only twice: no UPDATE/DELETE grant for the agent role **and** a trigger. Every run is traced in LangSmith |
-| Does it still work? | Offline test suite plus Postgres tests as owner and as the least-privilege role. Hand-check of proposed cases agreed 6/6. Fixed eval set of 22 analyst-labelled cases with an offline harness that scores the rule priority and the model, with and without recall, on the same frozen inputs ([evals](docs/cve-triage/evals.md)); run by hand, CI follows in cycle 2.3 |
+| Does it still work? | Offline test suite plus Postgres tests as owner and as the least-privilege role. Hand-check of proposed cases agreed 6/6. Fixed eval set of 22 analyst-labelled cases with an offline harness that scores the rule priority and the model, with and without recall, on the same frozen inputs ([evals](docs/cve-triage/evals.md)); CI runs the lint, typecheck, offline, Postgres and shell suites on every pull request and push to `main`, and of the eval only checks the `rules` arm against its pinned v1 numbers (the model arms are run by hand) |
 | What does it cost? | Tokens per run are stored on `cve.runs`; with a price set in `.env`, cost in USD too. Hard cap of 40 model calls per run, most urgent first |
 
 ### What leaves the host
@@ -147,6 +149,7 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pyt
 
 - Postgres tests are skipped unless `TEST_DATABASE_URL` points at a throwaway database with the init script and migrations 002–004 applied.
 - `bash ops/tests/test_run_job.sh` runs on Linux only (it needs `flock`); on macOS, run it in a Linux container or on the VPS.
+- CI runs lint, typecheck, the offline tests, the Postgres tests (pgvector service container, all of them, including the `cve_agent` role tests) and the shell suite on every pull request and push to `main`.
 - House rules: [CODING_STANDARDS.md](CODING_STANDARDS.md).
 
 ## Roadmap

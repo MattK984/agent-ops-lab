@@ -7,6 +7,6 @@
 | PROJ-3 | Evals doc explains how to read an experiment and shows the first results | Approved | features/PROJ-3-evals-doc-explains-how-to-read-an-experiment-and-shows-the-first-results/ |
 | PROJ-4 | Ollama provider for local eval runs | In Review | features/PROJ-4-ollama-provider-for-local-eval-runs/ |
 | PROJ-5 | Evals doc shows the four-way comparison with a local model | In Review | features/PROJ-5-evals-doc-shows-the-four-way-comparison-with-a-local-model/ |
-| PROJ-6 | GitHub Actions CI with a rules-arm regression test | Architected | features/PROJ-6-github-actions-ci-with-a-rules-arm-regression-test/ |
+| PROJ-6 | GitHub Actions CI with a rules-arm regression test | In Progress | features/PROJ-6-github-actions-ci-with-a-rules-arm-regression-test/ |
 
 Next free ID: PROJ-7
