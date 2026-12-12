@@ -1,6 +1,3 @@
-# Staged here because the factory token cannot write workflow files.
-# Activate with: mkdir -p .github/workflows && git mv ci/ci.yml .github/workflows/ci.yml
-# All paths are relative to the repo root, so the move is the only change needed.
 name: CI
 
 on:
