@@ -202,12 +202,31 @@ def test_model_arm_without_an_assessor_stops():
             {"TRIAGE_LLM_PROVIDER": "openai", "ANTHROPIC_API_KEY": "k"},
             "OPENAI_API_KEY is not set for provider openai",
         ),
-        ({"TRIAGE_LLM_PROVIDER": "ollama"}, "TRIAGE_LLM_PROVIDER must be one of"),
+        ({"TRIAGE_LLM_PROVIDER": "llamafile"}, "TRIAGE_LLM_PROVIDER must be one of"),
+        (
+            {"TRIAGE_LLM": "off", "TRIAGE_LLM_PROVIDER": "ollama"},
+            "TRIAGE_LLM is off: a model arm needs the model",
+        ),
     ],
 )
 def test_build_assessor_refuses_instead_of_falling_back_to_rules(env, message):
     with pytest.raises(SystemExit, match=message):
         build_assessor(env)
+
+
+def test_unknown_provider_message_lists_all_three_providers():
+    with pytest.raises(SystemExit, match=r"\['anthropic', 'ollama', 'openai'\]"):
+        build_assessor({"TRIAGE_LLM_PROVIDER": "llamafile"})
+
+
+def test_build_assessor_builds_ollama_without_any_api_key():
+    assessor = build_assessor({"TRIAGE_LLM_PROVIDER": "ollama"})
+    assert assessor.model == "ollama:qwen3.5:9b"
+
+
+def test_build_assessor_ollama_model_override():
+    env = {"TRIAGE_LLM_PROVIDER": "ollama", "TRIAGE_LLM_MODEL": "llama3.1:8b"}
+    assert build_assessor(env).model == "ollama:llama3.1:8b"
 
 
 class FakeClient:

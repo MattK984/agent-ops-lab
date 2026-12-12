@@ -12,7 +12,7 @@ Checkpoint B:
   since the last analysis; route llm / rule-only / cap (see assess.py)
 - recall: local embedding of each case, top-k similar earlier analyses from pgvector
 - assess: TRIAGE_LLM_PROVIDER anthropic (default claude-haiku-5-5) or openai (default gpt-6-luna),
-  TRIAGE_LLM_MODEL overrides the model; structured output
+  TRIAGE_LLM_MODEL overrides the model; structured output (ollama is refused: local eval runs only)
 - guard: deterministic checks (priority.py); the rule floor wins on any doubt
 - persist_analyses: append-only rows in cve.analyses, with embedding and evidence
 - digest: markdown in cve.digests (and on stdout)
@@ -53,6 +53,8 @@ from cve_triage.normalize import NormalizedCve, normalize
 from cve_triage.priority import guard as run_guard
 
 DEFAULT_INVENTORY = "/app/inventory/bank-estate.yaml"
+# The providers the daily job may use; the rest of assess.PROVIDERS is for local eval runs only
+PRODUCTION_PROVIDERS = ("anthropic", "openai")
 OVERLAP = timedelta(
     minutes=15
 )  # re-read the tail of the last window; upserts are idempotent
@@ -594,12 +596,19 @@ def main() -> None:
     inventory = Inventory.load(os.getenv("CVE_INVENTORY") or DEFAULT_INVENTORY)
     llm_on = os.getenv("TRIAGE_LLM", "on").lower() not in ("off", "0", "false")
     provider = (os.getenv("TRIAGE_LLM_PROVIDER") or "anthropic").lower()
-    if provider not in PROVIDERS:
+    if (
+        provider == "ollama"
+    ):  # refused even with TRIAGE_LLM=off, before any DB or NVD call
         raise SystemExit(
-            f"TRIAGE_LLM_PROVIDER must be one of {sorted(PROVIDERS)}, not {provider!r}"
+            "TRIAGE_LLM_PROVIDER=ollama is for local eval runs only "
+            "(python -m cve_triage.evals.run); the triage job uses anthropic or openai"
+        )
+    if provider not in PRODUCTION_PROVIDERS:
+        raise SystemExit(
+            f"TRIAGE_LLM_PROVIDER must be one of {sorted(PRODUCTION_PROVIDERS)}, not {provider!r}"
         )
     key_var = PROVIDERS[provider][1]
-    if llm_on and not os.getenv(key_var):
+    if llm_on and key_var is not None and not os.getenv(key_var):
         raise SystemExit(
             f"{key_var} is not set for provider {provider} (or set TRIAGE_LLM=off for a rule-only run)"
         )

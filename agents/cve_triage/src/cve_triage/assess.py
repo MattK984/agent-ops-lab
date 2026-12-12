@@ -15,6 +15,7 @@ analyses. It never decides whether a host is affected.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
 
@@ -238,16 +239,24 @@ class Assessor(Protocol):
     def __call__(self, candidates: list[Candidate]) -> list[Outcome]: ...
 
 
-PROVIDERS = {
+# provider -> (default model, API key variable); None = no API key needed (local eval runs only)
+PROVIDERS: dict[str, tuple[str, str | None]] = {
     "anthropic": ("claude-haiku-5-5", "ANTHROPIC_API_KEY"),
     "openai": ("gpt-6-luna", "OPENAI_API_KEY"),
+    "ollama": ("qwen3.5:9b", None),
 }
 
 
+def _env(name: str, default: str) -> str:
+    """An empty variable counts as unset, like the TRIAGE_* settings."""
+    return os.getenv(name) or default
+
+
 class LLMAssessor:
-    """Claude (langchain-anthropic) or GPT (langchain-openai), structured output, traced in
-    LangSmith as child runs. Same prompt, schema and guard for both providers; the model name
-    on every analysis row is stored as "<provider>:<model>"."""
+    """Claude (langchain-anthropic), GPT (langchain-openai) or a local model served by Ollama
+    (langchain-ollama, local eval runs only), structured output, traced in LangSmith as child
+    runs. Same prompt, schema and guard for all providers; the model name on every analysis row
+    is stored as "<provider>:<model>"."""
 
     def __init__(
         self,
@@ -269,6 +278,19 @@ class LLMAssessor:
 
             # the langchain-anthropic stubs only know the field aliases; these kwargs work at runtime
             llm = ChatAnthropic(model=model, max_tokens=1024, timeout=60, max_retries=2)  # type: ignore[call-arg]
+        elif provider == "ollama":
+            from langchain_ollama import ChatOllama
+
+            # Thinking off (faster, clean structured output); Ollama's default context is too
+            # short for prompts with recalled analyses; a slow laptop needs a longer timeout
+            llm = ChatOllama(
+                model=model,
+                base_url=_env("OLLAMA_BASE_URL", "http://localhost:11434"),
+                reasoning=False,
+                num_ctx=int(_env("OLLAMA_NUM_CTX", "8192")),
+                num_predict=int(_env("OLLAMA_NUM_PREDICT", "1024")),
+                client_kwargs={"timeout": float(_env("OLLAMA_TIMEOUT_S", "300"))},
+            )
         else:
             from langchain_openai import ChatOpenAI
 
