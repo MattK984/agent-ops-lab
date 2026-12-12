@@ -12,7 +12,7 @@ Run from `agents/cve_triage/`:
 uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest -q
 ```
 
-Postgres tests skip unless `TEST_DATABASE_URL` points at a throwaway database. The shell suite `bash ops/tests/test_run_job.sh` needs `flock` (Linux).
+Postgres tests skip unless `TEST_DATABASE_URL` points at a throwaway database. The shell suite `bash ops/tests/test_run_job.sh` needs `flock` (Linux). CI runs both on every pull request and push to `main`: the Postgres tests against a pgvector service container with the schema and all migrations applied, and the shell suite on Linux. An offline regression test pins the eval's `rules` arm to its v1 numbers using only the committed eval data.
 
 ## No UI
 
