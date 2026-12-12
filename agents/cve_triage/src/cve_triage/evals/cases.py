@@ -1,0 +1,87 @@
+"""Eval cases (analyst labels) and frozen cases (model inputs), plus the candidate rebuilt from them."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from cve_triage.assess import LLM, Candidate, build_prompt
+
+DATA_DIR = Path(__file__).resolve().parent / "data"
+CASES_FILE = DATA_DIR / "cases.yaml"
+FROZEN_FILE = DATA_DIR / "frozen.jsonl"
+FREEZE_COMMAND = "python -m cve_triage.evals.freeze"
+UNKNOWN_COMMIT = "unknown"
+
+
+@dataclass(frozen=True)
+class EvalCase:
+    case_id: str
+    cve_id: str
+    host_id: str
+    label: str
+    label_reason: str
+    tags: tuple[str, ...] = ()
+
+
+def load_cases(path: Path = CASES_FILE) -> tuple[str, list[EvalCase]]:
+    """Dataset name and the labelled cases, in file order."""
+    doc = yaml.safe_load(path.read_text())
+    cases = [
+        EvalCase(
+            c["case_id"],
+            c["cve_id"],
+            c["host_id"],
+            c["label"],
+            c["label_reason"],
+            tuple(c.get("tags") or ()),
+        )
+        for c in doc["cases"]
+    ]
+    return doc["dataset"], cases
+
+
+def load_frozen(path: Path = FROZEN_FILE) -> list[dict[str, Any]]:
+    if not path.exists():
+        raise SystemExit(
+            f"{path} not found. Create it first with `{FREEZE_COMMAND}` "
+            "(see docs/cve-triage/evals.md)."
+        )
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def prompt_facts(c: Candidate) -> dict[str, Any]:
+    """The facts object the production prompt builder sends as the human message."""
+    return json.loads(build_prompt(c)[1][1])
+
+
+@dataclass
+class FrozenCandidate(Candidate):
+    """A Candidate rebuilt from frozen facts. The frozen `affected_software` holds product strings,
+    not CPEs, so `products` returns them unchanged and build_prompt gives the same facts again."""
+
+    frozen_products: list[str] = field(default_factory=list)
+
+    @property
+    def products(self) -> list[str]:
+        return list(self.frozen_products)
+
+
+def rebuild_candidate(inputs: dict[str, Any]) -> FrozenCandidate:
+    return FrozenCandidate(
+        cve_id=inputs["cve_id"],
+        host_id=inputs["host_id"],
+        cpes=[],
+        cve=dict(inputs["cve"]),
+        host=dict(inputs["host"]),
+        rule_priority=inputs["rule_priority"],
+        rule_reason=inputs["rule_reason"],
+        fingerprint={},
+        route=LLM,
+        recalled=[dict(r) for r in inputs["recalled_analyses"]],
+        frozen_products=list(inputs["affected_software"]),
+    )
