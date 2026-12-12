@@ -35,8 +35,13 @@ class Store(Protocol):
         self, keys: list[tuple[str, str]]
     ) -> dict[tuple[str, str], dict[str, Any]]: ...
     def recall(
-        self, embedding: list[float], k: int, exclude_run_id: int
+        self,
+        embedding: list[float],
+        k: int,
+        exclude_run_id: int,
+        exclude_pair: tuple[str, str] | None = None,
     ) -> list[dict[str, Any]]: ...
+    def cve_record(self, cve_id: str) -> dict[str, Any] | None: ...
     def save_analyses(self, rows: list[dict[str, Any]]) -> int: ...
     def save_digest(self, run_id: int, markdown: str) -> None: ...
     def mark_digest_delivered(self, run_id: int) -> None: ...
@@ -361,7 +366,10 @@ class PostgresStore:
                 for c, h, t, raw, kev, cvss in cur.fetchall()
             ]
 
-    def recall(self, embedding, k, exclude_run_id):
+    def recall(self, embedding, k, exclude_run_id, exclude_pair=None):
+        """Top-k similar earlier analyses. `exclude_pair` (cve_id, host_id) leaves out every analysis
+        of that pair inside the query, before the limit (eval freeze); None excludes nothing."""
+        pair_cve, pair_host = exclude_pair or (None, None)
         with self.conn.transaction(), self.conn.cursor() as cur:
             cur.execute(
                 """
@@ -370,10 +378,18 @@ class PostgresStore:
                        round((1 - (embedding <=> %s::vector))::numeric, 3)::float
                 FROM cve.analyses
                 WHERE embedding IS NOT NULL AND run_id <> %s
+                  AND (cve_id, host_id) IS DISTINCT FROM (%s::text, %s::text)
                 ORDER BY embedding <=> %s::vector
                 LIMIT %s
                 """,
-                (_vec(embedding), exclude_run_id, _vec(embedding), k),
+                (
+                    _vec(embedding),
+                    exclude_run_id,
+                    pair_cve,
+                    pair_host,
+                    _vec(embedding),
+                    k,
+                ),
             )
             cols = (
                 "cve_id",
@@ -386,6 +402,13 @@ class PostgresStore:
                 "similarity",
             )
             return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+    def cve_record(self, cve_id):
+        """Raw NVD record from the CVE cache (cve.cves.raw), or None if the CVE is not stored."""
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute("SELECT raw FROM cve.cves WHERE cve_id = %s", (cve_id,))
+            row = cur.fetchone()
+            return None if row is None else row[0]
 
     def save_analyses(self, rows):
         from psycopg.types.json import Jsonb
@@ -519,7 +542,7 @@ class MemoryStore:
         )
         return out
 
-    def recall(self, embedding, k, exclude_run_id):
+    def recall(self, embedding, k, exclude_run_id, exclude_pair=None):
         def cos(a, b):
             num = sum(x * y for x, y in zip(a, b))
             den = (sum(x * x for x in a) ** 0.5) * (sum(y * y for y in b) ** 0.5)
@@ -528,7 +551,9 @@ class MemoryStore:
         scored = [
             (cos(embedding, a["embedding"]), a)
             for a in self.analyses
-            if a["embedding"] is not None and a["run_id"] != exclude_run_id
+            if a["embedding"] is not None
+            and a["run_id"] != exclude_run_id
+            and (a["cve_id"], a["host_id"]) != exclude_pair
         ]
         scored.sort(key=lambda t: -t[0])
         return [
@@ -543,6 +568,10 @@ class MemoryStore:
             }
             for sim, a in scored[:k]
         ]
+
+    def cve_record(self, cve_id):
+        hit = self.cves.get(cve_id)
+        return None if hit is None else hit[1]
 
     def save_analyses(self, rows):
         self.analyses.extend(dict(r) for r in rows)

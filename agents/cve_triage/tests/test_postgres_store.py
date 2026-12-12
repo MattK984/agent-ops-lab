@@ -185,3 +185,63 @@ def test_checkpoint_b_persists_append_only_analyses_and_digest():
             assert s2["assessment"]["unchanged"] == 5 and s2["stored_analyses"] == 0
     finally:
         store.close()
+
+
+def test_recall_excludes_the_pair_before_the_limit_and_reads_raw_cve_records():
+    """Eval freeze reads (PROJ-2), rolled back like the checkpoint-B test."""
+    from cve_triage.db import PostgresStore
+    from cve_triage.normalize import normalize
+
+    def vec(*head):
+        # an unusual direction, so analyses already in the throwaway database rank below these
+        v = [0.0] * 384
+        v[383], v[382] = 1.0, 0.0
+        for i, x in enumerate(head):
+            v[380 - i] = x
+        return v
+
+    def row(run_id, cve_id, host_id, embedding):
+        return {
+            "run_id": run_id,
+            "cve_id": cve_id,
+            "host_id": host_id,
+            "rule_priority": "P2",
+            "final_priority": "P2",
+            "rationale": f"{cve_id} on {host_id}.",
+            "recommended_action": None,
+            "evidence": {},
+            "guard_result": "passed",
+            "needs_review": False,
+            "model": "test",
+            "prompt_version": "test",
+            "langsmith_run_id": None,
+            "embedding": embedding,
+        }
+
+    store = PostgresStore(DSN)
+    try:
+        with store.conn.transaction(force_rollback=True):
+            run_id = store.start_run(NOW, NOW)
+            store.save_cves([(normalize(r), r) for r in (fx.TOMCAT, fx.FORTIOS_HIT)])
+            pair = ("CVE-2026-1001", "web-ob-01")
+            store.save_analyses(
+                [
+                    row(run_id, *pair, vec()),
+                    row(run_id, *pair, vec(0.01)),
+                    row(run_id, "CVE-2026-1001", "lb-dmz-01", vec(0.1)),
+                    row(run_id, "CVE-2026-1005", "fw-edge-01", vec(0.2)),
+                    row(run_id, "CVE-2026-1005", "web-ob-01", vec(0.3)),
+                ]
+            )
+            plain = store.recall(vec(), 3, exclude_run_id=-1)
+            assert [(r["cve_id"], r["host_id"]) for r in plain[:2]] == [pair, pair]
+            excluded = store.recall(vec(), 3, exclude_run_id=-1, exclude_pair=pair)
+            assert [(r["cve_id"], r["host_id"]) for r in excluded] == [
+                ("CVE-2026-1001", "lb-dmz-01"),
+                ("CVE-2026-1005", "fw-edge-01"),
+                ("CVE-2026-1005", "web-ob-01"),
+            ]
+            assert store.cve_record("CVE-2026-1001")["id"] == "CVE-2026-1001"
+            assert store.cve_record("CVE-2099-0001") is None
+    finally:
+        store.close()
