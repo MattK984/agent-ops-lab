@@ -39,7 +39,7 @@ The split matters: **code decides *whether* a machine is affected; the model onl
 |---|---|
 | Who approved it? | The agent takes no actions: it writes analyses and digests on the host and sends notifications to the operator's own Telegram chat in a fixed format, with no effect on other systems. Notifications need no approval; actions do, and the approval gate arrives with inbox triage in cycle 2.5. Priorities can only be lowered one level, and only by citing a compensating control listed for that host; otherwise the guard restores the rule priority |
 | What happened? | Every run, match and analysis is in Postgres with model, prompt version, guard result and evidence. `cve.analyses` is append-only twice: no UPDATE/DELETE grant for the agent role **and** a trigger. Every run is traced in LangSmith |
-| Does it still work? | Offline test suite plus Postgres tests as owner and as the least-privilege role. Hand-check of proposed cases agreed 6/6. Fixed eval set (≥15 cases) follows in cycle 2.3 |
+| Does it still work? | Offline test suite plus Postgres tests as owner and as the least-privilege role. Hand-check of proposed cases agreed 6/6. Fixed eval set of 22 analyst-labelled cases with an offline harness that scores the rule priority and the model, with and without recall, on the same frozen inputs ([evals](docs/cve-triage/evals.md)); run by hand, CI follows in cycle 2.3 |
 | What does it cost? | Tokens per run are stored on `cve.runs`; with a price set in `.env`, cost in USD too. Hard cap of 40 model calls per run, most urgent first |
 
 ### What leaves the host
@@ -48,7 +48,7 @@ The split matters: **code decides *whether* a machine is affected; the model onl
 |---|---|
 | NVD | The query only (time window, paging, API key); no host data in a triage run |
 | Model provider (Anthropic or OpenAI, one at a time) | One pair per call: host id, role, zone, criticality, data class, owner, compensating controls, patch window; the affected software with its installed version; the rule priority and its reason; CVE facts; recalled analyses |
-| LangSmith, only when tracing is on (EU endpoint by default) | The same prompts and outputs, plus the inputs and outputs of each graph step (matches, selected pairs with their host facts, analyses, run digest) and run metadata |
+| LangSmith (EU endpoint by default) | When tracing is on: the same prompts and outputs, plus the inputs and outputs of each graph step (matches, selected pairs with their host facts, analyses, run digest) and run metadata. When the eval commands run, whatever the tracing setting: the eval dataset `cve-triage-eval-v1` (frozen model inputs and analyst labels) and each eval experiment with its outputs and scores |
 | Telegram | P1 rows and run counts, the run digest and weekly digest files, failure alerts |
 
 - The inventory is synthetic. With a real inventory, the host fields above are what would be sent.
@@ -70,7 +70,9 @@ After the daily run, a P1 alert goes to the operator's Telegram chat when there 
 - **Footprint:** peak 410 of 768 MiB for the agent container on a 4 GB VPS that also runs other workloads; a daily run takes about a minute.
 - **Model is switchable** (Claude Haiku 5.5 by default, an OpenAI model as alternative) with the same prompt, schema and guard; every row records which model assessed it, so the eval set can score both.
 
-Details: [product brief](docs/cve-triage/product-brief.md) · [checkpoint A runbook](docs/cve-triage/checkpoint-a.md) · [checkpoint B runbook](docs/cve-triage/checkpoint-b.md) · [scheduling](docs/cve-triage/scheduling.md).
+**Evals:** 22 analyst-labelled cases, three arms (`rules`, `model-no-recall`, `model-recall`), deterministic metrics such as missed P1s and cost per correct case: [evals](docs/cve-triage/evals.md).
+
+Details: [product brief](docs/cve-triage/product-brief.md) · [checkpoint A runbook](docs/cve-triage/checkpoint-a.md) · [checkpoint B runbook](docs/cve-triage/checkpoint-b.md) · [scheduling](docs/cve-triage/scheduling.md) · [evals](docs/cve-triage/evals.md).
 
 ## What's here
 
@@ -85,7 +87,8 @@ Details: [product brief](docs/cve-triage/product-brief.md) · [checkpoint A runb
 | `agents/cve_triage/` | The agent: Python package (uv), Dockerfile, tests. Matcher, rule floor + guard (`priority.py`), assessment (`assess.py`), local embeddings (`memory.py`), digest |
 | `agents/cve_triage/inventory/bank-estate.yaml` | Synthetic IT estate of a fictional bank (8 hosts with CPEs, zones, criticality, compensating controls) |
 | `ops/` | systemd timer + generic job unit, `run-job.sh` (allow-listed jobs, kill switch, host-wide lock), `schedule.sh on/off/status`, offline tests |
-| `docs/cve-triage/` | Product brief, setup, checkpoint A and B runbooks, scheduling |
+| `agents/cve_triage/src/cve_triage/evals/` | Offline eval harness: labelled cases (`data/cases.yaml`), `freeze`, `sync`, `run` |
+| `docs/cve-triage/` | Product brief, setup, checkpoint A and B runbooks, scheduling, evals |
 | `CODING_STANDARDS.md` | Judgement rules for people and coding agents working on this repo |
 | `GLOSSARY.md` | The project's terms (P1 alert, notification, action, pair, open finding …) and the words to avoid |
 | `docs/agents/` | How coding agents use the issue tracker, triage labels and domain docs |

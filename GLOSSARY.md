@@ -53,3 +53,21 @@ _Avoid_: catch-up run, retry run
 **Open finding**:
 The latest analysis of a pair from the recent window (30 days by default); means "assessed recently", not "unpatched".
 _Avoid_: open vulnerability, unresolved CVE
+
+## Evals
+
+**Eval case**:
+One pair with the analyst's priority label and a one-line reason, kept in `cases.yaml`; the label is ground truth and never comes from model output.
+_Avoid_: test case, sample
+
+**Arm**:
+One way of producing a priority for every eval case (`rules`, `model-no-recall`, `model-recall`), scored on the same frozen inputs.
+_Avoid_: variant, configuration
+
+**Missed P1**:
+An eval case labelled P1 whose final priority is not P1; the most expensive mistake.
+_Avoid_: false negative
+
+**Unjustified downgrade**:
+A final priority less urgent than the analyst's label.
+_Avoid_: underestimate, too low
