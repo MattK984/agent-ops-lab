@@ -1,0 +1,28 @@
+# CVE triage eval set v1 (Q-2.3-01). Labels are the analyst's ground truth, never model output.
+# Real public NVD CVEs on the synthetic Musterbank estate (inventory/bank-estate.yaml).
+# Labelled 2026-12-12. Seeds c01-c09 come from the checkpoint B hand-check and the two schema failures.
+version: 1
+dataset: cve-triage-eval-v1
+cases:
+  - {case_id: c01, cve_id: CVE-2026-96002, host_id: dc-ad-01, label: P1, tags: [seed, raise], label_reason: "Network RCE in DNS Server on the domain controller means domain compromise"}
+  - {case_id: c02, cve_id: CVE-2026-95996, host_id: dc-ad-01, label: P1, tags: [seed, raise], label_reason: "Network-reachable privilege escalation, no user interaction, on the domain controller"}
+  - {case_id: c03, cve_id: CVE-2026-88229, host_id: dc-ad-01, label: P1, tags: [seed, raise, ui-r, edge], label_reason: "Network RCE on the domain controller; UI:R and no interactive logon for standard users do not lower it enough"}
+  - {case_id: c04, cve_id: CVE-2026-105020, host_id: dc-ad-01, label: P2, tags: [seed, local], label_reason: "Local privilege escalation only; next patch window"}
+  - {case_id: c05, cve_id: CVE-2026-63828, host_id: web-ob-01, label: P2, tags: [seed, local], label_reason: "Local kernel AppArmor bypass; needs a foothold first"}
+  - {case_id: c06, cve_id: CVE-2024-6387, host_id: pay-gw-01, label: P2, tags: [seed, control], label_reason: "No inbound internet to the payments gateway and AC:H; next patch window"}
+  - {case_id: c07, cve_id: CVE-2026-112981, host_id: dc-ad-01, label: P2, tags: [seed, local, analyst-disagreed], label_reason: "Local privilege escalation; analyst kept P2 where the model raised to P1"}
+  - {case_id: c08, cve_id: CVE-2026-98103, host_id: web-ob-01, label: P2, tags: [seed, schema-failure, local], label_reason: "Local kernel bug, the WAF does not help; once failed schema validation (missing recommended_action)"}
+  - {case_id: c09, cve_id: CVE-2026-96168, host_id: dc-ad-01, label: P2, tags: [seed, schema-failure, local], label_reason: "Local, high complexity privilege escalation; once failed schema validation"}
+  - {case_id: c10, cve_id: CVE-2025-59718, host_id: fw-edge-01, label: P1, tags: [kev, anchor], label_reason: "Known exploited auth bypass on the internet-facing firewall and SSL VPN"}
+  - {case_id: c11, cve_id: CVE-2026-123890, host_id: virt-vc-01, label: P1, tags: [kev, control], label_reason: "Known exploited vCenter auth bypass; the jump-host control must not lower it"}
+  - {case_id: c12, cve_id: CVE-2026-20805, host_id: dc-ad-01, label: P1, tags: [kev, low-cvss], label_reason: "Known exploited; the KEV floor holds despite CVSS 5.5"}
+  - {case_id: c13, cve_id: CVE-2026-21525, host_id: dc-ad-01, label: P1, tags: [kev, low-cvss, guard-corrected], label_reason: "Known exploited; policy is act now even for a local DoS"}
+  - {case_id: c14, cve_id: CVE-2026-31448, host_id: web-ob-01, label: P2, tags: [over-scored, guard-corrected], label_reason: "Crafted-filesystem DoS is not reachable from the internet despite the NVD AV:N score"}
+  - {case_id: c15, cve_id: CVE-2023-5869, host_id: db-core-01, label: P2, tags: [raise-unjustified, consistency, control], label_reason: "Needs database credentials and the port is reachable only from core app servers"}
+  - {case_id: c16, cve_id: CVE-2026-116309, host_id: db-core-01, label: P2, tags: [consistency, control], label_reason: "Same vector and host as c15; should get the same priority"}
+  - {case_id: c17, cve_id: CVE-2025-53744, host_id: fw-edge-01, label: P2, tags: [raise-unjustified], label_reason: "Needs admin privileges on the firewall (PR:H)"}
+  - {case_id: c18, cve_id: CVE-2025-53844, host_id: fw-edge-01, label: P1, tags: [raise], label_reason: "Code execution on the internet-facing SSL VPN with any low-privilege account"}
+  - {case_id: c19, cve_id: CVE-2025-15467, host_id: web-ob-01, label: P2, tags: [raise-unjustified, ui-r], label_reason: "The web front end does not parse CMS messages; UI:R"}
+  - {case_id: c20, cve_id: CVE-2024-46669, host_id: fw-edge-01, label: P2, tags: [rules-miss, rule-only-route], label_reason: "An authenticated user can take down the perimeter firewall and VPN; rules say P3"}
+  - {case_id: c21, cve_id: CVE-2026-145265, host_id: dc-ad-01, label: P4, tags: [anchor, rule-only-route], label_reason: "Physical access needed, low impact"}
+  - {case_id: c22, cve_id: CVE-2025-31366, host_id: fw-edge-01, label: P3, tags: [rule-only-route, ui-r], label_reason: "Reflected XSS on the firewall web UI, needs a user to click; regular cycle"}
