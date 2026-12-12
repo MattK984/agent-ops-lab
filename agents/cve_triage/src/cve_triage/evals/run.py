@@ -8,6 +8,16 @@ Provider and model come from TRIAGE_LLM_PROVIDER / TRIAGE_LLM_MODEL / TRIAGE_LLM
 prices from TRIAGE_PRICE_IN_PER_MTOK / TRIAGE_PRICE_OUT_PER_MTOK. The label never reaches the target.
 
     python -m cve_triage.evals.run --arm model-recall --git-commit "$(git rev-parse HEAD)"
+
+Local model (TRIAGE_LLM_PROVIDER=ollama, local eval runs only, no API key; default qwen3.5:9b,
+OLLAMA_BASE_URL / OLLAMA_NUM_CTX / OLLAMA_NUM_PREDICT / OLLAMA_TIMEOUT_S see .env.example).
+On the developer's machine, from agents/cve_triage, with Ollama running and the model pulled;
+LANGSMITH_API_KEY and LANGSMITH_ENDPOINT come from the shell. --max-concurrency 1, because
+Ollama serves one request at a time on a 16 GB machine:
+
+    TRIAGE_LLM_PROVIDER=ollama TRIAGE_PRICE_IN_PER_MTOK=0 TRIAGE_PRICE_OUT_PER_MTOK=0 \\
+      uv run python -m cve_triage.evals.run --arm model-recall --dataset-tag v1-2026-12-12 \\
+      --max-concurrency 1 --git-commit "$(git rev-parse HEAD)"
 """
 
 from __future__ import annotations
@@ -47,7 +57,7 @@ def build_assessor(env: dict[str, str] | None = None) -> Assessor:
             f"TRIAGE_LLM_PROVIDER must be one of {sorted(PROVIDERS)}, not {provider!r}"
         )
     key_var = PROVIDERS[provider][1]
-    if not env.get(key_var):
+    if key_var is not None and not env.get(key_var):
         raise SystemExit(f"{key_var} is not set for provider {provider}")
     from cve_triage.assess import LLMAssessor
 

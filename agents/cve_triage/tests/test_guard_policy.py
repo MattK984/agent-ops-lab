@@ -222,6 +222,61 @@ def test_startup_with_agent_credentials_passes(monkeypatch):
     db.require_agent_credentials()
 
 
+@pytest.fixture
+def triage_env(monkeypatch):
+    """Placeholder agent credentials and the committed inventory; any DB connection fails the test."""
+    from cve_triage import triage
+
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("PGUSER", "cve_agent")
+    monkeypatch.setenv("PGPASSWORD", "placeholder")
+    monkeypatch.setenv("CVE_INVENTORY", str(fx.INVENTORY))
+    for k in (
+        "TRIAGE_LLM",
+        "TRIAGE_LLM_PROVIDER",
+        "ANTHROPIC_API_KEY",
+        "OPENAI_API_KEY",
+    ):
+        monkeypatch.delenv(k, raising=False)
+
+    def no_db(*a, **kw):
+        raise AssertionError(
+            "the provider check must stop the job before any DB connection"
+        )
+
+    monkeypatch.setattr(db, "PostgresStore", no_db)
+    return triage
+
+
+@pytest.mark.parametrize("llm", [None, "off"])
+def test_triage_job_refuses_ollama(triage_env, monkeypatch, llm):
+    monkeypatch.setenv("TRIAGE_LLM_PROVIDER", "ollama")
+    if llm:
+        monkeypatch.setenv("TRIAGE_LLM", llm)
+    with pytest.raises(SystemExit) as exc:
+        triage_env.main()
+    assert str(exc.value) == (
+        "TRIAGE_LLM_PROVIDER=ollama is for local eval runs only "
+        "(python -m cve_triage.evals.run); the triage job uses anthropic or openai"
+    )
+
+
+@pytest.mark.parametrize("llm", [None, "off"])
+def test_triage_job_refuses_unknown_provider_without_offering_ollama(
+    triage_env, monkeypatch, llm
+):
+    monkeypatch.setenv("TRIAGE_LLM_PROVIDER", "llamafile")
+    if llm:
+        monkeypatch.setenv("TRIAGE_LLM", llm)
+    with pytest.raises(SystemExit) as exc:
+        triage_env.main()
+    message = str(exc.value)
+    assert message == (
+        "TRIAGE_LLM_PROVIDER must be one of ['anthropic', 'openai'], not 'llamafile'"
+    )
+    assert "ollama" not in message
+
+
 AGENT_TABLES = {  # what db/migrations/002 + 003 grant cve_agent: (owns, delete, truncate, update, trigger)
     "analyses": (False, False, False, False, False),
     "matches": (False, False, False, False, False),
