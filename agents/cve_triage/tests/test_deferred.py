@@ -53,7 +53,7 @@ def test_pass_assesses_the_first_n_and_reports_what_is_left(inv):  # noqa: F811
     assert llm.calls[-1] == DEFERRED[:2]  # no NVD, only the picked backlog pairs
     assert s["pass"] == "deferred" and s["fetched"] == 0
     assert s["assessment"]["llm"] == 2 and s["stored_analyses"] == 2
-    assert s["backlog"] == {"before": 3, "picked": 2, "left": 1}
+    assert s["backlog"] == {"before": 3, "picked": 2, "retired": 0, "left": 1}
     assert keys(store.deferred_backlog()) == DEFERRED[2:]
     # zero-width window at the last ok end: the next daily run still continues where `main` stopped
     run = store.runs[s["run_id"]]
@@ -86,7 +86,10 @@ def test_empty_backlog_is_a_quiet_ok_run(inv):  # noqa: F811
     store, llm = MemoryStore(), FakeAssessor()
     go(store, inv, fx.ALL, llm)  # cap 40: nothing deferred
     s = backlog_pass(store, inv, llm, cap=40)
-    assert s["backlog"] == {"before": 0, "picked": 0, "left": 0} and len(llm.calls) == 1
+    assert (
+        s["backlog"] == {"before": 0, "picked": 0, "retired": 0, "left": 0}
+        and len(llm.calls) == 1
+    )
     assert "Nothing new or changed" in s["digest"]
 
 

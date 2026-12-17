@@ -13,6 +13,7 @@ import fixtures as fx
 import pytest
 
 from cve_triage import triage
+from cve_triage.assess import host_facts, host_hash
 from cve_triage.matcher import Inventory
 
 DSN = os.getenv("TEST_DATABASE_URL")
@@ -150,11 +151,13 @@ def test_checkpoint_b_persists_append_only_analyses_and_digest():
                 )
                 assert "## P1 · 3" in cur.fetchone()[0]
             fp = store.latest_fingerprints([("CVE-2026-1002", "pay-gw-01")])
+            pay_gw = next(h for h in inv.hosts if h.id == "pay-gw-01")
             assert fp == {
                 ("CVE-2026-1002", "pay-gw-01"): {
                     "result": "affected",
                     "cvss": 9.8,
                     "kev": "2026-11-19",
+                    "host": host_hash(host_facts(pay_gw.meta)),
                 }
             }
             recalled = store.recall(embed(["x"])[0], 3, exclude_run_id=-1)
