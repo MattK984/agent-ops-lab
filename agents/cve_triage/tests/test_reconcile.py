@@ -186,6 +186,13 @@ def test_host_fact_change_reassesses_once(base, tmp_path, fact):
     assert llm.calls == [] and s["assessment"]["unchanged"] == 1
 
 
+def test_host_change_counted_when_the_nvd_window_has_the_cve(base, tmp_path):
+    store, _ = base
+    s, llm = day(store, inventory(tmp_path, set_fact("dc-ad-01", zone="dmz")), fx.ALL)
+    assert llm.calls == [[DC]]  # handled once, from the NVD match
+    assert s["reconcile"]["host_changed"] == 1 and s["assessment"]["host_changed"] == 1
+
+
 def test_unchanged_inventory_is_invisible(base):
     store, inv = base
     s, llm = day(store, inv)

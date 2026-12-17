@@ -211,7 +211,9 @@ def merge(
     for e in retire:
         counts["retired"][e["reason"]] += 1
     counts["reopened"] = len(reopen)
-    counts["host_changed"] = sum(1 for c, _ in p.reassess if c not in nvd_ids)
+    # every pair whose host facts changed, also when the NVD window brings its CVE (then the NVD
+    # match is used, and select still sees the new host hash)
+    counts["host_changed"] = len(p.reassess)
     return Merged(matches, normalized, events, counts)
 
 
