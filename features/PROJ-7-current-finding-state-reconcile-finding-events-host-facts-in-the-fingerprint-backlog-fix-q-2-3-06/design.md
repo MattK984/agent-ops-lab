@@ -52,7 +52,8 @@ row trigger blocks UPDATE/DELETE and a statement trigger blocks TRUNCATE, even f
 **Status of a pair** (computed, not stored): take the latest analysis and the latest event before
 the cut-off time. The pair is *retired* only if that latest event is `retired` and newer than the
 latest analysis; otherwise it is *open*. So a later analysis always reopens a pair, and a `reopened`
-event does too.
+event does too. "Newer" = written by a later run (run ids are issued in order; inside a run the
+events are written before the analyses).
 
 **`cve.findings_as_of(T)`** returns one row per pair with the latest analysis columns the weekly
 digest reads today, plus `analysis_id`, `deferred`, `status`, `retired_at`, `retire_reason`.
@@ -87,9 +88,10 @@ The in-memory test store models the same rules, using insertion order instead of
 - **Backlog pass:** `deferred_backlog` reads open deferred pairs from the current state, in the same
   order. The pass walks it in order, retires dead pairs (events written in one transaction) and stops
   when it has `deferred_cap` affected pairs. Summary `backlog` gains `retired`.
-- **Timestamps:** event rows default to the wall-clock time of the insert, and the view cuts off at
-  the wall-clock time, so rows written earlier in the same transaction (the rolled-back Postgres
-  tests) are counted in the right order.
+- **Order by run, cut off by time:** "event newer than the latest analysis" compares run ids, which
+  stays correct inside one transaction (where `now()` is constant). The `as_of` cut-off uses
+  `created_at`; the view uses the wall-clock time so rows written earlier in the same transaction
+  count.
 - **Append-only error message:** `cve.block_mutation()` now names the table it protects; for
   `cve.analyses` the text is unchanged.
 - **Least privilege:** `finding_events` joins the append-only set (UPDATE refused); the check looks
@@ -117,6 +119,24 @@ automatically through its migration loop.
 |---|---|---|
 | Plan in the first node, write in the merge node | write retirements in the reconcile node | one transaction per run and NVD-wins can drop a retirement; costs one extra node |
 | "Event newer than latest analysis → no fingerprint" | separate lookup of reopened pairs in `select` | one rule in the store, also covers a run that failed after writing the event (2026-12-17) |
-| Event `created_at` defaults to the wall clock, view cut-off at the wall clock | `now()` like other tables | correct order inside one transaction (tests) at no cost in production (2026-12-17) |
+| "Newer" = later run id | compare `created_at` | timestamps tie inside one transaction (`now()`); run ids never tie between an event and an analysis of the same pair that could conflict (2026-12-17) |
+| View at `clock_timestamp()` | `now()` | rows written earlier in the current transaction count; outside a transaction identical (2026-12-17) |
 | Not re-saving reconciled CVEs | carry raw JSON through the graph | keeps raw JSON out of state (768 MiB limit); the stored record is unchanged anyway (2026-12-17) |
 | Statement trigger against TRUNCATE in addition to the grant | grant only, like `cve.analyses` | spec asks for grant *and* trigger for UPDATE, DELETE and TRUNCATE (2026-12-17) |
+
+## Umsetzung
+
+Built as planned, with these points settled during the build:
+
+- **Run order instead of timestamps** for "event newer than analysis" (SQL function, `latest_fingerprints`,
+  `MemoryStore`), see the decision log. Event `created_at` stays `now()`.
+- **`host_changed` in the run summary** counts every pair reconcile found with changed host facts, also
+  when the NVD window brings the same CVE (the NVD match is then used and `select` still re-assesses it
+  once). Otherwise the digest line would say 0 on a day a host change was acted on.
+- **Least-privilege check** runs one trigger query per append-only table (analyses, finding_events), so
+  the error names the missing trigger.
+- **Dry run** checks the agent credentials before loading the inventory (same order as the triage job).
+- **`.env.example`**: the comment on `WEEKLY_OPEN_DAYS` now describes the stale threshold (it described
+  the old cutoff).
+- Existing tests changed only where the shape grew: `host_changed` in assessment stats, `retired` in the
+  backlog summary, `host` in the stored fingerprint, `finding_events` in the fake privilege catalogue.
