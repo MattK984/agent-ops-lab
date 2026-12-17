@@ -150,17 +150,15 @@ def test_matcher_no_longer_sure_retires_needs_review(base, tmp_path):
         desc="Apache Tomcat request smuggling.",
     )
     pulled["lastModified"] = "2026-11-25T10:00:00.000"
-    day(
-        store, inv, [pulled]
-    )  # stored now; reconcile decided before, from the old record
-    assert events(store) == []
+    # newer NVD data wins: retired in the same run, with the reason from the NVD match
+    s, _ = day(store, inv, [pulled])
+    assert events(store) == [(*TOMCAT, "retired", "needs_review")]
+    assert store.finding_events[0]["detail"]["source"] == "nvd"
+    assert s["reconcile"]["retired"]["needs_review"] == 1
+    # the stored record is the pulled one now: the next run agrees and writes nothing new
     s, _ = day(store, inv)
     assert events(store) == [(*TOMCAT, "retired", "needs_review")]
-    assert s["reconcile"]["retired"] == {
-        "host_removed": 0,
-        "not_affected": 0,
-        "needs_review": 1,
-    }
+    assert s["reconcile"] == reconcile.empty_counts(5)
 
 
 @pytest.mark.parametrize(
@@ -278,6 +276,68 @@ def test_nvd_window_keeps_a_pair_reconcile_would_retire(base, tmp_path):
     )
     day(store, patched, [widened])
     assert events(store) == [] and status(store)[TOMCAT] == "open"
+
+
+def test_nvd_window_no_longer_affected_retires_in_the_same_run(base):
+    """Newer NVD data wins also for retirements: a corrected range retires the pair at once."""
+    store, inv = base
+    corrected = fx.cve(
+        "CVE-2026-1001",
+        fx.conf(
+            fx.node(
+                fx.m(
+                    "cpe:2.3:a:apache:tomcat:*:*:*:*:*:*:*:*",
+                    si="11.0.0-M1",
+                    ee="11.0.2",
+                )
+            )
+        ),
+    )
+    corrected["lastModified"] = "2026-11-27T10:00:00.000"
+    s, llm = day(store, inv, [corrected])
+    assert events(store) == [(*TOMCAT, "retired", "not_affected")]
+    assert store.finding_events[0]["detail"]["source"] == "nvd"
+    assert s["reconcile"]["retired"]["not_affected"] == 1 and llm.calls == []
+    s, _ = day(store, inv)  # the stored record agrees: nothing more
+    assert len(events(store)) == 1 and s["reconcile"] == reconcile.empty_counts(5)
+
+
+def test_reopened_pair_is_assessed_after_a_failed_run(base, tmp_path):
+    """The reopened event is committed before select; if the run then fails, the next run
+    still assesses the pair as new (and writes no second event)."""
+    store, inv = base
+    day(store, inventory(tmp_path, tomcat_past_fix))
+
+    def broken_embedder(texts):
+        raise RuntimeError("embedding model crashed")
+
+    with pytest.raises(RuntimeError):
+        day(store, inv, embedder=broken_embedder)
+    assert events(store, "reopened") == [(*TOMCAT, "reopened", "affected_again")]
+    assert status(store)[TOMCAT] == "open"
+    s, llm = day(store, inv)
+    assert llm.calls == [[TOMCAT]]
+    assert store.analyses[-1]["evidence"]["previous_fingerprint"] is None
+    assert len(events(store, "reopened")) == 1 and s["reconcile"]["reopened"] == 0
+    s, llm = day(store, inv)  # settled
+    assert llm.calls == [] and s["stored_analyses"] == 0
+
+
+def test_dry_run_names_a_reopened_pair_not_assessed_yet(base, tmp_path, capsys):
+    store, inv = base
+    day(store, inventory(tmp_path, tomcat_past_fix))
+    with pytest.raises(RuntimeError):
+        day(store, inv, embedder=lambda t: (_ for _ in ()).throw(RuntimeError("x")))
+    assert reconcile.main(["--dry-run"], store=store, inventory=inv) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["pairs"] == [
+        {
+            "action": "reassess",
+            "cve_id": TOMCAT[0],
+            "host_id": TOMCAT[1],
+            "reason": "reopened_not_assessed",
+        }
+    ]
 
 
 def test_reconcile_runs_without_a_model(tmp_path):
@@ -697,6 +757,31 @@ def test_daily_run_backlog_and_weekly_read_the_current_state(pgstore, tmp_path):
     )
     assert s["reconcile"]["reopened"] >= 1 and DC in assessed_pg(conn, s["run_id"])
     assert pgstore.latest_fingerprints([DC])[DC]["result"] == "affected"
+    # dc-ad-01 leaves and comes back, and the run that reopens it fails before assessing it
+    gone = inventory(
+        tmp_path,
+        lambda h, d: (drop_host("dc-ad-01")(h, d), drop_host("fw-edge-01")(h, d)),
+    )
+    run(gone, start="2020-01-10", end="2020-01-11")
+    back = inventory(tmp_path, drop_host("fw-edge-01"))
+
+    def crash(texts):
+        raise RuntimeError("embedding model crashed")
+
+    with pytest.raises(RuntimeError):
+        triage.run(
+            pgstore,
+            back,
+            lambda a, b: iter([[]]),
+            assessor=FakeAssessor(),
+            embedder=crash,
+            start_override="2020-01-11T00:00:00",
+            end_override="2020-01-12T00:00:00",
+        )
+    assert DC not in pgstore.latest_fingerprints([DC])  # reopened, not assessed
+    s = run(back, start="2020-01-11", end="2020-01-12")
+    assert DC in assessed_pg(conn, s["run_id"]) and s["reconcile"]["reopened"] == 0
+    assert DC in pgstore.latest_fingerprints([DC])
     # weekly: open = current state; the retired fw-edge-01 pair is not open
     d = weekly.load(conn, datetime.now(UTC) + timedelta(minutes=1), days=7)
     open_keys = {(r["cve_id"], r["host_id"]) for r in d["open"]}

@@ -211,7 +211,11 @@ def build_graph(
             results = [m for m in matched[c][1] if m.host_id == h]
             reason = reconcile.no_longer_affected(results, h in hosts)
             if reason is not None:
-                retire.append(reconcile.retire_event(c, h, reason, results, inventory))
+                retire.append(
+                    reconcile.retire_event(
+                        c, h, reason, results, inventory, source="backlog"
+                    )
+                )
                 continue
             wanted.add((c, h))
             raws[c] = r["raw"]

@@ -80,13 +80,17 @@ def retire_event(
     reason: str,
     results: list[MatchResult],
     inventory: Inventory,
+    source: str = "reconcile",
 ) -> dict[str, Any]:
+    """`source`: whose CVE record the decision rests on (reconcile = stored, nvd = today's
+    window, backlog = the backlog pass)."""
     return {
         "cve_id": cve_id,
         "host_id": host_id,
         "event": RETIRED,
         "reason": reason,
         "detail": {
+            "source": source,
             "matcher": [
                 {"cpe": r.cpe, "result": r.result, "detail": r.detail} for r in results
             ],
@@ -105,7 +109,11 @@ class Plan:
         default_factory=list
     )  # retired, affected by stored record
     reassess: list[Key] = field(default_factory=list)  # open, host facts changed
+    resume: list[Key] = field(
+        default_factory=list
+    )  # reopened earlier, not assessed since
     retired_keys: set[Key] = field(default_factory=set)  # every currently retired pair
+    open_keys: set[Key] = field(default_factory=set)  # every currently open pair
     matches: list[MatchResult] = field(default_factory=list)  # for reopen + reassess
     cves: dict[str, NormalizedCve] = field(default_factory=dict)  # for those matches
 
@@ -140,10 +148,18 @@ def plan(store: Store, inventory: Inventory, batch_size: int = BATCH) -> Plan:
                         out.reopen.append(key)
                         out.matches += affected
                         out.cves[cve_id] = n
-                elif reason is not None:
+                    continue
+                out.open_keys.add(key)
+                if reason is not None:
                     out.retire.append(
                         retire_event(cve_id, p["host_id"], reason, results, inventory)
                     )
+                elif p.get("pending"):
+                    # reopened by an earlier run that failed before assessing it: assess it now
+                    # (the store has no fingerprint for it, so select treats it as new)
+                    out.resume.append(key)
+                    out.matches += affected
+                    out.cves[cve_id] = n
                 else:
                     fp = p.get("fingerprint") or {}
                     meta = hosts[p["host_id"]].meta
@@ -179,9 +195,15 @@ def merge(
 ) -> Merged:
     """Step 4-5: combine reconcile's matches with the NVD window's and build the run's events.
 
-    A CVE in the NVD window is handled once, from the NVD data. Every pair that is retired and
+    A CVE in the NVD window is handled once, from the NVD data: an open pair of that CVE that the
+    NVD data no longer shows as affected is retired now (reason from the NVD match), and a planned
+    retirement is dropped if the NVD data shows the pair affected. Every pair that is retired and
     affected in the combined matches gets one `reopened` event (whichever path found it)."""
     nvd_ids = {n.cve_id for n in nvd_normalized}
+    hosts = {h.id for h in inventory.hosts}
+    nvd_results: dict[Key, list[MatchResult]] = defaultdict(list)
+    for m in nvd_matches:
+        nvd_results[(m.cve_id, m.host_id)].append(m)
     own = [m for m in p.matches if m.cve_id not in nvd_ids]
     matches = list(nvd_matches) + own
     normalized = list(nvd_normalized) + [
@@ -191,7 +213,11 @@ def merge(
     for m in matches:
         if m.result == AFFECTED:
             cpes[(m.cve_id, m.host_id)].append(m.cpe)
-    retire = [e for e in p.retire if (e["cve_id"], e["host_id"]) not in cpes]
+    retire = [e for e in p.retire if e["cve_id"] not in nvd_ids]
+    for c, h in sorted(k for k in p.open_keys if k[0] in nvd_ids and k not in cpes):
+        results = nvd_results.get((c, h), [])
+        reason = no_longer_affected(results, h in hosts) or NOT_AFFECTED
+        retire.append(retire_event(c, h, reason, results, inventory, source="nvd"))
     reopen = sorted(k for k in cpes if k in p.retired_keys)
     events = retire + [
         {
@@ -253,6 +279,15 @@ def report(p: Plan) -> dict[str, Any]:
         + [
             {"action": "reassess", "cve_id": c, "host_id": h, "reason": "host_changed"}
             for c, h in p.reassess
+        ]
+        + [
+            {
+                "action": "reassess",
+                "cve_id": c,
+                "host_id": h,
+                "reason": "reopened_not_assessed",
+            }
+            for c, h in p.resume
         ]
     )
     return {"dry_run": True, **counts, "pairs": pairs}

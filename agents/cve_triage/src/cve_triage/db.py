@@ -380,18 +380,29 @@ class PostgresStore:
 
     def findings_for_reconcile(self):
         """Every pair (open and retired) from cve.current_findings with the fingerprint of its
-        newest analysis. No raw CVE JSON: reconcile reads it in batches via cve_records."""
+        newest analysis, and `pending`: a finding event from a later run than that analysis (an
+        open pair with it was reopened but not assessed yet, e.g. the run failed after merge).
+        No raw CVE JSON: reconcile reads it in batches via cve_records."""
         with self.conn.transaction(), self.conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT f.cve_id, f.host_id, f.status, a.evidence->'fingerprint'
+                SELECT f.cve_id, f.host_id, f.status, a.evidence->'fingerprint',
+                       EXISTS (SELECT 1 FROM cve.finding_events e
+                                WHERE e.cve_id = f.cve_id AND e.host_id = f.host_id
+                                  AND e.run_id > a.run_id)
                   FROM cve.current_findings f JOIN cve.analyses a ON a.id = f.analysis_id
                  ORDER BY f.cve_id, f.host_id
                 """
             )
             return [
-                {"cve_id": c, "host_id": h, "status": st, "fingerprint": fp}
-                for c, h, st, fp in cur.fetchall()
+                {
+                    "cve_id": c,
+                    "host_id": h,
+                    "status": st,
+                    "fingerprint": fp,
+                    "pending": pending,
+                }
+                for c, h, st, fp, pending in cur.fetchall()
             ]
 
     def cve_records(self, cve_ids):
@@ -615,12 +626,17 @@ class MemoryStore:
         return out
 
     def findings_for_reconcile(self):
+        newest_event: dict[tuple[str, str], int] = {}
+        for e in self.finding_events:
+            k = (e["cve_id"], e["host_id"])
+            newest_event[k] = max(newest_event.get(k, 0), e["run_id"])
         return [
             {
                 "cve_id": c,
                 "host_id": h,
                 "status": f["status"],
                 "fingerprint": f["analysis"]["evidence"].get("fingerprint"),
+                "pending": newest_event.get((c, h), 0) > f["analysis"]["run_id"],
             }
             for (c, h), f in sorted(self.current_findings().items())
         ]
