@@ -50,6 +50,22 @@ def _view(a: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def reconcile_line(rc: dict[str, Any] | None) -> str | None:
+    """One table row with the reconcile counts (PROJ-7), only when one of them is non-zero."""
+    if not rc:
+        return None
+    retired = rc.get("retired") or {}
+    total = sum(retired.values())
+    if not (total or rc.get("reopened") or rc.get("host_changed")):
+        return None
+    return (
+        f"| Current state (reconcile, {rc.get('checked', 0)} pairs checked) | retired {total}"
+        f" (host removed {retired.get('host_removed', 0)} · not affected {retired.get('not_affected', 0)}"
+        f" · needs review {retired.get('needs_review', 0)}) · reopened {rc.get('reopened', 0)}"
+        f" · host facts changed {rc.get('host_changed', 0)} |"
+    )
+
+
 def render(summary: dict[str, Any], analyses: list[dict[str, Any]]) -> str:
     s = summary
     analyses = [_view(a) for a in analyses]
@@ -68,7 +84,12 @@ def render(summary: dict[str, Any], analyses: list[dict[str, Any]]) -> str:
             "",
             (
                 f"Deferred pairs worked: {b.get('picked', 0)} of {b.get('before', 0)} (KEV, then CVSS, then oldest)"
-                " · no NVD fetch · Musterbank AG (synthetic estate)"
+                + (
+                    f" · retired on the way (no longer affected): {b['retired']}"
+                    if b.get("retired")
+                    else ""
+                )
+                + " · no NVD fetch · Musterbank AG (synthetic estate)"
             ),
             "",
         ]
@@ -108,6 +129,9 @@ def render(summary: dict[str, Any], analyses: list[dict[str, Any]]) -> str:
             + (f" · ${cost:.4f}" if cost is not None else "")
             + " |"
         )
+    rc = reconcile_line(s.get("reconcile"))
+    if rc:
+        lines.append(rc)
     nr = s.get("needs_review", {})
     if nr.get("rows"):
         lines.append(

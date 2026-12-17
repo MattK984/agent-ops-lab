@@ -50,9 +50,17 @@ _Avoid_: skipped, pending pair
 The second daily run that assesses deferred pairs without reading NVD.
 _Avoid_: catch-up run, retry run
 
+**Current finding**:
+A pair that is not retired, with its latest analysis; what "open" means everywhere (weekly digest, deferred backlog, dashboard). Defined once in `cve.findings_as_of` / `cve.current_findings`.
+_Avoid_: active finding, live finding
+
 **Open finding**:
-The latest analysis of a pair from the recent window (30 days by default); means "assessed recently", not "unpatched".
-_Avoid_: open vulnerability, unresolved CVE
+Same as current finding: a pair that is not retired, however old its latest analysis. Until PROJ-7 it meant "assessed in the last 30 days"; that age is now only the stale threshold of the weekly digest.
+_Avoid_: open vulnerability, unresolved CVE, "assessed recently"
+
+**Retired (finding)**:
+A pair whose latest finding event is `retired` and comes after its latest analysis: the host was removed, its software moved past the fix, or the matcher is no longer sure (`needs_review`). Not a current finding; a later analysis or a `reopened` event makes it open again.
+_Avoid_: closed, fixed, resolved, deleted
 
 ## Evals
 

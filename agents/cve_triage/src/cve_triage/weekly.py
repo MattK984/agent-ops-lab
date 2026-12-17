@@ -2,11 +2,14 @@
 
 Two parts, both deterministic (no model call):
 
-- **Open now**: the latest analysis per (CVE, host) pair, assessed within the last
-  WEEKLY_OPEN_DAYS days (default 30). The synthetic estate has no patch feedback, so "open"
-  means "assessed recently and not superseded by a newer analysis".
+- **Open now**: the current state at the end of the week, `cve.findings_as_of(week_end)` with
+  status open (PROJ-7): every pair that is not retired, with its latest analysis, no age cutoff.
+  "Open" means "still affected as far as the agent knows", not "assessed recently". Open
+  findings whose latest analysis is older than WEEKLY_OPEN_DAYS days (default 30) are counted
+  as **stale**.
 - **The week in numbers**: runs (ok/failed), CVEs read, new or changed analyses by route,
-  model escalations, guard results, tokens and cost, P1 alerts delivered, deferred backlog trend.
+  model escalations, guard results, tokens and cost, P1 alerts delivered, pairs retired and
+  reopened (cve.finding_events), deferred backlog trend (open deferred pairs, same definition).
 
 Stored append-only in cve.weekly_digests (db/migrations/003_weekly_digests.sql), then sent to
 Telegram when TRIAGE_NOTIFY is p1 or always (the scheduled weekly job sets always).
@@ -29,16 +32,11 @@ PRIOS = ("P1", "P2", "P3", "P4")
 TOP_P2 = 15
 MAX_P1_ROWS = 50
 
-_LATEST = """
-SELECT DISTINCT ON (a.cve_id, a.host_id)
-       a.cve_id, a.host_id, a.final_priority, a.rule_priority, a.guard_result, a.needs_review,
-       a.recommended_action, a.created_at, coalesce(a.evidence->>'route', 'llm') AS route,
-       c.cvss_score::float AS cvss, c.kev_added IS NOT NULL AS kev,
-       ((a.evidence->'fingerprint'->>'deferred')::boolean IS TRUE
-        OR a.evidence->>'model_error' IS NOT NULL) AS deferred      -- same rule as the backlog pass
-  FROM cve.analyses a JOIN cve.cves c USING (cve_id)
- WHERE a.created_at < %(as_of)s
- ORDER BY a.cve_id, a.host_id, a.id DESC
+# The one definition of current findings (db/migrations/005_finding_state.sql)
+_OPEN = """
+SELECT cve_id, host_id, final_priority, rule_priority, guard_result, needs_review,
+       recommended_action, created_at, route, cvss, kev, deferred
+  FROM cve.findings_as_of(%(as_of)s) WHERE status = 'open'
 """
 
 
@@ -51,7 +49,10 @@ def _rows(cur, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
 def load(
     conn, week_end: datetime, days: int = 7, open_days: int = 30
 ) -> dict[str, Any]:
-    """Everything the digest needs, read with plain SELECTs (works as cve_agent)."""
+    """Everything the digest needs, read with plain SELECTs (works as cve_agent).
+
+    `open_days` (WEEKLY_OPEN_DAYS) is the stale threshold, not a cutoff: every open finding is
+    listed; those whose latest analysis is older than that are counted as stale."""
     start, end = week_end - timedelta(days=days), week_end
     p = {"s": start, "e": end}
     with conn.cursor() as cur:
@@ -79,14 +80,19 @@ def load(
             p,
         )
         alerts = cur.fetchone()[0]
-        latest_now = _rows(cur, _LATEST, {"as_of": end})
+        open_rows = _rows(cur, _OPEN, {"as_of": end})
         cur.execute(
-            f"SELECT count(*) FROM ({_LATEST}) l WHERE deferred", {"as_of": start}
+            f"SELECT count(*) FROM ({_OPEN}) o WHERE deferred", {"as_of": start}
         )
         backlog_start = cur.fetchone()[0]
+        events = _rows(
+            cur,
+            """
+            SELECT event, count(*) AS n FROM cve.finding_events
+             WHERE created_at >= %(s)s AND created_at < %(e)s GROUP BY event""",
+            p,
+        )
 
-    cutoff = end - timedelta(days=open_days)
-    open_rows = [r for r in latest_now if r["created_at"] >= cutoff]
     return {
         "week_start": start,
         "week_end": end,
@@ -95,11 +101,17 @@ def load(
         "activity": activity,
         "alerts_delivered": alerts,
         "open": open_rows,
+        "events": {r["event"]: r["n"] for r in events},
         "backlog": {
             "start": backlog_start,
-            "end": sum(1 for r in latest_now if r["deferred"]),
+            "end": sum(1 for r in open_rows if r["deferred"]),
         },
     }
+
+
+def is_stale(d: dict[str, Any], r: dict[str, Any]) -> bool:
+    """Open, but the latest analysis is older than WEEKLY_OPEN_DAYS days."""
+    return r["created_at"] < d["week_end"] - timedelta(days=d["open_days"])
 
 
 def stats(d: dict[str, Any]) -> dict[str, Any]:
@@ -142,6 +154,9 @@ def stats(d: dict[str, Any]) -> dict[str, Any]:
         "open_needs_review": sum(
             1 for r in d["open"] if r["needs_review"] and not r["deferred"]
         ),
+        "open_stale": sum(1 for r in d["open"] if is_stale(d, r)),
+        "retired": (d.get("events") or {}).get("retired", 0),
+        "reopened": (d.get("events") or {}).get("reopened", 0),
         "backlog_start": d["backlog"]["start"],
         "backlog_end": d["backlog"]["end"],
     }
@@ -180,11 +195,17 @@ def render(d: dict[str, Any]) -> str:
         "",
         f"Week {_ts(d['week_start'])} → {_ts(d['week_end'])} UTC · Musterbank AG (synthetic estate)",
         "",
-        f"## Open now · latest assessment per CVE × host, last {d['open_days']} days",
+        "## Open now · current findings (latest assessment per CVE × host, not retired)",
         "",
-        "| P1 | P2 | P3 | P4 | Deferred (rule floor only) | Needs review |",
-        "|---|---|---|---|---|---|",
-        f"| {o['P1']} | {o['P2']} | {o['P3']} | {o['P4']} | {st['open_deferred']} | {st['open_needs_review']} |",
+        (
+            "| P1 | P2 | P3 | P4 | Deferred (rule floor only) | Needs review "
+            f"| Stale (latest assessment > {d['open_days']} days) |"
+        ),
+        "|---|---|---|---|---|---|---|",
+        (
+            f"| {o['P1']} | {o['P2']} | {o['P3']} | {o['P4']} | {st['open_deferred']} "
+            f"| {st['open_needs_review']} | {st['open_stale']} |"
+        ),
     ]
 
     p1 = by_prio.get("P1", [])
@@ -273,6 +294,7 @@ def render(d: dict[str, Any]) -> str:
         f"| Guard passed / corrected / rejected | {g['passed']} / {g['corrected']} / {g['rejected']} |",
         f"| Model usage | {st['tokens_in']:,} in / {st['tokens_out']:,} out tokens{cost} |",
         f"| P1 alerts delivered | {st['alerts_delivered']} |",
+        f"| Pairs retired / reopened (current state) | {st['retired']} / {st['reopened']} |",
         (
             f"| Deferred backlog (pairs waiting for the model) | {st['backlog_start']} → {st['backlog_end']}"
             f" ({delta:+d}) |"
@@ -280,7 +302,7 @@ def render(d: dict[str, Any]) -> str:
     ]
     lines += [
         "",
-        "_Deterministic summary of cve.analyses and cve.runs; no model call._",
+        "_Deterministic summary of cve.analyses, cve.finding_events and cve.runs; no model call._",
     ]
     return "\n".join(lines) + "\n"
 
@@ -297,11 +319,12 @@ def caption(d: dict[str, Any]) -> str:
         f"{e(_ts(d['week_start']))} → {e(_ts(d['week_end']))} UTC",
         "",
         f"<b>Open now:</b> P1 {o['P1']} · P2 {o['P2']} · P3 {o['P3']} · P4 {o['P4']}",
-        f"Deferred {st['open_deferred']} · needs review {st['open_needs_review']}",
+        f"Deferred {st['open_deferred']} · needs review {st['open_needs_review']} · stale {st['open_stale']}",
         "",
         f"<b>Week:</b> runs {st['runs_ok']} ok / {st['runs_failed']} failed · {st['cves_fetched']:,} CVEs read",
         f"Analyses {st['analyses']} (model {st['model']}, raised {st['raised']}){cost}",
         f"P1 alerts sent {st['alerts_delivered']} · backlog {st['backlog_start']} → {st['backlog_end']}",
+        f"Retired {st['retired']} · reopened {st['reopened']}",
     ]
     return "\n".join(lines)
 
@@ -376,7 +399,9 @@ def main() -> None:
             "TRIAGE_NOTIFY is on but TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID are not set"
         )
     days = int(os.getenv("WEEKLY_DAYS") or 7)
-    open_days = int(os.getenv("WEEKLY_OPEN_DAYS") or 30)
+    open_days = int(
+        os.getenv("WEEKLY_OPEN_DAYS") or 30
+    )  # stale threshold, not a cutoff
     end = (
         datetime.fromisoformat(os.environ["WEEKLY_END"])
         if os.getenv("WEEKLY_END")

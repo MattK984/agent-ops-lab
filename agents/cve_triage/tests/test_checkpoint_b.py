@@ -91,6 +91,7 @@ def test_first_run_assesses_every_affected_pair(inv):
     assert s["assessment"] == {
         "affected_pairs": 5,
         "unchanged": 0,
+        "host_changed": 0,
         "llm": 5,
         "rule-only": 0,
         "cap": 0,
