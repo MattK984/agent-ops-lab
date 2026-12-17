@@ -74,7 +74,7 @@ After the daily run, a P1 alert goes to the operator's Telegram chat when there 
 
 **Evals:** 22 analyst-labelled cases, three arms (`rules`, `model-no-recall`, `model-recall`), deterministic metrics such as missed P1s and cost per correct case: [evals](docs/cve-triage/evals.md); first results: [evals → Results](docs/cve-triage/evals.md#results).
 
-Details: [product brief](docs/cve-triage/product-brief.md) · [checkpoint A runbook](docs/cve-triage/checkpoint-a.md) · [checkpoint B runbook](docs/cve-triage/checkpoint-b.md) · [scheduling](docs/cve-triage/scheduling.md) · [evals](docs/cve-triage/evals.md).
+Details: [product brief](docs/cve-triage/product-brief.md) · [checkpoint A runbook](docs/cve-triage/checkpoint-a.md) · [checkpoint B runbook](docs/cve-triage/checkpoint-b.md) · [scheduling](docs/cve-triage/scheduling.md) · [evals](docs/cve-triage/evals.md) · [current findings](docs/cve-triage/current-state.md).
 
 ## What's here
 
@@ -86,6 +86,7 @@ Details: [product brief](docs/cve-triage/product-brief.md) · [checkpoint A runb
 | `db/migrations/002_cve_agent_role.sql` | Least-privilege role `cve_agent`: SELECT/INSERT, UPDATE only on run bookkeeping, no DELETE/TRUNCATE/DDL |
 | `db/migrations/003_weekly_digests.sql` | Table `cve.weekly_digests`: every weekly digest with its stats; the agent role may insert and set `delivered_at` only |
 | `db/migrations/004_notifications.sql` | Table `cve.notifications`: every P1 alert and weekly digest, stored before it is sent, with its delivery state (pending, sent, given up) |
+| `db/migrations/005_finding_state.sql` | Current-finding state: append-only `cve.finding_events` (retired / reopened pairs), `cve.findings_as_of(as_of)` and the view `cve.current_findings`; the agent role may insert and read events only ([current-state.md](docs/cve-triage/current-state.md)) |
 | `agents/cve_triage/` | The agent: Python package (uv), Dockerfile, tests. Matcher, rule floor + guard (`priority.py`), assessment (`assess.py`), local embeddings (`memory.py`), digest |
 | `agents/cve_triage/inventory/bank-estate.yaml` | Synthetic IT estate of a fictional bank (8 hosts with CPEs, zones, criticality, compensating controls) |
 | `ops/` | systemd timer + generic job unit, `run-job.sh` (allow-listed jobs, kill switch, host-wide lock), `schedule.sh on/off/status`, offline tests |
@@ -123,13 +124,13 @@ docker compose up -d
 docker compose ps                        # postgres should show (healthy)
 ```
 
-On a fresh volume the `cve` schema is created automatically. Then apply migrations 002, 003 and 004 (agent role, weekly digests, notifications) and run the agent once; it refuses to start as the owner or as any role that could alter the audit tables:
+On a fresh volume the `cve` schema is created automatically. Then apply migrations 002, 003, 004 and 005 (agent role, weekly digests, notifications, finding state) and run the agent once; it refuses to start as the owner or as any role that could alter the audit tables:
 
 ```bash
-# migrations 002 -> 003 -> 004 as the owner: least-privilege role from CVE_AGENT_USER / CVE_AGENT_PASSWORD,
-# weekly digests, notifications (idempotent; re-running rotates the password)
+# migrations 002 -> 005 as the owner: least-privilege role from CVE_AGENT_USER / CVE_AGENT_PASSWORD,
+# weekly digests, notifications, finding state (idempotent; re-running rotates the password)
 AU=$(grep '^CVE_AGENT_USER=' .env | cut -d= -f2-); AP=$(grep '^CVE_AGENT_PASSWORD=' .env | cut -d= -f2-)
-for f in db/migrations/002_cve_agent_role.sql db/migrations/003_weekly_digests.sql db/migrations/004_notifications.sql; do
+for f in db/migrations/002_cve_agent_role.sql db/migrations/003_weekly_digests.sql db/migrations/004_notifications.sql db/migrations/005_finding_state.sql; do
   docker compose exec -T postgres sh -c \
     'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v agent_user="$1" -v agent_pw="$2"' _ "$AU" "$AP" < "$f"
 done; unset AP
@@ -147,7 +148,7 @@ Run the checks from `agents/cve_triage` before a pull request:
 uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest -q
 ```
 
-- Postgres tests are skipped unless `TEST_DATABASE_URL` points at a throwaway database with the init script and migrations 002–004 applied.
+- Postgres tests are skipped unless `TEST_DATABASE_URL` points at a throwaway database with the init script and migrations 002–005 applied.
 - `bash ops/tests/test_run_job.sh` runs on Linux only (it needs `flock`); on macOS, run it in a Linux container or on the VPS.
 - CI runs lint, typecheck, the offline tests, the Postgres tests (pgvector service container, all of them, including the `cve_agent` role tests) and the shell suite on every pull request and push to `main`.
 - House rules: [CODING_STANDARDS.md](CODING_STANDARDS.md).
