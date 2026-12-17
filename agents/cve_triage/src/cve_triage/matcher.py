@@ -20,6 +20,7 @@ OR takes the best value, AND the worst, NOT swaps true and false and keeps unkno
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -166,10 +167,12 @@ class Host:
 @dataclass
 class Inventory:
     hosts: list[Host]
+    sha256: str | None = None  # of the file it was loaded from (finding event detail)
 
     @classmethod
     def load(cls, path: str | Path) -> Inventory:
-        doc = yaml.safe_load(Path(path).read_text())
+        data = Path(path).read_bytes()
+        doc = yaml.safe_load(data.decode())
         hosts = []
         for h in doc.get("hosts", []):
             sw = []
@@ -185,7 +188,7 @@ class Inventory:
                 )
             meta = {k: v for k, v in h.items() if k not in ("id", "software")}
             hosts.append(Host(h["id"], sw, meta))
-        return cls(hosts)
+        return cls(hosts, hashlib.sha256(data).hexdigest())
 
     @property
     def vendor_products(self) -> set[tuple[str, str]]:

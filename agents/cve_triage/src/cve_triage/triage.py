@@ -1,14 +1,19 @@
 """CVE triage agent (Q-2.1-04), checkpoints A + B.
 
-    fetch_nvd -> normalize -> match_inventory -> persist -> select -> recall -> assess
-              -> guard -> persist_analyses -> summarize -> digest
+    reconcile -> fetch_nvd -> normalize -> match_inventory -> merge -> persist -> select -> recall
+              -> assess -> guard -> persist_analyses -> summarize -> digest
     (no matches / nothing new: straight to summarize -> digest)
+
+Current-finding state (Q-2.3-06, reconcile.py): `reconcile` re-matches every known pair against
+the inventory (no NVD, no model call) and decides retirements, reopenings and host-fact changes;
+`merge` combines its matches with the NVD window's and writes the run's finding events in one
+transaction, before persist/select.
 
 Checkpoint A (deterministic): window since the last successful run, NVD fetch with a
 pre-filter, normalise, CPE/version match, store runs/CVEs/matches.
 
 Checkpoint B:
-- select: affected (CVE, host) pairs that are new or whose (result, CVSS, KEV) changed
+- select: affected (CVE, host) pairs that are new or whose (result, CVSS, KEV, host facts) changed
   since the last analysis; route llm / rule-only / cap (see assess.py)
 - recall: local embedding of each case, top-k similar earlier analyses from pgvector
 - assess: TRIAGE_LLM_PROVIDER anthropic (default claude-haiku-5-5) or openai (default gpt-6-luna),
@@ -18,7 +23,8 @@ Checkpoint B:
 - digest: markdown in cve.digests (and on stdout)
 - delivery (Q-2.1-05): TRIAGE_NOTIFY=p1 sends a Telegram alert when the run has new P1s (notify.py)
 - deferred pass (Q-2.1-05): TRIAGE_DEFERRED_CAP > 0 assesses that many backlog pairs after the run
-  (KEV, CVSS, oldest first), as its own run with a zero-width window
+  (KEV, CVSS, oldest first), as its own run with a zero-width window; open pairs only, and a pair
+  that is no longer affected is retired on the way and the cap filled from the next ones
 
     python -m cve_triage.triage            # or: docker compose run --rm cve-triage
 """
@@ -35,7 +41,7 @@ from typing import Any, TypedDict, cast
 
 from langgraph.graph import END, START, StateGraph
 
-from cve_triage import nvd
+from cve_triage import nvd, reconcile
 from cve_triage.assess import (
     CAP,
     LLM,
@@ -86,6 +92,10 @@ class State(TypedDict, total=False):
     digest: str
     # deferred pass (Q-2.1-05 step 4)
     backlog: dict[str, int]
+    # current-finding state (PROJ-7)
+    reconcile_plan: reconcile.Plan
+    reconcile: dict[str, Any]  # counts for the summary
+    stored_events: int
 
 
 class Settings(TypedDict, total=False):
@@ -168,26 +178,61 @@ def build_graph(
             keep.extend(r for r in page if inventory.is_candidate(r))
         return {"fetched": fetched, "candidates": keep, "candidate_count": len(keep)}
 
+    def reconcile_node(state: State) -> State:
+        return {"reconcile_plan": reconcile.plan(store, inventory)}
+
+    def merge(state: State) -> State:
+        p = state.get("reconcile_plan") or reconcile.Plan()
+        m = reconcile.merge(p, state["matches"], state["normalized"], inventory)
+        return {
+            "matches": m.matches,
+            "normalized": m.normalized,
+            "reconcile": m.counts,
+            "stored_events": store.save_finding_events(state["run_id"], m.events),
+            "reconcile_plan": reconcile.Plan(),  # decided and written; keep state small
+        }
+
     def load_deferred(state: State) -> State:
         backlog = store.deferred_backlog()
-        picked = backlog[:deferred_cap]
-        wanted = {(r["cve_id"], r["host_id"]) for r in picked}
-        raws = {r["cve_id"]: r["raw"] for r in picked}
-        normalized = [normalize(r) for r in raws.values()]
-        # re-match: the pair is only assessed if the host is still affected by today's inventory
-        matches = [
-            m
-            for n in normalized
-            for m in match_cve(n, inventory)
-            if (m.cve_id, m.host_id) in wanted
-        ]
+        hosts = {h.id for h in inventory.hosts}
+        matched: dict[str, tuple[NormalizedCve, list[MatchResult]]] = {}
+        wanted: set[tuple[str, str]] = set()
+        raws: dict[str, dict[str, Any]] = {}
+        retire: list[dict[str, Any]] = []
+        # walk in backlog order; re-match each pair against today's inventory. A pair that is no
+        # longer affected is retired and does not use a cap slot.
+        for r in backlog:
+            if len(wanted) >= deferred_cap:
+                break
+            c, h = r["cve_id"], r["host_id"]
+            if c not in matched:
+                n = normalize(r["raw"])
+                matched[c] = (n, match_cve(n, inventory))
+            results = [m for m in matched[c][1] if m.host_id == h]
+            reason = reconcile.no_longer_affected(results, h in hosts)
+            if reason is not None:
+                retire.append(reconcile.retire_event(c, h, reason, results, inventory))
+                continue
+            wanted.add((c, h))
+            raws[c] = r["raw"]
+        stored_events = store.save_finding_events(state["run_id"], retire)
         return {
             "fetched": 0,
             "candidates": list(raws.values()),
             "candidate_count": len(raws),
-            "normalized": normalized,
-            "matches": matches,
-            "backlog": {"before": len(backlog), "picked": len(picked)},
+            "normalized": [matched[c][0] for c in raws],
+            "matches": [
+                m
+                for c in raws
+                for m in matched[c][1]
+                if (m.cve_id, m.host_id) in wanted
+            ],
+            "stored_events": stored_events,
+            "backlog": {
+                "before": len(backlog),
+                "picked": len(wanted),
+                "retired": len(retire),
+            },
         }
 
     def normalize_node(state: State) -> State:
@@ -205,10 +250,11 @@ def build_graph(
     def persist(state: State) -> State:
         matched_ids = {m.cve_id for m in state["matches"]}
         raw_by_id = {r["id"]: r for r in state["candidates"]}
+        # CVEs that came from reconcile are already stored (their record is what was re-matched)
         cves = [
             (n, raw_by_id[n.cve_id])
             for n in state["normalized"]
-            if n.cve_id in matched_ids
+            if n.cve_id in matched_ids and n.cve_id in raw_by_id
         ]
         return {
             "stored_cves": store.save_cves(cves),
@@ -442,6 +488,8 @@ def build_graph(
         }
         if source == SOURCE_DEFERRED:
             summary["backlog"] = dict(state.get("backlog", {}))
+        else:
+            summary["reconcile"] = state.get("reconcile") or reconcile.empty_counts()
         return {"summary": summary}
 
     def digest(state: State) -> State:
@@ -454,9 +502,11 @@ def build_graph(
         [("load_deferred", load_deferred)]
         if source == SOURCE_DEFERRED
         else [
+            ("reconcile", reconcile_node),
             ("fetch_nvd", fetch_nvd),
             ("normalize", normalize_node),
             ("match_inventory", match_inventory),
+            ("merge", merge),
         ]
     )
     for name, fn in front + [
@@ -476,12 +526,13 @@ def build_graph(
             "load_deferred", route_matches, ["persist", "summarize"]
         )
     else:
-        g.add_edge(START, "fetch_nvd")
+        g.add_edge(START, "reconcile")
+        g.add_edge("reconcile", "fetch_nvd")
         g.add_edge("fetch_nvd", "normalize")
         g.add_edge("normalize", "match_inventory")
-        g.add_conditional_edges(
-            "match_inventory", route_matches, ["persist", "summarize"]
-        )
+        # merge always runs: a quiet NVD day still records retirements
+        g.add_edge("match_inventory", "merge")
+        g.add_conditional_edges("merge", route_matches, ["persist", "summarize"])
     # Neither model nor embedder: checkpoint-A behaviour (deterministic part only)
     g.add_conditional_edges(
         "persist",

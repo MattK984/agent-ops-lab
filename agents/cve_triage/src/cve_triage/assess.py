@@ -2,7 +2,8 @@
 
 Which (CVE, host) pairs are assessed:
   - only matcher result `affected` (needs_review is counted in the digest, never sent to the LLM)
-  - only if there is no analysis yet, or its fingerprint (result, CVSS, KEV) changed
+  - only if there is no analysis yet, or its fingerprint (result, CVSS, KEV, host facts) changed;
+    a previous fingerprint without the host hash (written before PROJ-7) counts as equal on it
   - route `llm` if CVSS >= TRIAGE_LLM_MIN_CVSS (default 7.0), KEV, or no CVSS yet;
     otherwise `rule-only` (rule floor stored as the final priority, no model call)
   - at most TRIAGE_LLM_CAP (default 40) LLM calls per run, most urgent first;
@@ -14,6 +15,7 @@ analyses. It never decides whether a host is affected.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from dataclasses import dataclass, field
@@ -69,12 +71,50 @@ class Assessment(BaseModel):
     )
 
 
-def fingerprint(result: str, cve: NormalizedCve) -> dict[str, Any]:
+def host_facts(meta: dict[str, Any]) -> dict[str, Any]:
+    """What the model sees of a host (HOST_FIELDS), from its inventory entry."""
+    return {k: meta.get(k) for k in HOST_FIELDS}
+
+
+def host_hash(facts: dict[str, Any]) -> str:
+    """First 16 hex chars of sha256 over the canonical JSON (sorted keys, no whitespace)."""
+    canon = json.dumps(facts, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canon.encode()).hexdigest()[:16]
+
+
+def fingerprint(
+    result: str, cve: NormalizedCve, facts: dict[str, Any]
+) -> dict[str, Any]:
     return {
         "result": result,
         "cvss": cve.cvss.score if cve.cvss else None,
         "kev": cve.kev_added,
+        "host": host_hash(facts),
     }
+
+
+def same_assessment_input(prev: dict[str, Any] | None, fp: dict[str, Any]) -> bool:
+    """True if a pair with fingerprint `fp` needs no new assessment after `prev`.
+
+    A deferred previous fingerprint is never equal. A previous fingerprint without "host"
+    (written before the host hash existed) is equal on that field, so deploying the hash
+    causes no wave of re-assessments."""
+    if prev is None or prev.get("deferred"):
+        return False
+    if any(prev.get(k) != fp[k] for k in ("result", "cvss", "kev")):
+        return False
+    return "host" not in prev or prev["host"] == fp["host"]
+
+
+def host_changed_only(prev: dict[str, Any] | None, fp: dict[str, Any]) -> bool:
+    """The pair differs from its previous assessment only in the host hash."""
+    return (
+        prev is not None
+        and not prev.get("deferred")
+        and "host" in prev
+        and prev["host"] != fp["host"]
+        and all(prev.get(k) == fp[k] for k in ("result", "cvss", "kev"))
+    )
 
 
 @dataclass
@@ -123,6 +163,7 @@ def select_candidates(
     stats = {
         "affected_pairs": len(grouped),
         "unchanged": 0,
+        "host_changed": 0,  # selected only because the host facts changed
         LLM: 0,
         RULE_ONLY: 0,
         CAP: 0,
@@ -130,25 +171,28 @@ def select_candidates(
     out: list[Candidate] = []
     for (cve_id, host_id), cpes in sorted(grouped.items()):
         cve = cves[cve_id]
-        fp = fingerprint(AFFECTED, cve)
+        meta = hosts[host_id].meta
+        facts = host_facts(meta)
+        fp = fingerprint(AFFECTED, cve, facts)
         prev = previous.get((cve_id, host_id))
-        if prev == fp:
+        if same_assessment_input(prev, fp):
             stats["unchanged"] += 1
             continue
-        meta = hosts[host_id].meta
+        if host_changed_only(prev, fp):
+            stats["host_changed"] += 1
         score = cve.cvss.score if cve.cvss else None
         rule, why = rule_priority(
             score, bool(cve.kev_added), meta.get("zone"), meta.get("criticality")
         )
-        facts = cve.summary()
-        facts["cvss_score"] = score
+        cve_facts = cve.summary()
+        cve_facts["cvss_score"] = score
         out.append(
             Candidate(
                 cve_id,
                 host_id,
                 sorted(set(cpes)),
+                cve_facts,
                 facts,
-                {k: meta.get(k) for k in HOST_FIELDS},
                 rule,
                 why,
                 fp,
