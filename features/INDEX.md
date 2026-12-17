@@ -8,5 +8,6 @@
 | PROJ-4 | Ollama provider for local eval runs | In Review | features/PROJ-4-ollama-provider-for-local-eval-runs/ |
 | PROJ-5 | Evals doc shows the four-way comparison with a local model | In Review | features/PROJ-5-evals-doc-shows-the-four-way-comparison-with-a-local-model/ |
 | PROJ-6 | GitHub Actions CI with a rules-arm regression test | Approved | features/PROJ-6-github-actions-ci-with-a-rules-arm-regression-test/ |
+| PROJ-7 | Current-finding state: reconcile, finding events, host facts in the fingerprint, backlog fix (Q-2.3-06) | Planned | features/PROJ-7-current-finding-state-reconcile-finding-events-host-facts-in-the-fingerprint-backlog-fix-q-2-3-06/ |
 
-Next free ID: PROJ-7
+Next free ID: PROJ-8
