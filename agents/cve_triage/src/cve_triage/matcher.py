@@ -168,6 +168,7 @@ class Host:
 class Inventory:
     hosts: list[Host]
     sha256: str | None = None  # of the file it was loaded from (finding event detail)
+    path: str | None = None  # the file it was loaded from (source reference in explain)
 
     @classmethod
     def load(cls, path: str | Path) -> Inventory:
@@ -188,7 +189,7 @@ class Inventory:
                 )
             meta = {k: v for k, v in h.items() if k not in ("id", "software")}
             hosts.append(Host(h["id"], sw, meta))
-        return cls(hosts, hashlib.sha256(data).hexdigest())
+        return cls(hosts, hashlib.sha256(data).hexdigest(), str(path))
 
     @property
     def vendor_products(self) -> set[tuple[str, str]]:

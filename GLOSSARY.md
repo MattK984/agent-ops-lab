@@ -62,6 +62,18 @@ _Avoid_: open vulnerability, unresolved CVE, "assessed recently"
 A pair whose latest finding event is `retired` and comes after its latest analysis: the host was removed, its software moved past the fix, or the matcher is no longer sure (`needs_review`). Not a current finding; a later analysis or a `reopened` event makes it open again.
 _Avoid_: closed, fixed, resolved, deleted
 
+**Decision event**:
+A finding event with `event = 'decision'`, written by a person with `python -m cve_triage.decide` (no run): `risk_accepted` or `acceptance_revoked`, with actor, rationale (options, risk, note, synthetic, basis) and end date. Never changes whether a pair is open or retired. See docs/cve-triage/decisions.md.
+_Avoid_: approval, exception, waiver, ticket
+
+**Risk acceptance**:
+The latest decision event of a pair when its reason is `risk_accepted`: the risk is accepted by a named person until an end date (at most 365 days ahead), on a stored basis (latest analysis, CVSS, KEV, host hash).
+_Avoid_: risk exception, sign-off, "accepted" without an end date
+
+**Acceptance status**:
+Whether a pair's decision still holds, computed by the explain tool: `valid`, `expired`, `invalidated` (KEV added, CVSS up, a later analysis raised the priority, host facts changed, or reopened after the decision), `revoked` or `none`. Never stored.
+_Avoid_: approved, compliant
+
 ## Evals
 
 **Eval case**:

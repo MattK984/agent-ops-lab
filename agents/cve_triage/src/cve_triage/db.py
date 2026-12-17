@@ -6,8 +6,9 @@ Connection: DATABASE_URL if set, otherwise the standard libpq variables
 
 from __future__ import annotations
 
+import json
 import os
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 from cve_triage.matcher import MatchResult
@@ -50,6 +51,19 @@ class Store(Protocol):
     def findings_for_reconcile(self) -> list[dict[str, Any]]: ...
     def cve_records(self, cve_ids: list[str]) -> dict[str, dict[str, Any]]: ...
     def save_finding_events(self, run_id: int, events: list[dict[str, Any]]) -> int: ...
+    # decisions and explain (PROJ-8, migration 006)
+    def pair_state(self, cve_id: str, host_id: str) -> dict[str, Any] | None: ...
+    def current_decision(self, cve_id: str, host_id: str) -> dict[str, Any] | None: ...
+    def save_decision(self, row: dict[str, Any]) -> int: ...
+    def pair_history(
+        self, cve_id: str, host_id: str
+    ) -> dict[str, list[dict[str, Any]]]: ...
+
+
+# Finding events that change open/retired (written by daily runs). Decision events (PROJ-8) share
+# the table but every reader of state ignores them.
+STATE_EVENTS = ("retired", "reopened")
+DECISION = "decision"
 
 
 def _vec(v: list[float] | None) -> str | None:
@@ -158,7 +172,7 @@ def require_least_privilege(conn: Any) -> str:
         raise SystemExit(
             f"refusing to start: role {user!r} breaks least privilege ({', '.join(bad)}). "
             "Connect as the dedicated agent role (CVE_AGENT_USER), never as the owner; "
-            "grants: db/migrations/002_cve_agent_role.sql (and 003-005)."
+            "grants: db/migrations/002_cve_agent_role.sql (and 003-006)."
         )
     return user
 
@@ -189,6 +203,67 @@ ANALYSIS_COLUMNS = (
     "langsmith_run_id",
     "embedding",
 )
+
+
+PAIR_STATE_COLUMNS = (
+    "analysis_id",
+    "cve_id",
+    "host_id",
+    "status",
+    "final_priority",
+    "rule_priority",
+    "guard_result",
+    "needs_review",
+    "deferred",
+    "route",
+    "cvss",
+    "kev",
+    "created_at",
+    "retired_at",
+    "retire_reason",
+)
+DECISION_COLUMNS = (
+    "id",
+    "cve_id",
+    "host_id",
+    "reason",
+    "actor",
+    "rationale",
+    "valid_until",
+    "created_at",
+)
+HISTORY_ANALYSIS_COLUMNS = (
+    "id",
+    "run_id",
+    "created_at",
+    "final_priority",
+    "rule_priority",
+    "guard_result",
+    "langsmith_trace",
+)
+HISTORY_EVENT_COLUMNS = (
+    "id",
+    "run_id",
+    "event",
+    "reason",
+    "actor",
+    "rationale",
+    "valid_until",
+    "created_at",
+)
+
+
+def open_agent_store() -> PostgresStore:
+    """The agent's own Postgres connection with the same checks as the triage job: agent
+    credentials first, then least privilege. Exits loudly (SystemExit) if either fails."""
+    require_agent_credentials()
+    store = PostgresStore()
+    try:
+        require_least_privilege(store.conn)
+    except SystemExit:
+        store.close()
+        raise
+    return store
 
 
 class PostgresStore:
@@ -347,6 +422,7 @@ class PostgresStore:
                 SELECT l.cve_id, l.host_id, l.fp FROM latest l
                  WHERE NOT EXISTS (SELECT 1 FROM cve.finding_events e
                                     WHERE e.cve_id = l.cve_id AND e.host_id = l.host_id
+                                      AND e.event IN ('retired', 'reopened')
                                       AND e.run_id > l.run_id)
                 """,
                 ([c for c, _ in keys], [h for _, h in keys]),
@@ -389,6 +465,7 @@ class PostgresStore:
                 SELECT f.cve_id, f.host_id, f.status, a.evidence->'fingerprint',
                        EXISTS (SELECT 1 FROM cve.finding_events e
                                 WHERE e.cve_id = f.cve_id AND e.host_id = f.host_id
+                                  AND e.event IN ('retired', 'reopened')
                                   AND e.run_id > a.run_id)
                   FROM cve.current_findings f JOIN cve.analyses a ON a.id = f.analysis_id
                  ORDER BY f.cve_id, f.host_id
@@ -441,6 +518,76 @@ class PostgresStore:
                 ],
             )
         return len(events)
+
+    # ------------------------------------------------------------ decisions (PROJ-8)
+
+    def pair_state(self, cve_id, host_id):
+        """The pair's row in cve.current_findings (latest analysis, CVSS / KEV from cve.cves,
+        status open | retired), or None if the pair has no analysis."""
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute(
+                f"SELECT {', '.join(PAIR_STATE_COLUMNS)} FROM cve.current_findings "
+                "WHERE cve_id = %s AND host_id = %s",
+                (cve_id, host_id),
+            )
+            row = cur.fetchone()
+            return None if row is None else dict(zip(PAIR_STATE_COLUMNS, row))
+
+    def current_decision(self, cve_id, host_id):
+        """The pair's latest decision event (cve.current_decisions), or None."""
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute(
+                f"SELECT {', '.join(DECISION_COLUMNS)} FROM cve.current_decisions "
+                "WHERE cve_id = %s AND host_id = %s",
+                (cve_id, host_id),
+            )
+            row = cur.fetchone()
+            return None if row is None else dict(zip(DECISION_COLUMNS, row))
+
+    def save_decision(self, row):
+        """One decision event (no run); returns its id."""
+        from psycopg.types.json import Jsonb
+
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO cve.finding_events
+                       (run_id, cve_id, host_id, event, reason, actor, rationale, valid_until)
+                VALUES (NULL, %s, %s, 'decision', %s, %s, %s, %s) RETURNING id
+                """,
+                (
+                    row["cve_id"],
+                    row["host_id"],
+                    row["reason"],
+                    row["actor"],
+                    Jsonb(row["rationale"]),
+                    row["valid_until"],
+                ),
+            )
+            new = cur.fetchone()
+            assert new is not None  # INSERT ... RETURNING returns the new row
+            return new[0]
+
+    def pair_history(self, cve_id, host_id):
+        """Every analysis (with its run's trace URL) and every finding event of one pair, by id."""
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT a.id, a.run_id, a.created_at, a.final_priority, a.rule_priority,
+                       a.guard_result, r.langsmith_trace
+                  FROM cve.analyses a LEFT JOIN cve.runs r ON r.id = a.run_id
+                 WHERE a.cve_id = %s AND a.host_id = %s ORDER BY a.id
+                """,
+                (cve_id, host_id),
+            )
+            analyses = [dict(zip(HISTORY_ANALYSIS_COLUMNS, r)) for r in cur.fetchall()]
+            cur.execute(
+                f"SELECT {', '.join(HISTORY_EVENT_COLUMNS)} FROM cve.finding_events "
+                "WHERE cve_id = %s AND host_id = %s ORDER BY id",
+                (cve_id, host_id),
+            )
+            events = [dict(zip(HISTORY_EVENT_COLUMNS, r)) for r in cur.fetchall()]
+        return {"analyses": analyses, "events": events}
 
     def recall(self, embedding, k, exclude_run_id, exclude_pair=None):
         """Top-k similar earlier analyses. `exclude_pair` (cve_id, host_id) leaves out every analysis
@@ -534,6 +681,18 @@ class MemoryStore:
         self.digests: dict[int, str] = {}
         self.delivered: set[int] = set()
         self.finding_events: list[dict[str, Any]] = []
+        self._clock: datetime | None = None
+
+    def _now(self) -> datetime:
+        """Wall-clock time, strictly increasing per store (orders rows like created_at)."""
+        now = datetime.now(UTC)
+        if self._clock is not None and now <= self._clock:
+            now = self._clock + timedelta(microseconds=1)
+        self._clock = now
+        return now
+
+    def _state_events(self) -> list[dict[str, Any]]:
+        return [e for e in self.finding_events if e["event"] in STATE_EVENTS]
 
     def last_ok_window_end(self) -> datetime | None:
         ends = [r["window_end"] for r in self.runs.values() if r["status"] == "ok"]
@@ -595,7 +754,7 @@ class MemoryStore:
                 "retire_reason": None,
             }
         last_event: dict[tuple[str, str], dict[str, Any]] = {}
-        for e in self.finding_events:
+        for e in self._state_events():
             last_event[(e["cve_id"], e["host_id"])] = e
         for k, f in out.items():
             last = last_event.get(k)
@@ -619,7 +778,7 @@ class MemoryStore:
         current = self.current_findings()
         for (
             e
-        ) in self.finding_events:  # an event after the newest analysis: assess as new
+        ) in self._state_events():  # an event after the newest analysis: assess as new
             k = (e["cve_id"], e["host_id"])
             if k in out and e["run_id"] > current[k]["analysis"]["run_id"]:
                 del out[k]
@@ -627,7 +786,7 @@ class MemoryStore:
 
     def findings_for_reconcile(self):
         newest_event: dict[tuple[str, str], int] = {}
-        for e in self.finding_events:
+        for e in self._state_events():
             k = (e["cve_id"], e["host_id"])
             newest_event[k] = max(newest_event.get(k, 0), e["run_id"])
         return [
@@ -645,18 +804,105 @@ class MemoryStore:
         return {c: self.cves[c][1] for c in cve_ids if c in self.cves}
 
     def save_finding_events(self, run_id, events):
-        self.finding_events.extend(
-            {
-                "run_id": run_id,
-                "cve_id": e["cve_id"],
-                "host_id": e["host_id"],
-                "event": e["event"],
-                "reason": e["reason"],
-                "detail": dict(e.get("detail") or {}),
-            }
-            for e in events
-        )
+        for e in events:
+            self.finding_events.append(
+                {
+                    "id": len(self.finding_events) + 1,
+                    "run_id": run_id,
+                    "cve_id": e["cve_id"],
+                    "host_id": e["host_id"],
+                    "event": e["event"],
+                    "reason": e["reason"],
+                    "detail": dict(e.get("detail") or {}),
+                    "actor": None,
+                    "rationale": None,
+                    "valid_until": None,
+                    "created_at": self._now(),
+                }
+            )
         return len(events)
+
+    def pair_state(self, cve_id, host_id):
+        f = self.current_findings().get((cve_id, host_id))
+        if f is None:
+            return None
+        a, (n, _) = f["analysis"], self.cves[cve_id]
+        retired = f["status"] == "retired"
+        last_retire = [
+            e
+            for e in self._state_events()
+            if (e["cve_id"], e["host_id"]) == (cve_id, host_id)
+        ]
+        return {
+            "analysis_id": f["position"] + 1,
+            "cve_id": cve_id,
+            "host_id": host_id,
+            "status": f["status"],
+            "final_priority": a["final_priority"],
+            "rule_priority": a["rule_priority"],
+            "guard_result": a["guard_result"],
+            "needs_review": bool(a.get("needs_review")),
+            "deferred": f["deferred"],
+            "route": (a.get("evidence") or {}).get("route", "llm"),
+            "cvss": n.cvss.score if n.cvss else None,
+            "kev": n.kev_added is not None,
+            "created_at": a.get("created_at"),
+            "retired_at": last_retire[-1]["created_at"] if retired else None,
+            "retire_reason": f["retire_reason"],
+        }
+
+    def current_decision(self, cve_id, host_id):
+        mine = [
+            e
+            for e in self.finding_events
+            if e["event"] == DECISION
+            and (e["cve_id"], e["host_id"]) == (cve_id, host_id)
+        ]
+        if not mine:
+            return None
+        return {k: mine[-1][k] for k in DECISION_COLUMNS}
+
+    def save_decision(self, row):
+        new = {
+            "id": len(self.finding_events) + 1,
+            "run_id": None,
+            "cve_id": row["cve_id"],
+            "host_id": row["host_id"],
+            "event": DECISION,
+            "reason": row["reason"],
+            "detail": {},
+            "actor": row["actor"],
+            "rationale": json.loads(
+                json.dumps(row["rationale"])
+            ),  # stored as JSON, like jsonb
+            "valid_until": row["valid_until"],
+            "created_at": self._now(),
+        }
+        self.finding_events.append(new)
+        return new["id"]
+
+    def pair_history(self, cve_id, host_id):
+        analyses = [
+            {
+                "id": i + 1,
+                "run_id": a["run_id"],
+                "created_at": a.get("created_at"),
+                "final_priority": a["final_priority"],
+                "rule_priority": a["rule_priority"],
+                "guard_result": a["guard_result"],
+                "langsmith_trace": self.runs.get(a["run_id"], {}).get(
+                    "langsmith_trace"
+                ),
+            }
+            for i, a in enumerate(self.analyses)
+            if (a["cve_id"], a["host_id"]) == (cve_id, host_id)
+        ]
+        events = [
+            {k: e[k] for k in HISTORY_EVENT_COLUMNS}
+            for e in self.finding_events
+            if (e["cve_id"], e["host_id"]) == (cve_id, host_id)
+        ]
+        return {"analyses": analyses, "events": events}
 
     def deferred_backlog(self):
         out = []
@@ -718,7 +964,7 @@ class MemoryStore:
         return None if hit is None else hit[1]
 
     def save_analyses(self, rows):
-        self.analyses.extend(dict(r) for r in rows)
+        self.analyses.extend({"created_at": self._now(), **r} for r in rows)
         return len(rows)
 
     def save_digest(self, run_id, markdown):
