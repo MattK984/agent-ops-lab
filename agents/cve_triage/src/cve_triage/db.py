@@ -46,6 +46,10 @@ class Store(Protocol):
     def save_digest(self, run_id: int, markdown: str) -> None: ...
     def mark_digest_delivered(self, run_id: int) -> None: ...
     def deferred_backlog(self) -> list[dict[str, Any]]: ...
+    # current-finding state (PROJ-7, migration 005)
+    def findings_for_reconcile(self) -> list[dict[str, Any]]: ...
+    def cve_records(self, cve_ids: list[str]) -> dict[str, dict[str, Any]]: ...
+    def save_finding_events(self, run_id: int, events: list[dict[str, Any]]) -> int: ...
 
 
 def _vec(v: list[float] | None) -> str | None:
@@ -109,11 +113,16 @@ SELECT c.relname::text,
 """
 # Append-only tables: INSERT and SELECT only. TRUNCATE matters on its own, because the
 # row-level trigger on cve.analyses does not fire for it.
-APPEND_ONLY = ("analyses", "matches")
+APPEND_ONLY = ("analyses", "matches", "finding_events")
+# (table, trigger) that block UPDATE/DELETE on the audit tables; each must exist and be enabled
+APPEND_ONLY_TRIGGERS = (
+    ("analyses", "analyses_append_only"),
+    ("finding_events", "finding_events_append_only"),
+)
 TRIGGER_SQL = """
 SELECT EXISTS (SELECT 1 FROM pg_trigger t
-                WHERE t.tgrelid = to_regclass('cve.analyses')
-                  AND t.tgname = 'analyses_append_only' AND t.tgenabled <> 'D')
+                WHERE t.tgrelid = to_regclass('cve.' || %s)
+                  AND t.tgname = %s AND t.tgenabled <> 'D')
 """
 
 
@@ -121,7 +130,7 @@ def require_least_privilege(conn: Any) -> str:
     """Check the connected role before any work. Refused: superuser, role/db creation, BYPASSRLS,
     owning the database, the `cve` schema or any relation in it, CREATE (DDL), DELETE / TRUNCATE /
     TRIGGER on any cve table, UPDATE on the append-only tables, or a missing/disabled append-only
-    trigger. Returns the role name; exits loudly otherwise."""
+    trigger (cve.analyses, cve.finding_events). Returns the role name; exits loudly otherwise."""
     with conn.cursor() as cur:
         cur.execute(PRIVILEGE_SQL)
         user, *flags = cur.fetchone()
@@ -141,16 +150,15 @@ def require_least_privilege(conn: Any) -> str:
             ]
             if update and rel in APPEND_ONLY:
                 bad.append(f"UPDATE on cve.{rel}")
-        cur.execute(TRIGGER_SQL)
-        if not cur.fetchone()[0]:
-            bad.append(
-                "trigger analyses_append_only on cve.analyses missing or disabled"
-            )
+        for table, trigger in APPEND_ONLY_TRIGGERS:
+            cur.execute(TRIGGER_SQL, (table, trigger))
+            if not cur.fetchone()[0]:
+                bad.append(f"trigger {trigger} on cve.{table} missing or disabled")
     if bad:
         raise SystemExit(
             f"refusing to start: role {user!r} breaks least privilege ({', '.join(bad)}). "
             "Connect as the dedicated agent role (CVE_AGENT_USER), never as the owner; "
-            "grants: db/migrations/002_cve_agent_role.sql."
+            "grants: db/migrations/002_cve_agent_role.sql (and 003-005)."
         )
     return user
 
@@ -319,39 +327,43 @@ class PostgresStore:
         """Fingerprint of the newest analysis per (cve_id, host_id).
 
         If that analysis failed at the model (API error, quota, timeout), the fingerprint is
-        marked deferred so the pair is assessed again the next time it appears."""
+        marked deferred so the pair is assessed again the next time it appears. A pair with a
+        finding event from a later run than its newest analysis (retired, or reopened and not
+        assessed since) has no fingerprint: it is assessed as new."""
         if not keys:
             return {}
         with self.conn.transaction(), self.conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT DISTINCT ON (a.cve_id, a.host_id) a.cve_id, a.host_id,
-                       CASE WHEN a.evidence->>'model_error' IS NOT NULL   -- model call failed: retry later
-                            THEN a.evidence->'fingerprint' || '{"deferred": true}'::jsonb
-                            ELSE a.evidence->'fingerprint' END
-                FROM cve.analyses a
-                JOIN unnest(%s::text[], %s::text[]) AS k(cve_id, host_id)
-                  ON a.cve_id = k.cve_id AND a.host_id = k.host_id
-                ORDER BY a.cve_id, a.host_id, a.created_at DESC, a.id DESC
+                WITH latest AS (
+                    SELECT DISTINCT ON (a.cve_id, a.host_id) a.cve_id, a.host_id, a.run_id,
+                           CASE WHEN a.evidence->>'model_error' IS NOT NULL   -- model call failed: retry later
+                                THEN a.evidence->'fingerprint' || '{"deferred": true}'::jsonb
+                                ELSE a.evidence->'fingerprint' END AS fp
+                    FROM cve.analyses a
+                    JOIN unnest(%s::text[], %s::text[]) AS k(cve_id, host_id)
+                      ON a.cve_id = k.cve_id AND a.host_id = k.host_id
+                    ORDER BY a.cve_id, a.host_id, a.created_at DESC, a.id DESC)
+                SELECT l.cve_id, l.host_id, l.fp FROM latest l
+                 WHERE NOT EXISTS (SELECT 1 FROM cve.finding_events e
+                                    WHERE e.cve_id = l.cve_id AND e.host_id = l.host_id
+                                      AND e.run_id > l.run_id)
                 """,
                 ([c for c, _ in keys], [h for _, h in keys]),
             )
             return {(c, h): fp for c, h, fp in cur.fetchall()}
 
     def deferred_backlog(self):
-        """(CVE, host) pairs whose newest analysis is deferred (over the cap) or failed at the model,
-        in the order the deferred pass works them: KEV first, then highest CVSS, then oldest."""
+        """Open (CVE, host) pairs whose newest analysis is deferred (over the cap) or failed at the
+        model, read from cve.current_findings, in the order the deferred pass works them: KEV first,
+        then highest CVSS, then oldest. Retired pairs are not in it."""
         with self.conn.transaction(), self.conn.cursor() as cur:
             cur.execute(
                 """
-                WITH latest AS (
-                    SELECT DISTINCT ON (cve_id, host_id) cve_id, host_id, created_at, evidence
-                      FROM cve.analyses ORDER BY cve_id, host_id, created_at DESC, id DESC)
-                SELECT l.cve_id, l.host_id, l.created_at, c.raw, c.kev_added IS NOT NULL, c.cvss_score::float
-                  FROM latest l JOIN cve.cves c USING (cve_id)
-                 WHERE (l.evidence->'fingerprint'->>'deferred')::boolean IS TRUE
-                    OR l.evidence->>'model_error' IS NOT NULL
-                 ORDER BY 5 DESC, 6 DESC NULLS LAST, l.created_at, l.cve_id, l.host_id
+                SELECT f.cve_id, f.host_id, f.created_at, c.raw, f.kev, f.cvss
+                  FROM cve.current_findings f JOIN cve.cves c USING (cve_id)
+                 WHERE f.status = 'open' AND f.deferred
+                 ORDER BY f.kev DESC, f.cvss DESC NULLS LAST, f.created_at, f.cve_id, f.host_id
                 """
             )
             return [
@@ -365,6 +377,59 @@ class PostgresStore:
                 }
                 for c, h, t, raw, kev, cvss in cur.fetchall()
             ]
+
+    def findings_for_reconcile(self):
+        """Every pair (open and retired) from cve.current_findings with the fingerprint of its
+        newest analysis. No raw CVE JSON: reconcile reads it in batches via cve_records."""
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT f.cve_id, f.host_id, f.status, a.evidence->'fingerprint'
+                  FROM cve.current_findings f JOIN cve.analyses a ON a.id = f.analysis_id
+                 ORDER BY f.cve_id, f.host_id
+                """
+            )
+            return [
+                {"cve_id": c, "host_id": h, "status": st, "fingerprint": fp}
+                for c, h, st, fp in cur.fetchall()
+            ]
+
+    def cve_records(self, cve_ids):
+        """Raw NVD records for a batch of CVE ids (missing ids are left out)."""
+        if not cve_ids:
+            return {}
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute(
+                "SELECT cve_id, raw FROM cve.cves WHERE cve_id = ANY(%s::text[])",
+                (list(cve_ids),),
+            )
+            return {c: raw for c, raw in cur.fetchall()}
+
+    def save_finding_events(self, run_id, events):
+        """All events of one run in one transaction (append-only table, migration 005)."""
+        from psycopg.types.json import Jsonb
+
+        if not events:
+            return 0
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.executemany(
+                """
+                INSERT INTO cve.finding_events (run_id, cve_id, host_id, event, reason, detail)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                """,
+                [
+                    (
+                        run_id,
+                        e["cve_id"],
+                        e["host_id"],
+                        e["event"],
+                        e["reason"],
+                        Jsonb(e.get("detail") or {}),
+                    )
+                    for e in events
+                ],
+            )
+        return len(events)
 
     def recall(self, embedding, k, exclude_run_id, exclude_pair=None):
         """Top-k similar earlier analyses. `exclude_pair` (cve_id, host_id) leaves out every analysis
@@ -457,6 +522,7 @@ class MemoryStore:
         self.analyses: list[dict[str, Any]] = []
         self.digests: dict[int, str] = {}
         self.delivered: set[int] = set()
+        self.finding_events: list[dict[str, Any]] = []
 
     def last_ok_window_end(self) -> datetime | None:
         ends = [r["window_end"] for r in self.runs.values() if r["status"] == "ok"]
@@ -500,6 +566,36 @@ class MemoryStore:
             cost_usd=cost_usd,
         )
 
+    def current_findings(self) -> dict[tuple[str, str], dict[str, Any]]:
+        """Same status rules as cve.findings_as_of (migration 005), as of now: per pair the newest
+        analysis, its position (age order) and status open | retired. Retired = the newest event
+        is `retired` and comes from a later run than the newest analysis."""
+        out: dict[tuple[str, str], dict[str, Any]] = {}
+        for i, a in enumerate(self.analyses):  # insertion order = time order
+            ev = a["evidence"]
+            out[(a["cve_id"], a["host_id"])] = {
+                "position": i,
+                "analysis": a,
+                "deferred": bool(
+                    (ev.get("fingerprint") or {}).get("deferred")
+                    or ev.get("model_error")
+                ),
+                "status": "open",
+                "retire_reason": None,
+            }
+        last_event: dict[tuple[str, str], dict[str, Any]] = {}
+        for e in self.finding_events:
+            last_event[(e["cve_id"], e["host_id"])] = e
+        for k, f in out.items():
+            last = last_event.get(k)
+            if (
+                last
+                and last["event"] == "retired"
+                and last["run_id"] > f["analysis"]["run_id"]
+            ):
+                f["status"], f["retire_reason"] = "retired", last["reason"]
+        return out
+
     def latest_fingerprints(self, keys):
         wanted, out = set(keys), {}
         for a in self.analyses:  # insertion order = time order
@@ -509,16 +605,48 @@ class MemoryStore:
                 out[k] = (
                     {**fp, "deferred": True} if a["evidence"].get("model_error") else fp
                 )
+        current = self.current_findings()
+        for (
+            e
+        ) in self.finding_events:  # an event after the newest analysis: assess as new
+            k = (e["cve_id"], e["host_id"])
+            if k in out and e["run_id"] > current[k]["analysis"]["run_id"]:
+                del out[k]
         return out
 
+    def findings_for_reconcile(self):
+        return [
+            {
+                "cve_id": c,
+                "host_id": h,
+                "status": f["status"],
+                "fingerprint": f["analysis"]["evidence"].get("fingerprint"),
+            }
+            for (c, h), f in sorted(self.current_findings().items())
+        ]
+
+    def cve_records(self, cve_ids):
+        return {c: self.cves[c][1] for c in cve_ids if c in self.cves}
+
+    def save_finding_events(self, run_id, events):
+        self.finding_events.extend(
+            {
+                "run_id": run_id,
+                "cve_id": e["cve_id"],
+                "host_id": e["host_id"],
+                "event": e["event"],
+                "reason": e["reason"],
+                "detail": dict(e.get("detail") or {}),
+            }
+            for e in events
+        )
+        return len(events)
+
     def deferred_backlog(self):
-        latest: dict[tuple[str, str], tuple[int, dict[str, Any]]] = {}
-        for i, a in enumerate(self.analyses):
-            latest[(a["cve_id"], a["host_id"])] = (i, a)
         out = []
-        for (c, h), (i, a) in latest.items():
-            ev = a["evidence"]
-            if ev.get("fingerprint", {}).get("deferred") or ev.get("model_error"):
+        for (c, h), f in self.current_findings().items():
+            i = f["position"]
+            if f["status"] == "open" and f["deferred"]:
                 n, raw = self.cves[c]
                 out.append(
                     {

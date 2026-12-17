@@ -277,13 +277,15 @@ def test_triage_job_refuses_unknown_provider_without_offering_ollama(
     assert "ollama" not in message
 
 
-AGENT_TABLES = {  # what db/migrations/002 + 003 grant cve_agent: (owns, delete, truncate, update, trigger)
+AGENT_TABLES = {  # what db/migrations/002-005 grant cve_agent: (owns, delete, truncate, update, trigger)
     "analyses": (False, False, False, False, False),
     "matches": (False, False, False, False, False),
     "runs": (False, False, False, True, False),
     "cves": (False, False, False, True, False),
     "digests": (False, False, False, False, False),
     "weekly_digests": (False, False, False, False, False),
+    "finding_events": (False, False, False, False, False),
+    "current_findings": (False, None, None, None, None),  # view
     "runs_id_seq": (False, None, None, None, None),
 }
 
@@ -292,6 +294,7 @@ class FakeConn:
     """Answers the three privilege queries: role flags, cve relations, the append-only trigger."""
 
     def __init__(self, tables=None, trigger=True, **flags):
+        # trigger: True/False for every append-only trigger, or {trigger name: present}
         self.row = {
             "current_user": "cve_agent",
             "superuser": False,
@@ -320,10 +323,12 @@ class FakeConn:
                 return False
 
             def execute(self, sql, params=None):
-                self.sql = sql
+                self.sql, self.params = sql, params
 
             def fetchone(self):
                 if "pg_trigger" in self.sql:
+                    if isinstance(conn.trigger, dict):
+                        return (conn.trigger.get(self.params[1], True),)
                     return (conn.trigger,)
                 return tuple(conn.row.values())
 
@@ -360,6 +365,21 @@ def test_owner_or_privileged_role_is_refused(flag):
         ("analyses", (False, False, False, True, False), "UPDATE on cve.analyses"),
         ("analyses", (False, False, False, False, True), "TRIGGER on cve.analyses"),
         ("matches", (False, False, False, True, False), "UPDATE on cve.matches"),
+        (
+            "finding_events",
+            (False, False, False, True, False),
+            "UPDATE on cve.finding_events",
+        ),
+        (
+            "finding_events",
+            (False, True, False, False, False),
+            "DELETE on cve.finding_events",
+        ),
+        (
+            "finding_events",
+            (False, False, True, False, False),
+            "TRUNCATE on cve.finding_events",
+        ),
         ("runs", (False, True, False, True, False), "DELETE on cve.runs"),
         ("cves", (False, False, True, True, False), "TRUNCATE on cve.cves"),
         ("runs_id_seq", (True, None, None, None, None), "owns cve.runs_id_seq"),
@@ -374,6 +394,17 @@ def test_role_that_could_alter_audit_data_is_refused(table, flags, why):
 def test_missing_append_only_trigger_is_refused():
     with pytest.raises(SystemExit, match="analyses_append_only"):
         db.require_least_privilege(FakeConn(trigger=False))
+
+
+def test_missing_finding_events_trigger_is_refused():
+    """PROJ-7: the event history is append-only by trigger too; a missing one stops the agent."""
+    with pytest.raises(
+        SystemExit, match=r"finding_events_append_only on cve\.finding_events"
+    ) as exc:
+        db.require_least_privilege(
+            FakeConn(trigger={"finding_events_append_only": False})
+        )
+    assert "analyses_append_only" not in str(exc.value)
 
 
 def test_agent_role_is_accepted():
