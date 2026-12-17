@@ -360,8 +360,8 @@ def decision_facts(decision: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 def history(hist: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
-    """Every analysis and finding event, oldest first (events before analyses at the same time,
-    as a run writes them)."""
+    """Every analysis and finding event, oldest first. At the same time: state events, then
+    analyses (a run writes them in that order), then decisions (made on an existing analysis)."""
     items: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
     for a in hist["analyses"]:
         src = [row_src("analyses", a["id"]), row_src("runs", a["run_id"])]
@@ -385,7 +385,11 @@ def history(hist: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
             src.append(row_src("runs", e["run_id"]))
         items.append(
             (
-                (e.get("created_at") or datetime.min.replace(tzinfo=UTC), 0, e["id"]),
+                (
+                    e.get("created_at") or datetime.min.replace(tzinfo=UTC),
+                    2 if e["event"] == "decision" else 0,
+                    e["id"],
+                ),
                 {
                     "date": _ts(e.get("created_at")),
                     "kind": e["event"],
