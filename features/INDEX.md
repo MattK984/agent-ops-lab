@@ -9,6 +9,6 @@
 | PROJ-5 | Evals doc shows the four-way comparison with a local model | In Review | features/PROJ-5-evals-doc-shows-the-four-way-comparison-with-a-local-model/ |
 | PROJ-6 | GitHub Actions CI with a rules-arm regression test | Approved | features/PROJ-6-github-actions-ci-with-a-rules-arm-regression-test/ |
 | PROJ-7 | Current-finding state: reconcile, finding events, host facts in the fingerprint, backlog fix (Q-2.3-06) | Approved | features/PROJ-7-current-finding-state-reconcile-finding-events-host-facts-in-the-fingerprint-backlog-fix-q-2-3-06/ |
-| PROJ-8 | Why is this still open? Risk-acceptance decisions and a read-only explain tool for the CVE triage agent | Architected | features/PROJ-8-why-is-this-still-open-risk-acceptance-decisions-and-a-read-only-explain-tool-for-the-cve-triage-agent/ |
+| PROJ-8 | Why is this still open? Risk-acceptance decisions and a read-only explain tool for the CVE triage agent | In Progress | features/PROJ-8-why-is-this-still-open-risk-acceptance-decisions-and-a-read-only-explain-tool-for-the-cve-triage-agent/ |
 
 Next free ID: PROJ-9

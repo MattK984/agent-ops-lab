@@ -89,7 +89,9 @@ def load(
             cur,
             """
             SELECT event, count(*) AS n FROM cve.finding_events
-             WHERE created_at >= %(s)s AND created_at < %(e)s GROUP BY event""",
+             WHERE created_at >= %(s)s AND created_at < %(e)s
+               AND event IN ('retired', 'reopened')   -- decision events are not counted
+             GROUP BY event""",
             p,
         )
 
