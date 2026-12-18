@@ -15,6 +15,7 @@ import pytest
 from cve_triage import triage
 from cve_triage.assess import host_facts, host_hash
 from cve_triage.matcher import Inventory
+from cve_triage.trust import TIERS
 
 DSN = os.getenv("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DSN, reason="TEST_DATABASE_URL not set")
@@ -160,7 +161,8 @@ def test_checkpoint_b_persists_append_only_analyses_and_digest():
                     "host": host_hash(host_facts(pay_gw.meta)),
                 }
             }
-            recalled = store.recall(embed(["x"])[0], 3, exclude_run_id=-1)
+            # every tier: these are unconfirmed model rows (PROJ-9)
+            recalled = store.recall(embed(["x"])[0], 3, exclude_run_id=-1, tiers=TIERS)
             assert len(recalled) == 3 and {"cve_id", "similarity"} <= set(recalled[0])
 
             # append-only: the trigger blocks UPDATE/DELETE even for the owner; cve_agent lacks the grant
@@ -236,9 +238,11 @@ def test_recall_excludes_the_pair_before_the_limit_and_reads_raw_cve_records():
                     row(run_id, "CVE-2026-1005", "web-ob-01", vec(0.3)),
                 ]
             )
-            plain = store.recall(vec(), 3, exclude_run_id=-1)
+            plain = store.recall(vec(), 3, exclude_run_id=-1, tiers=TIERS)
             assert [(r["cve_id"], r["host_id"]) for r in plain[:2]] == [pair, pair]
-            excluded = store.recall(vec(), 3, exclude_run_id=-1, exclude_pair=pair)
+            excluded = store.recall(
+                vec(), 3, exclude_run_id=-1, exclude_pair=pair, tiers=TIERS
+            )
             assert [(r["cve_id"], r["host_id"]) for r in excluded] == [
                 ("CVE-2026-1001", "lb-dmz-01"),
                 ("CVE-2026-1005", "fw-edge-01"),

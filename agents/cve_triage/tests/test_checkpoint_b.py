@@ -11,6 +11,7 @@ from cve_triage import triage
 from cve_triage.assess import Assessment, Outcome
 from cve_triage.db import MemoryStore
 from cve_triage.matcher import Inventory
+from cve_triage.trust import TIERS
 
 NOW = datetime(2026, 11, 23, 6, 0, tzinfo=UTC)
 AFFECTED_PAIRS = {
@@ -134,7 +135,8 @@ def test_material_change_triggers_reassessment_with_recall(inv):
     go(store, inv, fx.ALL, llm)
     bumped = copy.deepcopy(fx.WINDOWS_RANGE)
     bumped["metrics"]["cvssMetricV31"][0]["cvssData"]["baseScore"] = 9.1
-    s = go(store, inv, [bumped], llm, now=NOW + timedelta(days=1))
+    # every tier: the earlier analysis is an unconfirmed model row (PROJ-9)
+    s = go(store, inv, [bumped], llm, now=NOW + timedelta(days=1), recall_tiers=TIERS)
     assert s["assessment"]["llm"] == 1
     new = store.analyses[-1]
     assert new["cve_id"] == "CVE-2026-1008" and new["rule_priority"] == "P1"
