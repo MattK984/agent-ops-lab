@@ -16,7 +16,8 @@ Checkpoint B:
 - select: affected (CVE, host) pairs that are new or whose (result, CVSS, KEV, host facts) changed
   since the last analysis; route llm / rule-only / cap (see assess.py)
 - recall: local embedding of each case, top-k similar earlier analyses from pgvector, only of the
-  trust tiers in TRIAGE_RECALL_TIERS (default source,approved; see trust.py)
+  trust tiers in TRIAGE_RECALL_TIERS (default source,approved; see trust.py), in the order
+  TRIAGE_RECALL_ORDER (default similarity; approved_first puts approved rows first, PROJ-10)
 - assess: TRIAGE_LLM_PROVIDER anthropic (default claude-haiku-5-5) or openai (default gpt-6-luna),
   TRIAGE_LLM_MODEL overrides the model; structured output (ollama is refused: local eval runs only)
 - guard: deterministic checks (priority.py); the rule floor wins on any doubt
@@ -60,7 +61,14 @@ from cve_triage.matcher import AFFECTED, NEEDS_REVIEW, Inventory, MatchResult, m
 from cve_triage.memory import Embedder, case_text
 from cve_triage.normalize import NormalizedCve, normalize
 from cve_triage.priority import guard as run_guard
-from cve_triage.trust import DEFAULT_TIERS, RECALL_TIERS_ENV, parse_tiers
+from cve_triage.trust import (
+    DEFAULT_ORDER,
+    DEFAULT_TIERS,
+    RECALL_ORDER_ENV,
+    RECALL_TIERS_ENV,
+    parse_order,
+    parse_tiers,
+)
 
 DEFAULT_INVENTORY = "/app/inventory/bank-estate.yaml"
 # The providers the daily job may use; the rest of assess.PROVIDERS is for local eval runs only
@@ -109,6 +117,7 @@ class Settings(TypedDict, total=False):
     recall_tiers: tuple[
         str, ...
     ]  # TRIAGE_RECALL_TIERS, default source,approved (PROJ-9)
+    recall_order: str  # TRIAGE_RECALL_ORDER, default similarity (PROJ-10)
     price_in: float | None  # USD per million input tokens (TRIAGE_PRICE_IN_PER_MTOK)
     price_out: float | None  # USD per million output tokens (TRIAGE_PRICE_OUT_PER_MTOK)
 
@@ -120,6 +129,7 @@ DEFAULT_SETTINGS: Settings = {
     "cap": 40,
     "recall_k": 3,
     "recall_tiers": DEFAULT_TIERS,
+    "recall_order": DEFAULT_ORDER,
     "price_in": None,
     "price_out": None,
 }
@@ -305,7 +315,11 @@ def build_graph(
             embeddings[_k(*c.key)] = v
             if c.route == LLM:
                 c.recalled = store.recall(
-                    v, cfg["recall_k"], state["run_id"], tiers=cfg["recall_tiers"]
+                    v,
+                    cfg["recall_k"],
+                    state["run_id"],
+                    tiers=cfg["recall_tiers"],
+                    order=cfg["recall_order"],
                 )
         return {"assess_candidates": cands}
 
@@ -597,6 +611,8 @@ def run(
         tags = ["q-2.1-04", "checkpoint-b"]
     run_id = store.start_run(start, end)
     trace_id = str(uuid.uuid4())
+    # the run-level record of the recall order (PROJ-10): the run's trace metadata
+    recall_order = (settings or {}).get("recall_order", DEFAULT_ORDER)
     try:
         out = build_graph(
             store,
@@ -620,7 +636,7 @@ def run(
                 else "cve-triage-deferred",
                 "run_id": trace_id,
                 "tags": tags,
-                "metadata": {"db_run_id": run_id},
+                "metadata": {"db_run_id": run_id, "recall_order": recall_order},
             },
         )
     except Exception as exc:
@@ -662,6 +678,7 @@ def main() -> None:
 
     try:  # refused at start, before any DB, NVD or model call
         recall_tiers = parse_tiers(os.getenv(RECALL_TIERS_ENV))
+        recall_order = parse_order(os.getenv(RECALL_ORDER_ENV))
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
     require_agent_credentials()
@@ -700,6 +717,7 @@ def main() -> None:
         "cap": int(os.getenv("TRIAGE_LLM_CAP") or 40),
         "recall_k": int(os.getenv("TRIAGE_RECALL_K") or 3),
         "recall_tiers": recall_tiers,
+        "recall_order": recall_order,
         "price_in": _float_env("TRIAGE_PRICE_IN_PER_MTOK"),
         "price_out": _float_env("TRIAGE_PRICE_OUT_PER_MTOK"),
     }
