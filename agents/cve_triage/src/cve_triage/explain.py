@@ -3,7 +3,8 @@
     python -m cve_triage.explain CVE-… HOST [--json] [--today YYYY-MM-DD]
 
 Deterministic and read-only: no model call, no NVD call, no writes. It reads the current state
-(cve.current_findings), the latest decision (cve.current_decisions), every analysis and finding
+(cve.current_findings), the latest risk decision (cve.current_decisions; an approval is never one),
+every analysis (with its trust tier) and finding
 event of the pair and the host's inventory entry, and prints:
 
 1. the answer in one sentence, 2. the current state, 3. the decision, 4. the validity checks,
@@ -29,6 +30,7 @@ from cve_triage.assess import host_facts, host_hash
 from cve_triage.db import Store
 from cve_triage.decide import ACCEPTED, REVOKED
 from cve_triage.matcher import Inventory
+from cve_triage.trust import APPROVAL
 
 NVD_URL = "https://nvd.nist.gov/vuln/detail/{}"
 KEV_URL = "https://www.cisa.gov/known-exploited-vulnerabilities-catalog"
@@ -373,9 +375,11 @@ def history(hist: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
                 {
                     "date": _ts(a.get("created_at")),
                     "kind": "analysis",
-                    "value": f"final priority {a['final_priority']}, guard {a['guard_result']}, run {a['run_id']}",
+                    "value": f"final priority {a['final_priority']}, guard {a['guard_result']}, "
+                    f"run {a['run_id']}, tier {a.get('tier') or 'unknown'}",
                     "source": ", ".join(src),
                     "actor": None,
+                    "tier": a.get("tier"),
                 },
             )
         )
@@ -393,7 +397,9 @@ def history(hist: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
                 {
                     "date": _ts(e.get("created_at")),
                     "kind": e["event"],
-                    "value": e["reason"],
+                    "value": f"approved analysis #{(e.get('rationale') or {}).get('analysis_id')}"
+                    if e["reason"] == APPROVAL
+                    else e["reason"],
                     "source": ", ".join(src),
                     "actor": e.get("actor"),
                 },
