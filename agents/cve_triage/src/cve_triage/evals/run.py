@@ -346,6 +346,7 @@ def main(
     argv: list[str] | None = None,
     out: TextIO = sys.stdout,
     err: TextIO = sys.stderr,
+    client: Any = None,
 ) -> None:
     default_dataset, _ = load_cases()
     parser = argparse.ArgumentParser(prog="python -m cve_triage.evals.run")
@@ -384,12 +385,14 @@ def main(
     )
     model = assessor.model if assessor is not None else RULES
 
-    from langsmith import Client
+    if client is None:
+        from langsmith import Client
 
+        client = Client()
     scores = run_experiment(
         args.arm,
         target,
-        client=Client(),
+        client=client,
         dataset=args.dataset,
         dataset_tag=args.dataset_tag,
         model=model,
