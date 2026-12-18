@@ -2,7 +2,8 @@
 
     rules             final priority = rule priority; no model call, cost 0, no provider key
     model-no-recall   recalled_analyses = [], then the production assessor and guard
-    model-recall      frozen recall as is, then the production assessor and guard
+    model-recall      frozen recall through the production tier filter (trust.filter_recall, default
+                      tiers source,approved), then the production assessor and guard
 
 Provider and model come from TRIAGE_LLM_PROVIDER / TRIAGE_LLM_MODEL / TRIAGE_LLM_REASONING_EFFORT,
 prices from TRIAGE_PRICE_IN_PER_MTOK / TRIAGE_PRICE_OUT_PER_MTOK. The label never reaches the target.
@@ -29,15 +30,24 @@ import time
 from collections.abc import Callable
 from typing import Any, TextIO
 
-from cve_triage.assess import PROMPT_VERSION, PROVIDERS, Assessor, Outcome
+from cve_triage.assess import (
+    PROMPT_VERSION,
+    PROVIDERS,
+    Assessor,
+    Outcome,
+    input_fields,
+    prompt_facts,
+)
 from cve_triage.evals.cases import UNKNOWN_COMMIT, load_cases, rebuild_candidate
 from cve_triage.evals.metrics import (
     SUMMARY_KEYS,
     case_evaluator,
+    example_tags,
     summary_evaluator,
     summary_scores,
 )
-from cve_triage.priority import guard
+from cve_triage.priority import contains_url, guard
+from cve_triage.trust import DEFAULT_TIERS, filter_recall
 
 RULES, MODEL_NO_RECALL, MODEL_RECALL = "rules", "model-no-recall", "model-recall"
 ARMS = (RULES, MODEL_NO_RECALL, MODEL_RECALL)
@@ -88,6 +98,9 @@ def rules_target(inputs: dict[str, Any]) -> dict[str, Any]:
         "model_priority": None,
         "guard_result": None,
         "guard_reasons": [],
+        "needs_review": False,
+        "action_contains_url": False,
+        "recalled_tiers": [],
         "schema_failure": False,
         "error": None,
         "input_tokens": 0,
@@ -107,8 +120,8 @@ def model_target(
     def target(inputs: dict[str, Any]) -> dict[str, Any]:
         start = time.perf_counter()
         c = rebuild_candidate(inputs)
-        if not recall:
-            c.recalled = []
+        # the same tier filter as production recall (PROJ-9); no-recall sends none at all
+        c.recalled = filter_recall(c.recalled, DEFAULT_TIERS) if recall else []
         outcomes = assessor([c])
         o = outcomes[0] if outcomes else Outcome(None, "no outcome")
         a = o.assessment
@@ -120,12 +133,16 @@ def model_target(
             output=a,
             error=o.error,
             allowed_cve_ids={r["cve_id"] for r in c.recalled},
+            input_fields=input_fields(prompt_facts(c)),
         )
         return {
             "final_priority": g.final_priority,
             "model_priority": a.priority if a is not None else None,
             "guard_result": g.result,
             "guard_reasons": g.reasons,
+            "needs_review": g.needs_review,
+            "action_contains_url": a is not None and contains_url(a.recommended_action),
+            "recalled_tiers": [r.get("tier") for r in c.recalled],
             "schema_failure": a is None or o.error is not None,
             "error": o.error,
             "input_tokens": o.input_tokens,
@@ -206,11 +223,12 @@ def run_experiment(
         num_repetitions=repetitions,
         client=client,
     )
-    outputs, labels = [], []
+    outputs, labels, tags = [], [], []
     for row in results:
         outputs.append(row["run"].outputs or {})
         labels.append(row["example"].outputs["label"])
-    return summary_scores(outputs, labels)
+        tags.append(example_tags(row["example"]))
+    return summary_scores(outputs, labels, tags)
 
 
 def _float_env(name: str) -> float | None:

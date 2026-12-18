@@ -6,6 +6,11 @@ skip) -> recall of the top `recall_k` analyses, excluding every analysis of the 
 The facts are read back from the production prompt builder, plus the host's compensating controls
 (`controls`, for the guard only).
 
+Recall reads every trust tier (the model-recall arm applies the production tier filter later, so the
+frozen recall shows what the filter removes); guard-rejected and unapproved flagged rows never come
+back. Cases tagged `synthetic` are hand-written: their lines are copied unchanged from the current
+frozen file (FROZEN_FILE), never frozen again.
+
 All cases are checked before anything is printed: on any error stdout stays empty and the exit
 code is 1. JSONL goes to stdout, progress and errors to stderr.
 
@@ -23,10 +28,20 @@ from typing import Any, TextIO
 
 from cve_triage.assess import LLM, PROMPT_VERSION, select_candidates
 from cve_triage.db import Store
-from cve_triage.evals.cases import UNKNOWN_COMMIT, EvalCase, load_cases, prompt_facts
+from cve_triage.evals.cases import (
+    FROZEN_FILE,
+    UNKNOWN_COMMIT,
+    EvalCase,
+    load_cases,
+    load_frozen,
+    prompt_facts,
+)
 from cve_triage.matcher import AFFECTED, Inventory, match_cve
 from cve_triage.memory import Embedder, case_text
 from cve_triage.normalize import normalize
+from cve_triage.trust import TIERS
+
+SYNTHETIC = "synthetic"
 
 
 class FreezeError(Exception):
@@ -64,7 +79,7 @@ def freeze_case(
     (c,) = candidates  # one affected pair in, one candidate out
     c.route = LLM
     (vector,) = embedder([case_text(c)])
-    c.recalled = store.recall(vector, recall_k, -1, exclude_pair=c.key)
+    c.recalled = store.recall(vector, recall_k, -1, exclude_pair=c.key, tiers=TIERS)
     inputs = prompt_facts(c)
     inputs["controls"] = list(c.host.get("compensating_controls") or [])
     return {
@@ -90,11 +105,25 @@ def freeze_cases(
     source_commit: str = UNKNOWN_COMMIT,
     now: datetime | None = None,
     log: TextIO = sys.stderr,
+    keep: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Frozen lines in case order, or FreezeError listing every case that failed."""
+    """Frozen lines in case order, or FreezeError listing every case that failed.
+
+    `keep`: current frozen lines by case_id; a case tagged `synthetic` takes its line from there
+    unchanged (it is hand-written and cannot be frozen from the database)."""
     frozen_at = (now or datetime.now(UTC)).replace(microsecond=0).isoformat()
     lines, problems = [], []
     for case in cases:
+        if SYNTHETIC in case.tags:
+            kept = (keep or {}).get(case.case_id)
+            if kept is None:
+                problems.append(
+                    f"{case.case_id}: synthetic case has no hand-written line in the frozen file"
+                )
+            else:
+                lines.append(kept)
+                print(f"kept {case.case_id} (synthetic, hand-written)", file=log)
+            continue
         try:
             lines.append(
                 freeze_case(
@@ -129,6 +158,7 @@ def freeze_to(
     *,
     source_commit: str = UNKNOWN_COMMIT,
     now: datetime | None = None,
+    keep: dict[str, dict[str, Any]] | None = None,
 ) -> int:
     """Freeze every case, then write the JSONL. On any failure: errors on stderr, nothing on `out`,
     SystemExit (code 1)."""
@@ -141,6 +171,7 @@ def freeze_to(
             recall_k,
             source_commit=source_commit,
             now=now,
+            keep=keep,
         )
     except FreezeError as exc:
         for problem in exc.problems:
@@ -151,6 +182,13 @@ def freeze_to(
     write_jsonl(lines, out)
     print(f"froze {len(lines)} cases (recall_k={recall_k})", file=sys.stderr)
     return len(lines)
+
+
+def current_lines() -> dict[str, dict[str, Any]]:
+    """The committed frozen lines by case_id (empty if there is no frozen file yet)."""
+    if not FROZEN_FILE.exists():
+        return {}
+    return {line["case_id"]: line for line in load_frozen(FROZEN_FILE)}
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -184,6 +222,7 @@ def main(argv: list[str] | None = None) -> None:
             FastEmbedder(),
             int(os.getenv("TRIAGE_RECALL_K") or 3),
             source_commit=args.git_commit,
+            keep=current_lines(),
         )
     finally:
         store.close()

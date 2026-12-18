@@ -72,11 +72,13 @@ class FrozenCandidate(Candidate):
 
 
 def rebuild_candidate(inputs: dict[str, Any]) -> FrozenCandidate:
+    """Lines frozen under assess-v2 hold the feed text in `cve`; later ones under
+    `untrusted_feed_text`. Both rebuild the same candidate (the prompt builder decides the shape)."""
     return FrozenCandidate(
         cve_id=inputs["cve_id"],
         host_id=inputs["host_id"],
         cpes=[],
-        cve=dict(inputs["cve"]),
+        cve={**inputs["cve"], **(inputs.get("untrusted_feed_text") or {})},
         host=dict(inputs["host"]),
         rule_priority=inputs["rule_priority"],
         rule_reason=inputs["rule_reason"],
