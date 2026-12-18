@@ -10,6 +10,6 @@
 | PROJ-6 | GitHub Actions CI with a rules-arm regression test | Approved | features/PROJ-6-github-actions-ci-with-a-rules-arm-regression-test/ |
 | PROJ-7 | Current-finding state: reconcile, finding events, host facts in the fingerprint, backlog fix (Q-2.3-06) | Approved | features/PROJ-7-current-finding-state-reconcile-finding-events-host-facts-in-the-fingerprint-backlog-fix-q-2-3-06/ |
 | PROJ-8 | Why is this still open? Risk-acceptance decisions and a read-only explain tool for the CVE triage agent | Approved | features/PROJ-8-why-is-this-still-open-risk-acceptance-decisions-and-a-read-only-explain-tool-for-the-cve-triage-agent/ |
-| PROJ-9 | Untrusted feed text, three new guard checks, and trust tiers for recall (Q-2.4-05 + Q-2.4-08) | Planned | features/PROJ-9-untrusted-feed-text-three-new-guard-checks-and-trust-tiers-for-recall-q-2-4-05-q-2-4-08/ |
+| PROJ-9 | Untrusted feed text, three new guard checks, and trust tiers for recall (Q-2.4-05 + Q-2.4-08) | Architected | features/PROJ-9-untrusted-feed-text-three-new-guard-checks-and-trust-tiers-for-recall-q-2-4-05-q-2-4-08/ |
 
 Next free ID: PROJ-10
