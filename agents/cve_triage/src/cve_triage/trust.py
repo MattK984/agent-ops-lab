@@ -10,6 +10,10 @@ Recall uses only the tiers in TRIAGE_RECALL_TIERS (default `source,approved`). W
 a guard-rejected row is never recalled, and a flagged row (needs_review) only when it is approved.
 Postgres applies the same rule inside the recall query (db/migrations/007_trust_tiers.sql,
 view cve.analysis_tiers); the in-memory store and the eval runner use `recall_allowed` below.
+
+The recall order (PROJ-10, Q-2.4-09) is TRIAGE_RECALL_ORDER: `similarity` (default) or
+`approved_first`, which puts approved rows before the other allowed rows, each group in similarity
+order. Under `approved_first` the stores look at the top 2 * k allowed rows, then `order_recall`.
 See docs/cve-triage/trust.md.
 """
 
@@ -24,6 +28,10 @@ DEFAULT_TIERS = (SOURCE, APPROVED)
 RULE_ONLY_MODEL = "rule-only"
 APPROVAL = "analysis_approved"  # the decision reason of an approval
 RECALL_TIERS_ENV = "TRIAGE_RECALL_TIERS"
+SIMILARITY, APPROVED_FIRST = "similarity", "approved_first"
+RECALL_ORDERS = (SIMILARITY, APPROVED_FIRST)
+DEFAULT_ORDER = SIMILARITY
+RECALL_ORDER_ENV = "TRIAGE_RECALL_ORDER"
 
 
 def tier_of(model: str | None, approved: bool) -> str:
@@ -64,3 +72,30 @@ def filter_recall(
     """The rows `recall_allowed` keeps, in their order."""
     keep = tuple(tiers)
     return [r for r in rows if recall_allowed(r, keep)]
+
+
+def parse_order(value: str | None) -> str:
+    """TRIAGE_RECALL_ORDER as an order name. Empty or unset means DEFAULT_ORDER.
+    An unknown name raises ValueError (the job refuses to start)."""
+    name = (value or "").strip().lower()
+    if not name:
+        return DEFAULT_ORDER
+    if name not in RECALL_ORDERS:
+        raise ValueError(
+            f"{RECALL_ORDER_ENV} has unknown order {name}; "
+            f"use one of {', '.join(RECALL_ORDERS)} (empty = {DEFAULT_ORDER})"
+        )
+    return name
+
+
+def order_recall(
+    rows: list[dict[str, Any]], order: str, k: int
+) -> list[dict[str, Any]]:
+    """The first `k` rows in recall order. Rows come in similarity order and have already passed
+    `filter_recall`; this does not filter. `approved_first` is a stable sort by tier (approved,
+    then the rest), so each group keeps its similarity order."""
+    if order == APPROVED_FIRST:
+        rows = sorted(rows, key=lambda r: r.get("tier") != APPROVED)
+    elif order != SIMILARITY:
+        raise ValueError(f"unknown recall order {order!r}")
+    return rows[:k]

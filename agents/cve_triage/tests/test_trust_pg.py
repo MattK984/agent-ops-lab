@@ -22,7 +22,7 @@ from test_decisions_pg import (
 
 from cve_triage import decide, explain, triage, weekly
 from cve_triage.matcher import Inventory
-from cve_triage.trust import TIERS
+from cve_triage.trust import APPROVED_FIRST, SIMILARITY, TIERS
 
 pytestmark = pytest.mark.skipif(not DSN, reason="TEST_DATABASE_URL not set")
 
@@ -208,6 +208,97 @@ def test_recall_filters_by_tier_before_the_limit(pgstore):  # noqa: F811
     ]
     only = pgstore.recall(vec(0.0), 2, exclude_run_id=-1, tiers=("unconfirmed",))
     assert [r["host_id"] for r in only] == ["h-unconfirmed-1", "h-unconfirmed-2"]
+
+
+def test_recall_order_approved_first_looks_at_two_k(pgstore):  # noqa: F811
+    """PROJ-10: the same layout as test_recall_order.window, in Postgres."""
+    from cve_triage.normalize import normalize
+
+    def vec(x):
+        v = [0.0] * 384
+        v[382], v[378] = 1.0, x  # another unusual direction than the PROJ-9 test
+        return v
+
+    def row(run_id, host, x, model="anthropic:m", guard="passed", review=False):
+        return {
+            "run_id": run_id,
+            "cve_id": "CVE-2026-1001",
+            "host_id": host,
+            "rule_priority": "P2",
+            "final_priority": "P2",
+            "rationale": f"{host} {x}",
+            "recommended_action": None,
+            "evidence": {},
+            "guard_result": guard,
+            "needs_review": review,
+            "model": model,
+            "prompt_version": "test",
+            "langsmith_run_id": None,
+            "embedding": vec(x),
+        }
+
+    conn = pgstore.conn
+    as_agent(conn)
+    run_id = pgstore.start_run(NOW, NOW)
+    pgstore.save_cves([(normalize(fx.TOMCAT), fx.TOMCAT)])
+    pgstore.save_analyses(
+        [
+            row(run_id, "o-source-1", 0.00, model="rule-only"),
+            row(run_id, "o-unconfirmed-2", 0.01),
+            row(run_id, "o-source-3", 0.02, model="rule-only"),
+            row(run_id, "o-approved-rejected-4", 0.03, guard="rejected"),
+            row(run_id, "o-source-5", 0.04, model="rule-only"),
+            row(run_id, "o-flagged-6", 0.05, review=True),
+            row(run_id, "o-source-7", 0.06, model="rule-only"),
+            row(run_id, "o-approved-8", 0.07),
+            row(run_id, "o-approved-flagged-9", 0.08, review=True),
+            row(run_id, "o-approved-10", 0.09),
+        ]
+    )
+    with conn.cursor() as cur:
+        cur.execute("SELECT host_id, id FROM cve.analyses WHERE run_id = %s", (run_id,))
+        ids = dict(cur.fetchall())
+    for host in (
+        "o-approved-rejected-4",
+        "o-approved-8",
+        "o-approved-flagged-9",
+        "o-approved-10",
+    ):
+        approval(conn, ids[host], host_id=host)
+
+    def hosts(k=3, **kw):
+        return [r["host_id"] for r in pgstore.recall(vec(0.0), k, -1, **kw)]
+
+    assert hosts() == ["o-source-1", "o-source-3", "o-source-5"]
+    assert hosts(order=SIMILARITY) == ["o-source-1", "o-source-3", "o-source-5"]
+    got = pgstore.recall(vec(0.0), 3, -1, order=APPROVED_FIRST)
+    assert [(r["host_id"], r["tier"]) for r in got] == [
+        ("o-approved-8", "approved"),
+        ("o-approved-flagged-9", "approved"),
+        ("o-source-1", "source"),
+    ]
+    assert got[0]["analysis_id"] == ids["o-approved-8"]
+    assert hosts(k=4, order=APPROVED_FIRST) == [
+        "o-approved-8",
+        "o-approved-flagged-9",
+        "o-approved-10",
+        "o-source-1",
+    ]
+    assert hosts(k=1, order=APPROVED_FIRST) == ["o-source-1"]
+    for k in (3, 4, 5):
+        got_hosts = hosts(k=k, order=APPROVED_FIRST)
+        assert "o-approved-rejected-4" not in got_hosts
+        assert "o-flagged-6" not in got_hosts
+    assert hosts(tiers=TIERS, order=APPROVED_FIRST) == [
+        "o-approved-8",
+        "o-source-1",
+        "o-unconfirmed-2",
+    ]
+    assert hosts(tiers=("source",), order=APPROVED_FIRST) == [
+        "o-source-1",
+        "o-source-3",
+        "o-source-5",
+    ]
 
 
 def test_least_privilege_after_007(pgstore):  # noqa: F811

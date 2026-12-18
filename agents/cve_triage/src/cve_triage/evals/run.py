@@ -2,8 +2,18 @@
 
     rules             final priority = rule priority; no model call, cost 0, no provider key
     model-no-recall   recalled_analyses = [], then the production assessor and guard
-    model-recall      frozen recall through the production tier filter (trust.filter_recall, default
-                      tiers source,approved), then the production assessor and guard
+    model-recall      frozen recall through the production tier filter (trust.filter_recall, tiers
+                      from TRIAGE_RECALL_TIERS, default source,approved) and recall order
+                      (trust.order_recall, TRIAGE_RECALL_ORDER, default similarity), then the
+                      production assessor and guard
+
+--approvals PATH (PROJ-10, Q-2.4-09): a hand-written eval approvals file (evals/data/approvals.yaml).
+A frozen recalled row whose cve_id, host_id, final_priority and date all match an entry is treated as
+tier `approved`, before the tier filter; a `source` row never changes. Only the target's in-memory
+copy changes, never the frozen dataset. The approved-first experiment:
+
+    TRIAGE_RECALL_ORDER=approved_first python -m cve_triage.evals.run --arm model-recall \
+      --approvals src/cve_triage/evals/data/approvals.yaml --git-commit "$(git rev-parse HEAD)"
 
 Provider and model come from TRIAGE_LLM_PROVIDER / TRIAGE_LLM_MODEL / TRIAGE_LLM_REASONING_EFFORT,
 prices from TRIAGE_PRICE_IN_PER_MTOK / TRIAGE_PRICE_OUT_PER_MTOK. The label never reaches the target.
@@ -27,8 +37,11 @@ import argparse
 import os
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from pathlib import Path
 from typing import Any, TextIO
+
+import yaml
 
 from cve_triage.assess import (
     PROMPT_VERSION,
@@ -38,7 +51,12 @@ from cve_triage.assess import (
     input_fields,
     prompt_facts,
 )
-from cve_triage.evals.cases import UNKNOWN_COMMIT, load_cases, rebuild_candidate
+from cve_triage.evals.cases import (
+    UNKNOWN_COMMIT,
+    load_cases,
+    load_frozen,
+    rebuild_candidate,
+)
 from cve_triage.evals.metrics import (
     SUMMARY_KEYS,
     case_evaluator,
@@ -47,11 +65,68 @@ from cve_triage.evals.metrics import (
     summary_scores,
 )
 from cve_triage.priority import contains_url, guard
-from cve_triage.trust import DEFAULT_TIERS, filter_recall
+from cve_triage.trust import (
+    APPROVED,
+    DEFAULT_ORDER,
+    DEFAULT_TIERS,
+    RECALL_ORDER_ENV,
+    RECALL_TIERS_ENV,
+    SOURCE,
+    filter_recall,
+    order_recall,
+    parse_order,
+    parse_tiers,
+)
 
 RULES, MODEL_NO_RECALL, MODEL_RECALL = "rules", "model-no-recall", "model-recall"
 ARMS = (RULES, MODEL_NO_RECALL, MODEL_RECALL)
 Target = Callable[[dict[str, Any]], dict[str, Any]]
+ApprovalKey = tuple[str, str, str, str]  # cve_id, host_id, final_priority, date
+APPROVAL_KEYS = ("cve_id", "host_id", "final_priority", "date")
+
+
+def approval_key(row: dict[str, Any]) -> ApprovalKey:
+    """The four values an approval must match: cve_id, host_id, final_priority, date."""
+    k0, k1, k2, k3 = (str(row.get(k)) for k in APPROVAL_KEYS)
+    return (k0, k1, k2, k3)
+
+
+def load_approvals(path: Path) -> list[ApprovalKey]:
+    """The entries of an eval approvals file, in file order. A missing key stops the run."""
+    doc = yaml.safe_load(path.read_text()) or {}
+    entries = doc.get("approvals") or []
+    for i, e in enumerate(entries, 1):
+        missing = [k for k in APPROVAL_KEYS if not isinstance(e, dict) or k not in e]
+        if missing:
+            raise SystemExit(f"{path} entry {i} lacks {', '.join(missing)}")
+    return [approval_key(e) for e in entries]
+
+
+def apply_approvals(
+    rows: list[dict[str, Any]], approvals: Iterable[ApprovalKey]
+) -> list[dict[str, Any]]:
+    """Rows with tier `approved` where all four keys match an entry; a `source` row never changes.
+    Returns new dicts for changed rows; the input rows are not modified."""
+    keys = set(approvals)
+    return [
+        {**r, "tier": APPROVED}
+        if r.get("tier") != SOURCE and approval_key(r) in keys
+        else r
+        for r in rows
+    ]
+
+
+def unmatched_approvals(
+    approvals: Iterable[ApprovalKey], frozen: list[dict[str, Any]]
+) -> list[ApprovalKey]:
+    """Entries that match no non-source recalled row in any frozen case."""
+    seen = {
+        approval_key(r)
+        for line in frozen
+        for r in line["inputs"].get("recalled_analyses") or []
+        if r.get("tier") != SOURCE
+    }
+    return [a for a in approvals if a not in seen]
 
 
 def build_assessor(env: dict[str, str] | None = None) -> Assessor:
@@ -116,12 +191,22 @@ def model_target(
     recall: bool,
     price_in: float | None = None,
     price_out: float | None = None,
+    tiers: tuple[str, ...] = DEFAULT_TIERS,
+    order: str = DEFAULT_ORDER,
+    approvals: Iterable[ApprovalKey] = (),
 ) -> Target:
+    approved = set(approvals)
+
     def target(inputs: dict[str, Any]) -> dict[str, Any]:
         start = time.perf_counter()
         c = rebuild_candidate(inputs)
-        # the same tier filter as production recall (PROJ-9); no-recall sends none at all
-        c.recalled = filter_recall(c.recalled, DEFAULT_TIERS) if recall else []
+        # as production recall: approvals (eval only, PROJ-10), then the tier filter (PROJ-9),
+        # then the order; the frozen top k is kept whole. No-recall sends none at all.
+        if recall:
+            rows = filter_recall(apply_approvals(c.recalled, approved), tiers)
+            c.recalled = order_recall(rows, order, len(rows))
+        else:
+            c.recalled = []
         outcomes = assessor([c])
         o = outcomes[0] if outcomes else Outcome(None, "no outcome")
         a = o.assessment
@@ -160,6 +245,9 @@ def make_target(
     *,
     price_in: float | None = None,
     price_out: float | None = None,
+    tiers: tuple[str, ...] = DEFAULT_TIERS,
+    order: str = DEFAULT_ORDER,
+    approvals: Iterable[ApprovalKey] = (),
 ) -> Target:
     if arm == RULES:
         return rules_target
@@ -172,6 +260,9 @@ def make_target(
         recall=arm == MODEL_RECALL,
         price_in=price_in,
         price_out=price_out,
+        tiers=tiers,
+        order=order,
+        approvals=approvals,
     )
 
 
@@ -201,6 +292,7 @@ def run_experiment(
     repetitions: int = 1,
     max_concurrency: int = 2,
     evaluate: Callable[..., Any] | None = None,
+    extra_metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run the arm as a LangSmith experiment; returns the summary scores over all runs."""
     from langsmith import evaluate as langsmith_evaluate
@@ -218,6 +310,7 @@ def run_experiment(
             "prompt_version": PROMPT_VERSION,
             "git_commit": git_commit,
             "dataset_tag": dataset_tag,
+            **(extra_metadata or {}),
         },
         max_concurrency=max_concurrency,
         num_repetitions=repetitions,
@@ -236,7 +329,25 @@ def _float_env(name: str) -> float | None:
     return float(v) if v else None
 
 
-def main(argv: list[str] | None = None, out: TextIO = sys.stdout) -> None:
+def recall_settings(
+    env: dict[str, str] | None = None,
+) -> tuple[tuple[str, ...], str]:
+    """TRIAGE_RECALL_TIERS and TRIAGE_RECALL_ORDER through the job's parsers; invalid stops the run."""
+    env = dict(os.environ) if env is None else env
+    try:
+        return parse_tiers(env.get(RECALL_TIERS_ENV)), parse_order(
+            env.get(RECALL_ORDER_ENV)
+        )
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
+
+
+def main(
+    argv: list[str] | None = None,
+    out: TextIO = sys.stdout,
+    err: TextIO = sys.stderr,
+    client: Any = None,
+) -> None:
     default_dataset, _ = load_cases()
     parser = argparse.ArgumentParser(prog="python -m cve_triage.evals.run")
     parser.add_argument("--arm", required=True, choices=ARMS)
@@ -245,29 +356,55 @@ def main(argv: list[str] | None = None, out: TextIO = sys.stdout) -> None:
     parser.add_argument("--repetitions", type=int, default=1)
     parser.add_argument("--max-concurrency", type=int, default=2)
     parser.add_argument("--git-commit", default=UNKNOWN_COMMIT)
+    parser.add_argument(
+        "--approvals",
+        type=Path,
+        default=None,
+        help="eval approvals file (e.g. evals/data/approvals.yaml); matching rows become approved",
+    )
     args = parser.parse_args(argv)
 
+    tiers, order = recall_settings()
+    approvals = load_approvals(args.approvals) if args.approvals else []
+    unmatched = unmatched_approvals(approvals, load_frozen()) if approvals else []
+    if unmatched:
+        print(
+            f"warning: {len(unmatched)} of {len(approvals)} approvals in {args.approvals.name} "
+            "match no frozen recalled row",
+            file=err,
+        )
     assessor = None if args.arm == RULES else build_assessor()
     target = make_target(
         args.arm,
         assessor,
         price_in=_float_env("TRIAGE_PRICE_IN_PER_MTOK"),
         price_out=_float_env("TRIAGE_PRICE_OUT_PER_MTOK"),
+        tiers=tiers,
+        order=order,
+        approvals=approvals,
     )
     model = assessor.model if assessor is not None else RULES
 
-    from langsmith import Client
+    if client is None:
+        from langsmith import Client
 
+        client = Client()
     scores = run_experiment(
         args.arm,
         target,
-        client=Client(),
+        client=client,
         dataset=args.dataset,
         dataset_tag=args.dataset_tag,
         model=model,
         git_commit=args.git_commit,
         repetitions=args.repetitions,
         max_concurrency=args.max_concurrency,
+        extra_metadata={
+            "recall_tiers": ",".join(tiers),
+            "recall_order": order,
+            "approvals_file": args.approvals.name if args.approvals else "none",
+            "approvals_count": len(approvals),
+        },
     )
     print(format_summary(args.arm, model, scores), file=out)
 

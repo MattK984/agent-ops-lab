@@ -90,11 +90,19 @@ _Avoid_: trust level, confidence, verified
 A decision event with reason `analysis_approved`, written by a person with `python -m cve_triage.decide approve`: the named model analysis was checked and may teach recall. Final (no unapprove); not a risk decision.
 _Avoid_: risk acceptance, sign-off, review (for the event)
 
+**Recall order**:
+The order of the rows recall returns (`TRIAGE_RECALL_ORDER`): `similarity` (default, most similar first) or `approved_first` (from the top `2 * k` allowed rows, approved ones first, then the rest, each group by similarity). Changes the order only, never which rows the recall rules allow.
+_Avoid_: ranking, priority (for recall)
+
 ## Evals
 
 **Eval case**:
 One pair with the analyst's priority label and a one-line reason, kept in `cases.yaml`; the label is ground truth and never comes from model output.
 _Avoid_: test case, sample
+
+**Eval approvals file**:
+The hand-written list of frozen recalled rows a human analyst approved (`evals/data/approvals.yaml`, with reviewer and review date), never written by a model. With `--approvals`, the eval runner treats an `unconfirmed` row matching an entry on `cve_id`, `host_id`, `final_priority` and `date` as `approved`; the frozen dataset is not changed.
+_Avoid_: approvals dataset, labels
 
 **Arm**:
 One way of producing a priority for every eval case (`rules`, `model-no-recall`, `model-recall`), scored on the same frozen inputs.

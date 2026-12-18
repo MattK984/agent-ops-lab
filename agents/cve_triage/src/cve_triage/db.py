@@ -13,7 +13,15 @@ from typing import Any, Protocol
 
 from cve_triage.matcher import MatchResult
 from cve_triage.normalize import NormalizedCve
-from cve_triage.trust import APPROVAL, DEFAULT_TIERS, filter_recall, tier_of
+from cve_triage.trust import (
+    APPROVAL,
+    DEFAULT_ORDER,
+    DEFAULT_TIERS,
+    SIMILARITY,
+    filter_recall,
+    order_recall,
+    tier_of,
+)
 
 
 class Store(Protocol):
@@ -43,6 +51,7 @@ class Store(Protocol):
         exclude_run_id: int,
         exclude_pair: tuple[str, str] | None = None,
         tiers: tuple[str, ...] = DEFAULT_TIERS,
+        order: str = DEFAULT_ORDER,
     ) -> list[dict[str, Any]]: ...
     def cve_record(self, cve_id: str) -> dict[str, Any] | None: ...
     def save_analyses(self, rows: list[dict[str, Any]]) -> int: ...
@@ -639,11 +648,19 @@ class PostgresStore:
             return None if row is None else dict(zip(ANALYSIS_RECORD_COLUMNS, row))
 
     def recall(
-        self, embedding, k, exclude_run_id, exclude_pair=None, tiers=DEFAULT_TIERS
+        self,
+        embedding,
+        k,
+        exclude_run_id,
+        exclude_pair=None,
+        tiers=DEFAULT_TIERS,
+        order=DEFAULT_ORDER,
     ):
         """Top-k similar earlier analyses whose trust tier is in `tiers` (PROJ-9). Guard-rejected
         rows never come back, flagged rows only when approved. Every filter, and `exclude_pair`
-        (cve_id, host_id; eval freeze), runs inside the query, before the limit."""
+        (cve_id, host_id; eval freeze), runs inside the query, before the limit.
+        `order` approved_first (PROJ-10) fetches the top 2 * k allowed rows, then `order_recall`."""
+        window = k if order == SIMILARITY else 2 * k
         pair_cve, pair_host = exclude_pair or (None, None)
         with self.conn.transaction(), self.conn.cursor() as cur:
             cur.execute(
@@ -667,10 +684,11 @@ class PostgresStore:
                     pair_host,
                     list(tiers),
                     _vec(embedding),
-                    k,
+                    window,
                 ),
             )
-            return [dict(zip(RECALL_COLUMNS, r)) for r in cur.fetchall()]
+            rows = [dict(zip(RECALL_COLUMNS, r)) for r in cur.fetchall()]
+        return order_recall(rows, order, k)
 
     def cve_record(self, cve_id):
         """Raw NVD record from the CVE cache (cve.cves.raw), or None if the CVE is not stored."""
@@ -1014,7 +1032,13 @@ class MemoryStore:
         return out
 
     def recall(
-        self, embedding, k, exclude_run_id, exclude_pair=None, tiers=DEFAULT_TIERS
+        self,
+        embedding,
+        k,
+        exclude_run_id,
+        exclude_pair=None,
+        tiers=DEFAULT_TIERS,
+        order=DEFAULT_ORDER,
     ):
         def cos(a, b):
             num = sum(x * y for x, y in zip(a, b))
@@ -1045,10 +1069,15 @@ class MemoryStore:
             rows, tiers
         )  # same rule as the Postgres query, before the limit
         rows.sort(key=lambda r: -r["_sim"])
-        return [
-            {k: v for k, v in r.items() if k not in ("_sim", "needs_review")}
-            for r in rows[:k]
-        ]
+        window = k if order == SIMILARITY else 2 * k  # as the Postgres store
+        return order_recall(
+            [
+                {key: v for key, v in r.items() if key not in ("_sim", "needs_review")}
+                for r in rows[:window]
+            ],
+            order,
+            k,
+        )
 
     def cve_record(self, cve_id):
         hit = self.cves.get(cve_id)
