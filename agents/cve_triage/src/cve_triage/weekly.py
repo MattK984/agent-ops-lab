@@ -33,10 +33,13 @@ TOP_P2 = 15
 MAX_P1_ROWS = 50
 
 # The one definition of current findings (db/migrations/005_finding_state.sql)
+# guard_reasons (PROJ-9): digest.action() withholds an action the guard found a URL in
 _OPEN = """
-SELECT cve_id, host_id, final_priority, rule_priority, guard_result, needs_review,
-       recommended_action, created_at, route, cvss, kev, deferred
-  FROM cve.findings_as_of(%(as_of)s) WHERE status = 'open'
+SELECT f.cve_id, f.host_id, f.final_priority, f.rule_priority, f.guard_result, f.needs_review,
+       f.recommended_action, f.created_at, f.route, f.cvss, f.kev, f.deferred,
+       a.evidence->'guard_reasons' AS guard_reasons
+  FROM cve.findings_as_of(%(as_of)s) f JOIN cve.analyses a ON a.id = f.analysis_id
+ WHERE f.status = 'open'
 """
 
 

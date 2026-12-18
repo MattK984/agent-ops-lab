@@ -138,6 +138,8 @@ def daily_alert(summary: dict[str, Any]) -> str:
                 if r.get("route") == "llm" and r.get("rule_priority") != "P1"
                 else "",
                 "rule only" if r.get("route") != "llm" else "",
+                # PROJ-9: a flagged P1 still alerts, marked as not yet verified
+                "⚠ needs review" if r.get("needs_review") else "",
             )
             if t
         )
