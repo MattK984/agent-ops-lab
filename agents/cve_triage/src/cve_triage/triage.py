@@ -15,7 +15,8 @@ pre-filter, normalise, CPE/version match, store runs/CVEs/matches.
 Checkpoint B:
 - select: affected (CVE, host) pairs that are new or whose (result, CVSS, KEV, host facts) changed
   since the last analysis; route llm / rule-only / cap (see assess.py)
-- recall: local embedding of each case, top-k similar earlier analyses from pgvector
+- recall: local embedding of each case, top-k similar earlier analyses from pgvector, only of the
+  trust tiers in TRIAGE_RECALL_TIERS (default source,approved; see trust.py)
 - assess: TRIAGE_LLM_PROVIDER anthropic (default claude-haiku-5-5) or openai (default gpt-6-luna),
   TRIAGE_LLM_MODEL overrides the model; structured output (ollama is refused: local eval runs only)
 - guard: deterministic checks (priority.py); the rule floor wins on any doubt
@@ -49,14 +50,17 @@ from cve_triage.assess import (
     Assessor,
     Candidate,
     Outcome,
+    input_fields,
+    prompt_facts,
     select_candidates,
 )
 from cve_triage.db import Store
-from cve_triage.digest import render
+from cve_triage.digest import action, render
 from cve_triage.matcher import AFFECTED, NEEDS_REVIEW, Inventory, MatchResult, match_cve
 from cve_triage.memory import Embedder, case_text
 from cve_triage.normalize import NormalizedCve, normalize
 from cve_triage.priority import guard as run_guard
+from cve_triage.trust import DEFAULT_TIERS, RECALL_TIERS_ENV, parse_tiers
 
 DEFAULT_INVENTORY = "/app/inventory/bank-estate.yaml"
 # The providers the daily job may use; the rest of assess.PROVIDERS is for local eval runs only
@@ -102,6 +106,9 @@ class Settings(TypedDict, total=False):
     min_cvss: float  # TRIAGE_LLM_MIN_CVSS, default 7.0
     cap: int  # TRIAGE_LLM_CAP, default 40
     recall_k: int  # TRIAGE_RECALL_K, default 3
+    recall_tiers: tuple[
+        str, ...
+    ]  # TRIAGE_RECALL_TIERS, default source,approved (PROJ-9)
     price_in: float | None  # USD per million input tokens (TRIAGE_PRICE_IN_PER_MTOK)
     price_out: float | None  # USD per million output tokens (TRIAGE_PRICE_OUT_PER_MTOK)
 
@@ -112,6 +119,7 @@ DEFAULT_SETTINGS: Settings = {
     "min_cvss": 7.0,
     "cap": 40,
     "recall_k": 3,
+    "recall_tiers": DEFAULT_TIERS,
     "price_in": None,
     "price_out": None,
 }
@@ -296,7 +304,9 @@ def build_graph(
         for c, v in zip(cands, vectors):
             embeddings[_k(*c.key)] = v
             if c.route == LLM:
-                c.recalled = store.recall(v, cfg["recall_k"], state["run_id"])
+                c.recalled = store.recall(
+                    v, cfg["recall_k"], state["run_id"], tiers=cfg["recall_tiers"]
+                )
         return {"assess_candidates": cands}
 
     def assess(state: State) -> State:
@@ -319,6 +329,8 @@ def build_graph(
                 "kev": c.cve.get("kev_added"),
                 "recalled": [
                     {
+                        "analysis_id": r.get("analysis_id"),
+                        "tier": r.get("tier"),
                         "cve_id": r["cve_id"],
                         "host_id": r["host_id"],
                         "final_priority": r["final_priority"],
@@ -338,6 +350,7 @@ def build_graph(
                     output=a,
                     error=o.error,
                     allowed_cve_ids={r["cve_id"] for r in c.recalled},
+                    input_fields=input_fields(prompt_facts(c)),
                 )
                 rationale = (
                     (a.rationale.strip() if a and g.result != "rejected" else "")
@@ -474,9 +487,11 @@ def build_graph(
                         "rule_priority": a["rule_priority"],
                         "guard_result": a["guard_result"],
                         "rejected": a["guard_result"] == "rejected",
+                        "needs_review": bool(a.get("needs_review")),
+                        # an action with a URL is withheld here already (digest.action)
                         "action": None
                         if a["guard_result"] == "rejected"
-                        else a.get("recommended_action"),
+                        else (action(a) or None),
                     }
                     for a in analyses
                     if a["final_priority"] == "P1"
@@ -645,6 +660,10 @@ def main() -> None:
         require_least_privilege,
     )
 
+    try:  # refused at start, before any DB, NVD or model call
+        recall_tiers = parse_tiers(os.getenv(RECALL_TIERS_ENV))
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
     require_agent_credentials()
     from cve_triage.memory import FastEmbedder
 
@@ -680,6 +699,7 @@ def main() -> None:
         "min_cvss": float(os.getenv("TRIAGE_LLM_MIN_CVSS") or 7.0),
         "cap": int(os.getenv("TRIAGE_LLM_CAP") or 40),
         "recall_k": int(os.getenv("TRIAGE_RECALL_K") or 3),
+        "recall_tiers": recall_tiers,
         "price_in": _float_env("TRIAGE_PRICE_IN_PER_MTOK"),
         "price_out": _float_env("TRIAGE_PRICE_OUT_PER_MTOK"),
     }

@@ -39,7 +39,7 @@ The priority set deterministically from CVSS, KEV and host facts, before any mod
 _Avoid_: base priority, default priority
 
 **Guard**:
-The hard rules that check a model assessment and restore the rule priority when it breaks them.
+The hard rules that check a model assessment and restore the rule priority when it breaks them; three more checks only flag a suspicious answer for review (PROJ-9, see flagged row).
 _Avoid_: validator, filter
 
 **Deferred pair**:
@@ -63,7 +63,7 @@ A pair whose latest finding event is `retired` and comes after its latest analys
 _Avoid_: closed, fixed, resolved, deleted
 
 **Decision event**:
-A finding event with `event = 'decision'`, written by a person with `python -m cve_triage.decide` (no run): `risk_accepted` or `acceptance_revoked`, with actor, rationale (options, risk, note, synthetic, basis) and end date. Never changes whether a pair is open or retired. See docs/cve-triage/decisions.md.
+A finding event with `event = 'decision'`, written by a person with `python -m cve_triage.decide` (no run): `risk_accepted` or `acceptance_revoked` (risk decisions, with actor, rationale (options, risk, note, synthetic, basis) and end date), or `analysis_approved` (see approval). Never changes whether a pair is open or retired. See docs/cve-triage/decisions.md.
 _Avoid_: approval, exception, waiver, ticket
 
 **Risk acceptance**:
@@ -71,8 +71,24 @@ The latest decision event of a pair when its reason is `risk_accepted`: the risk
 _Avoid_: risk exception, sign-off, "accepted" without an end date
 
 **Acceptance status**:
-Whether a pair's decision still holds, computed by the explain tool: `valid`, `expired`, `invalidated` (KEV added, CVSS up, a later analysis raised the priority, host facts changed, or reopened after the decision), `revoked` or `none`. Never stored.
+Whether a pair's latest risk decision still holds (approvals are ignored), computed by the explain tool: `valid`, `expired`, `invalidated` (KEV added, CVSS up, a later analysis raised the priority, host facts changed, or reopened after the decision), `revoked` or `none`. Never stored.
 _Avoid_: approved, compliant
+
+**Untrusted feed text**:
+The third-party text of a CVE in the prompt: the NVD `description` and the KEV `kev_required_action`, under `untrusted_feed_text`. The model treats it as data and never follows instructions in it. See docs/cve-triage/trust.md.
+_Avoid_: CVE facts (for this text), trusted description
+
+**Flagged row**:
+An analysis with `needs_review = true`: the guard or the cap asks a person to look at it (a raise of 2+ levels, a URL in the action, unknown cited fields, a rejected answer, a deferred pair). Never recalled unless approved.
+_Avoid_: suspicious row, quarantined
+
+**Trust tier**:
+How far recall may trust an analysis, derived and never stored: `source` (written without a model, `model = 'rule-only'`), `approved` (a model analysis named by an approval) or `unconfirmed` (any other model analysis). Recall uses `source` and `approved` by default (`TRIAGE_RECALL_TIERS`).
+_Avoid_: trust level, confidence, verified
+
+**Approval**:
+A decision event with reason `analysis_approved`, written by a person with `python -m cve_triage.decide approve`: the named model analysis was checked and may teach recall. Final (no unapprove); not a risk decision.
+_Avoid_: risk acceptance, sign-off, review (for the event)
 
 ## Evals
 

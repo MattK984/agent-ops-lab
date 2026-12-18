@@ -1,17 +1,20 @@
-"""Risk-acceptance decisions (PROJ-8): record that the risk of an open pair is accepted, or revoke it.
+"""Decisions (PROJ-8, PROJ-9): accept or revoke the risk of an open pair, or approve a model analysis.
 
 A decision is a finding event with event = 'decision' in cve.finding_events (migration 006),
 written by a person, never by a run. It never changes whether a pair is open or retired.
+An approval (reason analysis_approved, migration 007) marks one model analysis as checked by a
+person: its trust tier becomes `approved`, so recall may use it. It is not a risk decision.
 
     python -m cve_triage.decide accept --cve CVE-… --host HOST --by "NAME" --until YYYY-MM-DD \\
         --risk "TEXT" --option "TEXT" [--option "TEXT" …] [--note "TEXT"] [--synthetic] [--dry-run]
     python -m cve_triage.decide revoke --cve CVE-… --host HOST --by "NAME" --note "TEXT" \\
         [--synthetic] [--dry-run]
+    python -m cve_triage.decide approve --analysis ID --by "NAME" [--note "TEXT"] [--synthetic] [--dry-run]
 
 Every limit and date rule is checked before anything is written; a refusal exits 2. The decision
 stores its basis (the pair's latest analysis, CVSS, KEV and the host hash) so the explain tool can
 tell later whether the facts got worse. `--by` is free text: there is no login.
-See docs/cve-triage/decisions.md.
+See docs/cve-triage/decisions.md and docs/cve-triage/trust.md.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ from typing import Any
 from cve_triage.assess import host_facts, host_hash
 from cve_triage.db import Store
 from cve_triage.matcher import Inventory
+from cve_triage.trust import APPROVAL, APPROVED, SOURCE
 
 ACCEPTED, REVOKED = "risk_accepted", "acceptance_revoked"
 MAX_DAYS = 365
@@ -62,6 +66,8 @@ def check_limits(args: argparse.Namespace) -> None:
         for opt in options:
             check_text("--option", opt, OPTION_MAX, required=True)
     check_text("--note", args.note, NOTE_MAX, required=args.action == "revoke")
+    if args.action == "approve" and args.analysis < 1:
+        raise Refused(f"--analysis {args.analysis} is not an analysis id")
 
 
 def parse_until(text: str) -> date:
@@ -102,13 +108,55 @@ def basis(
     }
 
 
+def approval_row(args: argparse.Namespace, store: Store) -> dict[str, Any]:
+    """Check the analysis and build the approval row. Reads only. The pair need not be open."""
+    rec = store.analysis_record(args.analysis)
+    if rec is None:
+        raise Refused(f"analysis #{args.analysis} does not exist")
+    if rec["tier"] == SOURCE:
+        raise Refused(
+            f"analysis #{args.analysis} is a rule-only row (tier source): there is no model answer to approve"
+        )
+    if rec["guard_result"] == "rejected":
+        raise Refused(
+            f"analysis #{args.analysis} was rejected by the guard and cannot be approved"
+        )
+    if rec["tier"] == APPROVED:
+        raise Refused(
+            f"analysis #{args.analysis} is already approved "
+            f"(cve.finding_events#{rec['approval_event_id']})"
+        )
+    return {
+        "cve_id": rec["cve_id"],
+        "host_id": rec["host_id"],
+        "event": "decision",
+        "reason": APPROVAL,
+        "actor": args.by,
+        "valid_until": None,
+        "rationale": {
+            "analysis_id": rec["id"],
+            "note": args.note,
+            "synthetic": bool(args.synthetic),
+            "basis": {
+                "final_priority": rec["final_priority"],
+                "rule_priority": rec["rule_priority"],
+                "guard_result": rec["guard_result"],
+                "needs_review": bool(rec["needs_review"]),
+            },
+        },
+    }
+
+
 def build_row(
     args: argparse.Namespace,
     store: Store,
-    inventory: Inventory,
+    inventory: Inventory | None,
     until: date | None,
 ) -> dict[str, Any]:
-    """Check the pair and build the decision row. Reads only."""
+    """Check the pair (or, for approve, the analysis) and build the decision row. Reads only."""
+    if args.action == "approve":
+        return approval_row(args, store)
+    assert inventory is not None  # accept and revoke load it
     pair = f"{args.cve} on {args.host}"
     state = store.pair_state(args.cve, args.host)
     if args.action == "accept":
@@ -146,14 +194,23 @@ def build_row(
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="python -m cve_triage.decide",
-        description="Record or revoke a risk acceptance for an open (CVE, host) pair.",
+        description="Record or revoke a risk acceptance for an open (CVE, host) pair, "
+        "or approve a model analysis.",
     )
     sub = ap.add_subparsers(dest="action", required=True)
     acc = sub.add_parser("accept", help="accept the risk of an open pair until a date")
     rev = sub.add_parser("revoke", help="revoke the current acceptance of a pair")
+    apr = sub.add_parser(
+        "approve", help="approve a model analysis (trust tier approved, PROJ-9)"
+    )
     for p in (acc, rev):
         p.add_argument("--cve", required=True, help="CVE id, e.g. CVE-2026-1001")
         p.add_argument("--host", required=True, help="host id from the inventory")
+    apr.add_argument(
+        "--analysis", required=True, type=int, help="id of the analysis (cve.analyses)"
+    )
+    apr.add_argument("--note", help="optional note (0-500)")
+    for p in (acc, rev, apr):
         p.add_argument("--by", required=True, help="who decides (free text, 1-80)")
         p.add_argument(
             "--synthetic", action="store_true", help="synthetic demo decision"
@@ -199,7 +256,7 @@ def main(
         pg = open_agent_store()
         store, close = pg, pg.close
     try:
-        if inventory is None:
+        if inventory is None and args.action != "approve":
             from cve_triage.triage import DEFAULT_INVENTORY
 
             inventory = Inventory.load(os.getenv("CVE_INVENTORY") or DEFAULT_INVENTORY)

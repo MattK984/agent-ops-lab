@@ -13,6 +13,7 @@ from typing import Any, Protocol
 
 from cve_triage.matcher import MatchResult
 from cve_triage.normalize import NormalizedCve
+from cve_triage.trust import APPROVAL, DEFAULT_TIERS, filter_recall, tier_of
 
 
 class Store(Protocol):
@@ -41,6 +42,7 @@ class Store(Protocol):
         k: int,
         exclude_run_id: int,
         exclude_pair: tuple[str, str] | None = None,
+        tiers: tuple[str, ...] = DEFAULT_TIERS,
     ) -> list[dict[str, Any]]: ...
     def cve_record(self, cve_id: str) -> dict[str, Any] | None: ...
     def save_analyses(self, rows: list[dict[str, Any]]) -> int: ...
@@ -58,12 +60,17 @@ class Store(Protocol):
     def pair_history(
         self, cve_id: str, host_id: str
     ) -> dict[str, list[dict[str, Any]]]: ...
+    # trust tiers (PROJ-9, migration 007)
+    def analysis_record(self, analysis_id: int) -> dict[str, Any] | None: ...
 
 
 # Finding events that change open/retired (written by daily runs). Decision events (PROJ-8) share
 # the table but every reader of state ignores them.
 STATE_EVENTS = ("retired", "reopened")
 DECISION = "decision"
+# Decision reasons of a risk decision (PROJ-8). An approval (PROJ-9, reason analysis_approved) is a
+# decision event too, but never counts as the pair's current (risk) decision.
+RISK_REASONS = ("risk_accepted", "acceptance_revoked")
 
 
 def _vec(v: list[float] | None) -> str | None:
@@ -172,7 +179,7 @@ def require_least_privilege(conn: Any) -> str:
         raise SystemExit(
             f"refusing to start: role {user!r} breaks least privilege ({', '.join(bad)}). "
             "Connect as the dedicated agent role (CVE_AGENT_USER), never as the owner; "
-            "grants: db/migrations/002_cve_agent_role.sql (and 003-006)."
+            "grants: db/migrations/002_cve_agent_role.sql (and 003-007)."
         )
     return user
 
@@ -240,6 +247,31 @@ HISTORY_ANALYSIS_COLUMNS = (
     "rule_priority",
     "guard_result",
     "langsmith_trace",
+    "tier",
+)
+ANALYSIS_RECORD_COLUMNS = (
+    "id",
+    "cve_id",
+    "host_id",
+    "final_priority",
+    "rule_priority",
+    "guard_result",
+    "needs_review",
+    "model",
+    "tier",
+    "approval_event_id",
+)
+RECALL_COLUMNS = (
+    "analysis_id",
+    "cve_id",
+    "host_id",
+    "final_priority",
+    "rule_priority",
+    "guard_result",
+    "rationale",
+    "date",
+    "similarity",
+    "tier",
 )
 HISTORY_EVENT_COLUMNS = (
     "id",
@@ -534,7 +566,8 @@ class PostgresStore:
             return None if row is None else dict(zip(PAIR_STATE_COLUMNS, row))
 
     def current_decision(self, cve_id, host_id):
-        """The pair's latest decision event (cve.current_decisions), or None."""
+        """The pair's latest risk decision (cve.current_decisions: risk_accepted or
+        acceptance_revoked; an approval never counts, migration 007), or None."""
         with self.conn.transaction(), self.conn.cursor() as cur:
             cur.execute(
                 f"SELECT {', '.join(DECISION_COLUMNS)} FROM cve.current_decisions "
@@ -574,8 +607,9 @@ class PostgresStore:
             cur.execute(
                 """
                 SELECT a.id, a.run_id, a.created_at, a.final_priority, a.rule_priority,
-                       a.guard_result, r.langsmith_trace
+                       a.guard_result, r.langsmith_trace, t.tier
                   FROM cve.analyses a LEFT JOIN cve.runs r ON r.id = a.run_id
+                  JOIN cve.analysis_tiers t ON t.analysis_id = a.id
                  WHERE a.cve_id = %s AND a.host_id = %s ORDER BY a.id
                 """,
                 (cve_id, host_id),
@@ -589,20 +623,41 @@ class PostgresStore:
             events = [dict(zip(HISTORY_EVENT_COLUMNS, r)) for r in cur.fetchall()]
         return {"analyses": analyses, "events": events}
 
-    def recall(self, embedding, k, exclude_run_id, exclude_pair=None):
-        """Top-k similar earlier analyses. `exclude_pair` (cve_id, host_id) leaves out every analysis
-        of that pair inside the query, before the limit (eval freeze); None excludes nothing."""
+    def analysis_record(self, analysis_id):
+        """One analysis with its trust tier (cve.analysis_tiers), or None."""
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT a.id, a.cve_id, a.host_id, a.final_priority, a.rule_priority,
+                       a.guard_result, a.needs_review, a.model, t.tier, t.approval_event_id
+                  FROM cve.analyses a JOIN cve.analysis_tiers t ON t.analysis_id = a.id
+                 WHERE a.id = %s
+                """,
+                (analysis_id,),
+            )
+            row = cur.fetchone()
+            return None if row is None else dict(zip(ANALYSIS_RECORD_COLUMNS, row))
+
+    def recall(
+        self, embedding, k, exclude_run_id, exclude_pair=None, tiers=DEFAULT_TIERS
+    ):
+        """Top-k similar earlier analyses whose trust tier is in `tiers` (PROJ-9). Guard-rejected
+        rows never come back, flagged rows only when approved. Every filter, and `exclude_pair`
+        (cve_id, host_id; eval freeze), runs inside the query, before the limit."""
         pair_cve, pair_host = exclude_pair or (None, None)
         with self.conn.transaction(), self.conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT cve_id, host_id, final_priority, rule_priority, guard_result,
-                       left(rationale, 400), created_at::date::text,
-                       round((1 - (embedding <=> %s::vector))::numeric, 3)::float
-                FROM cve.analyses
-                WHERE embedding IS NOT NULL AND run_id <> %s
-                  AND (cve_id, host_id) IS DISTINCT FROM (%s::text, %s::text)
-                ORDER BY embedding <=> %s::vector
+                SELECT a.id, a.cve_id, a.host_id, a.final_priority, a.rule_priority,
+                       a.guard_result, left(a.rationale, 400), a.created_at::date::text,
+                       round((1 - (a.embedding <=> %s::vector))::numeric, 3)::float, t.tier
+                FROM cve.analyses a JOIN cve.analysis_tiers t ON t.analysis_id = a.id
+                WHERE a.embedding IS NOT NULL AND a.run_id <> %s
+                  AND (a.cve_id, a.host_id) IS DISTINCT FROM (%s::text, %s::text)
+                  AND t.tier = ANY(%s::text[])
+                  AND a.guard_result <> 'rejected'
+                  AND (NOT a.needs_review OR t.tier = 'approved')
+                ORDER BY a.embedding <=> %s::vector
                 LIMIT %s
                 """,
                 (
@@ -610,21 +665,12 @@ class PostgresStore:
                     exclude_run_id,
                     pair_cve,
                     pair_host,
+                    list(tiers),
                     _vec(embedding),
                     k,
                 ),
             )
-            cols = (
-                "cve_id",
-                "host_id",
-                "final_priority",
-                "rule_priority",
-                "guard_result",
-                "rationale",
-                "date",
-                "similarity",
-            )
-            return [dict(zip(cols, r)) for r in cur.fetchall()]
+            return [dict(zip(RECALL_COLUMNS, r)) for r in cur.fetchall()]
 
     def cve_record(self, cve_id):
         """Raw NVD record from the CVE cache (cve.cves.raw), or None if the CVE is not stored."""
@@ -851,11 +897,44 @@ class MemoryStore:
             "retire_reason": f["retire_reason"],
         }
 
+    def approvals(self) -> dict[int, int]:
+        """analysis id -> id of the approval event naming it (first one wins)."""
+        out: dict[int, int] = {}
+        for e in self.finding_events:
+            if e["event"] == DECISION and e["reason"] == APPROVAL:
+                out.setdefault(int(e["rationale"]["analysis_id"]), e["id"])
+        return out
+
+    def tier(self, position: int, approvals: dict[int, int] | None = None) -> str:
+        """Trust tier of the analysis at `position` (its id is position + 1)."""
+        approvals = self.approvals() if approvals is None else approvals
+        return tier_of(self.analyses[position].get("model"), position + 1 in approvals)
+
+    def analysis_record(self, analysis_id):
+        if not isinstance(analysis_id, int) or not 1 <= analysis_id <= len(
+            self.analyses
+        ):
+            return None
+        a, approvals = self.analyses[analysis_id - 1], self.approvals()
+        return {
+            "id": analysis_id,
+            "cve_id": a["cve_id"],
+            "host_id": a["host_id"],
+            "final_priority": a["final_priority"],
+            "rule_priority": a["rule_priority"],
+            "guard_result": a["guard_result"],
+            "needs_review": bool(a.get("needs_review")),
+            "model": a.get("model"),
+            "tier": self.tier(analysis_id - 1, approvals),
+            "approval_event_id": approvals.get(analysis_id),
+        }
+
     def current_decision(self, cve_id, host_id):
         mine = [
             e
             for e in self.finding_events
             if e["event"] == DECISION
+            and e["reason"] in RISK_REASONS
             and (e["cve_id"], e["host_id"]) == (cve_id, host_id)
         ]
         if not mine:
@@ -882,6 +961,7 @@ class MemoryStore:
         return new["id"]
 
     def pair_history(self, cve_id, host_id):
+        approvals = self.approvals()
         analyses = [
             {
                 "id": i + 1,
@@ -893,6 +973,7 @@ class MemoryStore:
                 "langsmith_trace": self.runs.get(a["run_id"], {}).get(
                     "langsmith_trace"
                 ),
+                "tier": self.tier(i, approvals),
             }
             for i, a in enumerate(self.analyses)
             if (a["cve_id"], a["host_id"]) == (cve_id, host_id)
@@ -932,31 +1013,41 @@ class MemoryStore:
         )
         return out
 
-    def recall(self, embedding, k, exclude_run_id, exclude_pair=None):
+    def recall(
+        self, embedding, k, exclude_run_id, exclude_pair=None, tiers=DEFAULT_TIERS
+    ):
         def cos(a, b):
             num = sum(x * y for x, y in zip(a, b))
             den = (sum(x * x for x in a) ** 0.5) * (sum(y * y for y in b) ** 0.5)
             return num / den if den else 0.0
 
-        scored = [
-            (cos(embedding, a["embedding"]), a)
-            for a in self.analyses
-            if a["embedding"] is not None
-            and a["run_id"] != exclude_run_id
-            and (a["cve_id"], a["host_id"]) != exclude_pair
-        ]
-        scored.sort(key=lambda t: -t[0])
-        return [
+        approvals = self.approvals()
+        rows = [
             {
+                "analysis_id": i + 1,
                 "cve_id": a["cve_id"],
                 "host_id": a["host_id"],
                 "final_priority": a["final_priority"],
                 "rule_priority": a["rule_priority"],
                 "guard_result": a["guard_result"],
+                "needs_review": bool(a.get("needs_review")),
                 "rationale": a["rationale"][:400],
-                "similarity": round(sim, 3),
+                "similarity": round(cos(embedding, a["embedding"]), 3),
+                "tier": self.tier(i, approvals),
+                "_sim": cos(embedding, a["embedding"]),
             }
-            for sim, a in scored[:k]
+            for i, a in enumerate(self.analyses)
+            if a["embedding"] is not None
+            and a["run_id"] != exclude_run_id
+            and (a["cve_id"], a["host_id"]) != exclude_pair
+        ]
+        rows = filter_recall(
+            rows, tiers
+        )  # same rule as the Postgres query, before the limit
+        rows.sort(key=lambda r: -r["_sim"])
+        return [
+            {k: v for k, v in r.items() if k not in ("_sim", "needs_review")}
+            for r in rows[:k]
         ]
 
     def cve_record(self, cve_id):

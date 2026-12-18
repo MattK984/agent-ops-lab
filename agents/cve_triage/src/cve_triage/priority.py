@@ -14,6 +14,11 @@ the schema, a non-empty rationale, and the direction of any change against
 the floor. Raising is free; lowering is allowed by one level at most, and only
 when the model names a compensating control that the inventory lists for that
 host, verbatim.
+
+Three more checks (PROJ-9) run after the reject checks and never change the result above: they only
+flag the row for review (needs_review) and add a reason. A raise of 2+ levels above the floor, a URL in
+recommended_action (operator output then withholds the action), and cited_fields that name fields
+that were not in the input. See docs/cve-triage/trust.md.
 """
 
 from __future__ import annotations
@@ -26,6 +31,16 @@ PRIORITIES = ("P1", "P2", "P3", "P4")
 EXPOSED_ZONES = {"internet", "dmz"}
 PASSED, CORRECTED, REJECTED = "passed", "corrected", "rejected"
 _CVE_RE = re.compile(r"CVE-\d{4}-\d{4,}", re.IGNORECASE)
+# A heuristic, kept simple: a scheme, "www.", or a bare domain with a common TLD followed by "/".
+# "version 2.4.1" or "KB5034441." do not match.
+URL_TLDS = (
+    "com|net|org|io|info|biz|co|me|app|dev|xyz|top|site|online|ru|cn|de|eu|uk|us|gov|edu"
+    "|invalid|example|test|local"
+)
+URL_RE = re.compile(
+    rf"https?://|\bwww\.|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:{URL_TLDS})/", re.IGNORECASE
+)
+URL_REASON = "recommended_action contains a URL: withheld, needs review"
 
 
 def level(p: str) -> int:
@@ -81,11 +96,69 @@ def guard(
     output: Any | None,
     error: str | None = None,
     allowed_cve_ids: set[str] | None = None,
+    input_fields: set[str] | None = None,
 ) -> GuardResult:
     """Check one LLM assessment (`output` has the Assessment fields) against the facts.
 
     `allowed_cve_ids`: CVE ids the text may mention (this CVE + recalled ones).
+    `input_fields`: field names (bare and dotted) that were in the prompt (assess.input_fields);
+    None skips the cited-fields check.
     """
+    g = _existing_checks(
+        cve_id, host_id, rule, controls, output, error, allowed_cve_ids
+    )
+    if g.result == REJECTED:
+        return g
+    flags = review_flags(rule, g.final_priority, output, input_fields)
+    if flags:
+        g.needs_review = True
+        g.reasons += flags
+    return g
+
+
+def contains_url(text: str | None) -> bool:
+    return bool(URL_RE.search(text or ""))
+
+
+def unknown_cited_fields(cited: list[str], input_fields: set[str]) -> list[str]:
+    """Entries of `cited` that are not input fields (bare or dotted, case-insensitive), in order."""
+    known = {f.casefold() for f in input_fields}
+    out: list[str] = []
+    for c in cited:
+        name = str(c).strip()
+        if name.casefold() not in known and name not in out:
+            out.append(name)
+    return out
+
+
+def review_flags(
+    rule: str, final: str, output: Any, input_fields: set[str] | None
+) -> list[str]:
+    """The three flag-only checks (PROJ-9). Returns the reasons of the checks that fired."""
+    out = []
+    if level(rule) - level(final) >= 2:
+        out.append(f"raised {rule} -> {final} (2+ levels): needs review")
+    if contains_url(getattr(output, "recommended_action", None)):
+        out.append(URL_REASON)
+    if input_fields is not None:
+        unknown = unknown_cited_fields(
+            list(getattr(output, "cited_fields", None) or []), input_fields
+        )
+        if unknown:
+            out.append(f"cited_fields not in the input: {', '.join(unknown)}")
+    return out
+
+
+def _existing_checks(
+    cve_id: str,
+    host_id: str,
+    rule: str,
+    controls: list[str],
+    output: Any | None,
+    error: str | None,
+    allowed_cve_ids: set[str] | None,
+) -> GuardResult:
+    """The guard before PROJ-9: identity, priority, rationale, CVE ids, lowering rules."""
 
     def reject(why: str) -> GuardResult:
         return GuardResult(rule, REJECTED, True, [why, f"rule priority {rule} stands"])

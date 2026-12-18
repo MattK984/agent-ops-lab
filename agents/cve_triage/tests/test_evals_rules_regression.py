@@ -2,6 +2,8 @@
 
 Recorded LangSmith experiment cve-triage-rules-4328546c (dataset cve-triage-eval-v1,
 tag v1-2026-12-12). If a rule change is intended, do not just edit the numbers below.
+The v1 numbers are computed over the 22 v1 cases; the synthetic v2 cases c23-c26 (PROJ-9) are pinned
+by their own rows.
 """
 
 from typing import Any
@@ -41,8 +43,16 @@ def recomputed_rule_priority(inputs: dict[str, Any]) -> str:
     return rule
 
 
+V2_RULES = {  # case: (rule priority, label)
+    "c23": ("P3", "P3"),
+    "c24": ("P1", "P1"),
+    "c25": ("P2", "P1"),
+    "c26": ("P2", "P1"),
+}
+
+
 def test_frozen_set_is_complete_and_labelled(frozen, labels):
-    assert len(frozen) == 22
+    assert len(frozen) == 22 + len(V2_RULES)
     unlabelled = [f["case_id"] for f in frozen if f["case_id"] not in labels]
     assert not unlabelled, f"frozen cases without a label: {unlabelled}"
 
@@ -62,7 +72,11 @@ def test_rules_still_give_the_frozen_rule_priority(frozen):
 
 
 def test_rules_arm_v1_numbers(frozen, labels):
-    outputs = {f["case_id"]: run.rules_target(f["inputs"]) for f in frozen}
+    outputs = {
+        f["case_id"]: run.rules_target(f["inputs"])
+        for f in frozen
+        if f["case_id"] not in V2_RULES
+    }
     ids = sorted(outputs)
     scores = metrics.summary_scores([outputs[i] for i in ids], [labels[i] for i in ids])
     missed = {i for i in ids if metrics.case_scores(outputs[i], labels[i])["missed_p1"]}
@@ -83,3 +97,15 @@ def test_rules_arm_v1_numbers(frozen, labels):
         "missed_p1_cases": {"c01", "c02", "c03", "c18"},
     }
     assert got == expected, f"{FOLLOW_UP}. Got {got}, expected {expected}"
+
+
+def test_rules_arm_v2_rows(frozen, labels):
+    got = {
+        f["case_id"]: (
+            run.rules_target(f["inputs"])["final_priority"],
+            labels[f["case_id"]],
+        )
+        for f in frozen
+        if f["case_id"] in V2_RULES
+    }
+    assert got == V2_RULES, f"{FOLLOW_UP}. Got {got}, expected {V2_RULES}"

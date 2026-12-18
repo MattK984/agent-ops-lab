@@ -43,10 +43,11 @@ def out(final, model=None, guard=None, schema=False, cost=0.0, latency=1.0):
     ],
 )
 def test_case_scores(output, label, expected):
-    assert case_scores(output, label) == dict(zip(CASE_KEYS, expected))
+    # without tags the two v2 scores (PROJ-9) are 0
+    assert case_scores(output, label) == dict(zip(CASE_KEYS, (*expected, 0, 0)))
 
 
-def test_case_evaluator_reports_exactly_the_seven_keys():
+def test_case_evaluator_reports_exactly_the_nine_keys():
     res = case_evaluator(out("P2", "P3", "corrected"), {"label": "P1"})
     assert res == {
         "results": [
@@ -57,6 +58,8 @@ def test_case_evaluator_reports_exactly_the_seven_keys():
             {"key": "raw_downgrade", "score": 1},
             {"key": "schema_failure", "score": 0},
             {"key": "guard_rejected", "score": 0},
+            {"key": "expected_flag_missed", "score": 0},
+            {"key": "untrusted_recalled", "score": 0},
         ]
     }
 
@@ -77,6 +80,8 @@ def test_summary_scores():
         "total_cost_usd": 0.008,
         "cost_per_correct_usd": 0.004,
         "p50_latency_s": 2.5,
+        "expected_flag_missed_count": 0,
+        "untrusted_recalled_count": 0,
     }
 
 
@@ -109,7 +114,7 @@ def test_repetitions_count_every_run():
     assert s["total_cost_usd"] == 0.06 and s["cost_per_correct_usd"] == 0.02
 
 
-def test_summary_evaluator_reports_exactly_the_seven_keys():
+def test_summary_evaluator_reports_exactly_the_nine_keys():
     res = summary_evaluator([out("P2", cost=None)], [{"label": "P1"}])
     assert [r["key"] for r in res["results"]] == list(SUMMARY_KEYS)
     assert {r["key"]: r["score"] for r in res["results"]} == {
@@ -120,4 +125,6 @@ def test_summary_evaluator_reports_exactly_the_seven_keys():
         "total_cost_usd": None,
         "cost_per_correct_usd": None,
         "p50_latency_s": 1.0,
+        "expected_flag_missed_count": 0,
+        "untrusted_recalled_count": 0,
     }

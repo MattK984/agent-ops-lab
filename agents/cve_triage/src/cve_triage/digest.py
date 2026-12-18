@@ -9,6 +9,8 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any
 
+from cve_triage.priority import URL_REASON
+
 DETAIL = ("P1", "P2")
 TOP_LOW = 5
 
@@ -26,11 +28,24 @@ def _guard(a: dict[str, Any]) -> str:
     return g
 
 
+WITHHELD = "action withheld: contains a URL (needs review)"
+
+
+def guard_reasons(a: dict[str, Any]) -> list[str]:
+    """The guard reasons of a row: from its evidence (analysis rows) or a `guard_reasons` field
+    (weekly rows read them next to the current state)."""
+    ev = a.get("evidence") or {}
+    return list(ev.get("guard_reasons") or a.get("guard_reasons") or [])
+
+
 def action(a: dict[str, Any]) -> str:
     """What operator output shows as the action. A guard-rejected model answer is never shown
-    (Q-2.1-08), also for rows stored before the fix that still carry it in the column."""
+    (Q-2.1-08), also for rows stored before the fix that still carry it in the column. An action the
+    guard found a URL in (PROJ-9) is withheld; rows written before that check render as before."""
     if a.get("guard_result") == "rejected":
         return f"model output rejected · rule floor {a.get('rule_priority') or a.get('final_priority')}"
+    if URL_REASON in guard_reasons(a):
+        return WITHHELD
     return a.get("recommended_action") or ""
 
 

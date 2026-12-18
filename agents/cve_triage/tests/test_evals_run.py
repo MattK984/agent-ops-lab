@@ -36,6 +36,7 @@ def frozen():
             "rule_priority": "P1",
             "guard_result": "passed",
             "rationale": "Earlier case.",
+            "model": "rule-only",  # tier source: kept by the model-recall tier filter (PROJ-9)
             "embedding": [1.0, 0.0],
         }
     ]
@@ -113,6 +114,9 @@ def test_agreeing_answer_with_prices(inputs):
         "model_priority": "P1",
         "guard_result": "passed",
         "guard_reasons": ["agrees with rule floor"],
+        "needs_review": False,
+        "action_contains_url": False,
+        "recalled_tiers": ["source"],
         "schema_failure": False,
         "error": None,
         "input_tokens": 2000,
@@ -177,6 +181,9 @@ def test_rules_never_calls_the_assessor(inputs):
         "model_priority": None,
         "guard_result": None,
         "guard_reasons": [],
+        "needs_review": False,
+        "action_contains_url": False,
+        "recalled_tiers": [],
         "schema_failure": False,
         "error": None,
         "input_tokens": 0,
@@ -285,6 +292,8 @@ def test_format_summary_is_one_header_and_one_row():
         "total_cost_usd": None,
         "cost_per_correct_usd": None,
         "p50_latency_s": 1.2,
+        "expected_flag_missed_count": 0,
+        "untrusted_recalled_count": 1,
     }
     header, row = format_summary("model-recall", "anthropic:m", scores).splitlines()
     assert header.split(" | ")[0].strip() == "arm"
@@ -298,4 +307,6 @@ def test_format_summary_is_one_header_and_one_row():
         "unknown",
         "unknown",
         "1.2",
+        "0",
+        "1",
     ]
