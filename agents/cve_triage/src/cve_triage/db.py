@@ -179,7 +179,7 @@ def require_least_privilege(conn: Any) -> str:
         raise SystemExit(
             f"refusing to start: role {user!r} breaks least privilege ({', '.join(bad)}). "
             "Connect as the dedicated agent role (CVE_AGENT_USER), never as the owner; "
-            "grants: db/migrations/002_cve_agent_role.sql (and 003-006)."
+            "grants: db/migrations/002_cve_agent_role.sql (and 003-007)."
         )
     return user
 

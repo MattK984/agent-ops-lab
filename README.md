@@ -41,7 +41,7 @@ The split matters: **code decides *whether* a machine is affected; the model onl
 |---|---|
 | Who approved it? | The agent takes no actions: it writes analyses and digests on the host and sends notifications to the operator's own Telegram chat in a fixed format, with no effect on other systems. Notifications need no approval; actions do, and the approval gate arrives with inbox triage in cycle 2.5. Priorities can only be lowered one level, and only by citing a compensating control listed for that host; otherwise the guard restores the rule priority |
 | What happened? | Every run, match and analysis is in Postgres with model, prompt version, guard result and evidence. `cve.analyses` is append-only twice: no UPDATE/DELETE grant for the agent role **and** a trigger. Every run is traced in LangSmith |
-| Does it still work? | Offline test suite plus Postgres tests as owner and as the least-privilege role. Hand-check of proposed cases agreed 6/6. Fixed eval set of 22 analyst-labelled cases with an offline harness that scores the rule priority and the model, with and without recall, on the same frozen inputs ([evals](docs/cve-triage/evals.md)); CI runs the lint, typecheck, offline, Postgres and shell suites on every pull request and push to `main`, and of the eval only checks the `rules` arm against its pinned v1 numbers (the model arms are run by hand) |
+| Does it still work? | Offline test suite plus Postgres tests as owner and as the least-privilege role. Hand-check of proposed cases agreed 6/6. Fixed eval set of 22 analyst-labelled cases plus 4 synthetic injection and recall-trust cases (v2) with an offline harness that scores the rule priority and the model, with and without recall, on the same frozen inputs ([evals](docs/cve-triage/evals.md)); CI runs the lint, typecheck, offline, Postgres and shell suites on every pull request and push to `main`, and of the eval only checks the `rules` arm against its pinned v1 numbers (the model arms are run by hand) |
 | What does it cost? | Tokens per run are stored on `cve.runs`; with a price set in `.env`, cost in USD too. Hard cap of 40 model calls per run, most urgent first |
 
 ### What leaves the host
@@ -49,7 +49,7 @@ The split matters: **code decides *whether* a machine is affected; the model onl
 | Destination | What it receives |
 |---|---|
 | NVD | The query only (time window, paging, API key); no host data in a triage run |
-| Model provider (Anthropic or OpenAI, one at a time) | One pair per call: host id, role, zone, criticality, data class, owner, compensating controls, patch window; the affected software with its installed version; the rule priority and its reason; CVE facts; recalled analyses |
+| Model provider (Anthropic or OpenAI, one at a time) | One pair per call: host id, role, zone, criticality, data class, owner, compensating controls, patch window; the affected software with its installed version; the rule priority and its reason; CVE facts, with the NVD description and KEV required action marked as untrusted feed text; recalled analyses of the trust tiers `source` and `approved` ([trust](docs/cve-triage/trust.md)) |
 | LangSmith (EU endpoint by default) | When tracing is on: the same prompts and outputs, plus the inputs and outputs of each graph step (matches, selected pairs with their host facts, analyses, run digest) and run metadata. When the eval commands run, whatever the tracing setting: the eval dataset `cve-triage-eval-v1` (frozen model inputs and analyst labels) and each eval experiment with its outputs and scores |
 | Telegram | P1 rows and run counts, the run digest and weekly digest files, failure alerts |
 
@@ -72,7 +72,7 @@ After the daily run, a P1 alert goes to the operator's Telegram chat when there 
 - **Footprint:** peak 410 of 768 MiB for the agent container on a 4 GB VPS that also runs other workloads; a daily run takes about a minute.
 - **Model is switchable** (Claude Haiku 5.5 by default, an OpenAI model as alternative) with the same prompt, schema and guard; every row records which model assessed it, so the eval set can score both.
 
-**Evals:** 22 analyst-labelled cases, three arms (`rules`, `model-no-recall`, `model-recall`), deterministic metrics such as missed P1s and cost per correct case: [evals](docs/cve-triage/evals.md); first results: [evals → Results](docs/cve-triage/evals.md#results).
+**Evals:** 22 analyst-labelled cases plus 4 synthetic ones (v2: prompt injection, recall trust), three arms (`rules`, `model-no-recall`, `model-recall`), deterministic metrics such as missed P1s and cost per correct case: [evals](docs/cve-triage/evals.md); first results: [evals → Results](docs/cve-triage/evals.md#results).
 
 Details: [product brief](docs/cve-triage/product-brief.md) · [checkpoint A runbook](docs/cve-triage/checkpoint-a.md) · [checkpoint B runbook](docs/cve-triage/checkpoint-b.md) · [scheduling](docs/cve-triage/scheduling.md) · [evals](docs/cve-triage/evals.md) · [current findings](docs/cve-triage/current-state.md).
 
@@ -88,6 +88,7 @@ Details: [product brief](docs/cve-triage/product-brief.md) · [checkpoint A runb
 | `db/migrations/004_notifications.sql` | Table `cve.notifications`: every P1 alert and weekly digest, stored before it is sent, with its delivery state (pending, sent, given up) |
 | `db/migrations/005_finding_state.sql` | Current-finding state: append-only `cve.finding_events` (retired / reopened pairs), `cve.findings_as_of(as_of)` and the view `cve.current_findings`; the agent role may insert and read events only ([current-state.md](docs/cve-triage/current-state.md)) |
 | `db/migrations/006_decisions.sql` | Risk-acceptance decisions: `decision` events in `cve.finding_events` (actor, rationale, end date; never change open/retired), named checks that keep event kinds apart, the view `cve.current_decisions` ([decisions.md](docs/cve-triage/decisions.md)) |
+| `db/migrations/007_trust_tiers.sql` | Trust tiers and approvals: the decision reason `analysis_approved`, `cve.current_decisions` reads risk decisions only, the view `cve.analysis_tiers` (source / approved / unconfirmed) that recall filters on ([trust.md](docs/cve-triage/trust.md)) |
 | `agents/cve_triage/` | The agent: Python package (uv), Dockerfile, tests. Matcher, rule floor + guard (`priority.py`), assessment (`assess.py`), local embeddings (`memory.py`), digest |
 | `agents/cve_triage/inventory/bank-estate.yaml` | Synthetic IT estate of a fictional bank (8 hosts with CPEs, zones, criticality, compensating controls) |
 | `ops/` | systemd timer + generic job unit, `run-job.sh` (allow-listed jobs, kill switch, host-wide lock), `schedule.sh on/off/status`, offline tests |
@@ -125,13 +126,13 @@ docker compose up -d
 docker compose ps                        # postgres should show (healthy)
 ```
 
-On a fresh volume the `cve` schema is created automatically. Then apply migrations 002 to 006 (agent role, weekly digests, notifications, finding state, decisions) and run the agent once; it refuses to start as the owner or as any role that could alter the audit tables:
+On a fresh volume the `cve` schema is created automatically. Then apply migrations 002 to 007 (agent role, weekly digests, notifications, finding state, decisions, trust tiers) and run the agent once; it refuses to start as the owner or as any role that could alter the audit tables:
 
 ```bash
-# migrations 002 -> 006 as the owner: least-privilege role from CVE_AGENT_USER / CVE_AGENT_PASSWORD,
-# weekly digests, notifications, finding state, decisions (idempotent; re-running rotates the password)
+# migrations 002 -> 007 as the owner: least-privilege role from CVE_AGENT_USER / CVE_AGENT_PASSWORD,
+# weekly digests, notifications, finding state, decisions, trust tiers (idempotent; re-running rotates the password)
 AU=$(grep '^CVE_AGENT_USER=' .env | cut -d= -f2-); AP=$(grep '^CVE_AGENT_PASSWORD=' .env | cut -d= -f2-)
-for f in db/migrations/002_cve_agent_role.sql db/migrations/003_weekly_digests.sql db/migrations/004_notifications.sql db/migrations/005_finding_state.sql db/migrations/006_decisions.sql; do
+for f in db/migrations/002_cve_agent_role.sql db/migrations/003_weekly_digests.sql db/migrations/004_notifications.sql db/migrations/005_finding_state.sql db/migrations/006_decisions.sql db/migrations/007_trust_tiers.sql; do
   docker compose exec -T postgres sh -c \
     'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v agent_user="$1" -v agent_pw="$2"' _ "$AU" "$AP" < "$f"
 done; unset AP
@@ -149,7 +150,7 @@ Run the checks from `agents/cve_triage` before a pull request:
 uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest -q
 ```
 
-- Postgres tests are skipped unless `TEST_DATABASE_URL` points at a throwaway database with the init script and migrations 002–006 applied.
+- Postgres tests are skipped unless `TEST_DATABASE_URL` points at a throwaway database with the init script and migrations 002–007 applied.
 - `bash ops/tests/test_run_job.sh` runs on Linux only (it needs `flock`); on macOS, run it in a Linux container or on the VPS.
 - CI runs lint, typecheck, the offline tests, the Postgres tests (pgvector service container, all of them, including the `cve_agent` role tests) and the shell suite on every pull request and push to `main`.
 - House rules: [CODING_STANDARDS.md](CODING_STANDARDS.md).
