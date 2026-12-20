@@ -8,20 +8,20 @@ A working lab for running LangGraph agents in production on a small, shared serv
 
 > Status: **Automation #1 (CVE triage) runs daily on the VPS and delivers to the operator over Telegram** (P1 alerts and a weekly digest). In this repo the systemd timers ship switched off (`AGENT_OPS_SCHEDULE=off`), so a clone sends nothing until you turn them on. Next: eval set + CI (cycle 2.3, in progress; see [Roadmap](#roadmap)).
 
-## Why this matters for a bank
+## Why this matters for operators of critical systems
 
-Most AI automations in regulated firms don't fail at the demo. They fail at the risk review, because nobody can answer four questions:
+Most AI automations in plants and critical infrastructure don't fail at the demo. They fail at the security and safety review, often right at the OT firewall, because nobody can answer four questions:
 
-1. **Who approved this action?** Every write, send or payment needs a named human step, or a documented reason why it doesn't.
+1. **Who approved this action?** Every write, send or change needs a named human step, or a documented reason why it doesn't.
 2. **What exactly happened?** Inputs, model calls, tool calls and outputs must be reconstructable after the fact.
 3. **How do we know it still works?** A fixed eval set, re-run on every change, beats "it looked fine last week".
 4. **What does it cost per case?** Not per token: per completed task, so it can be compared with the manual process.
 
-This repo is where I build the patterns that answer those questions, on infrastructure I run myself.
+This repo is where I build the patterns that answer those questions, on infrastructure I run myself. They are the same questions IEC 62443 and NIS2 ask of an OT operator, and the same ones DORA asks of a bank.
 
 ## Automation #1: CVE triage agent
 
-Pulls new and modified CVEs from the NVD API, matches them **deterministically** against a synthetic bank inventory (CPE + version ranges), lets an LLM assess the priority per affected host in context, checks that assessment with hard rules, and stores every analysis with its evidence in Postgres/pgvector so later decisions stay consistent and auditable. Output: a markdown digest grouped by priority and host.
+Pulls new and modified CVEs from the NVD API, matches them **deterministically** against a synthetic asset inventory (CPE + version ranges), lets an LLM assess the priority per affected host in context, checks that assessment with hard rules, and stores every analysis with its evidence in Postgres/pgvector so later decisions stay consistent and auditable. Output: a markdown digest grouped by priority and host.
 
 ```mermaid
 flowchart LR
@@ -90,7 +90,7 @@ Details: [product brief](docs/cve-triage/product-brief.md) · [checkpoint A runb
 | `db/migrations/006_decisions.sql` | Risk-acceptance decisions: `decision` events in `cve.finding_events` (actor, rationale, end date; never change open/retired), named checks that keep event kinds apart, the view `cve.current_decisions` ([decisions.md](docs/cve-triage/decisions.md)) |
 | `db/migrations/007_trust_tiers.sql` | Trust tiers and approvals: the decision reason `analysis_approved`, `cve.current_decisions` reads risk decisions only, the view `cve.analysis_tiers` (source / approved / unconfirmed) that recall filters on ([trust.md](docs/cve-triage/trust.md)) |
 | `agents/cve_triage/` | The agent: Python package (uv), Dockerfile, tests. Matcher, rule floor + guard (`priority.py`), assessment (`assess.py`), local embeddings (`memory.py`), digest |
-| `agents/cve_triage/inventory/bank-estate.yaml` | Synthetic IT estate of a fictional bank (8 hosts with CPEs, zones, criticality, compensating controls) |
+| `agents/cve_triage/inventory/bank-estate.yaml` | Synthetic IT estate of a fictional bank (8 hosts with CPEs, zones, criticality, compensating controls). It is the frozen estate behind the eval set; a synthetic plant (OT) estate follows as the lead demo |
 | `ops/` | systemd timer + generic job unit, `run-job.sh` (allow-listed jobs, kill switch, host-wide lock), `schedule.sh on/off/status`, offline tests |
 | `agents/cve_triage/src/cve_triage/evals/` | Offline eval harness: labelled cases (`data/cases.yaml`), `freeze`, `sync`, `run` |
 | `docs/cve-triage/` | Product brief, setup, checkpoint A and B runbooks, scheduling, evals |
@@ -163,8 +163,8 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pyt
 | 2.2 | Dec 1 – 12 | Software factory: spec → agent-built PR → acceptance → human merge | Done |
 | 2.3 | Dec 14 – 27 | Eval set (≥15 cases) + CI | In progress |
 | 2.4 | Dec 28 – Jan 10, 2027 | Research/news digest + local assistant | |
-| 2.5 | Jan 11 – Jan 24 | Inbox/document triage with a human approval gate | |
-| 2.6 | Jan 25 – Feb 7 | Spec + skeleton for a regulated document-intake template | |
+| 2.5 | Jan 11 – Jan 24 | Inbox/document triage with a human approval gate · synthetic plant (OT) estate as the lead demo for CVE triage | |
+| 2.6 | Jan 25 – Feb 7 | Spec + skeleton for an industrial/OT document-intake template | |
 | 2.7 | Feb 8 – Feb 21 | Template v0.1 end to end | |
 
 ## Stack
@@ -173,6 +173,6 @@ LangGraph (Python) · LangSmith · Postgres 17 + pgvector · fastembed (local em
 
 ## About
 
-Built by [Matthias Knauth](https://www.linkedin.com/in/pm-matthias-knauth): 20+ years in banking, trading and digital assets; now building on-prem LLM and agent systems for regulated operators. Personal work from public sources, no employer or client material.
+Built by [Matthias Knauth](https://www.linkedin.com/in/pm-matthias-knauth): on-prem LLM and agent systems for industrial and KRITIS operators, after 20+ years in banking, trading and digital assets. Personal work from public sources, no employer or client material.
 
 Licence: [MIT](LICENSE).

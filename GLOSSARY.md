@@ -1,6 +1,6 @@
 # agent-ops-lab
 
-AI automations for settings where mistakes are expensive. Automation #1 triages CVEs against a synthetic bank estate and tells the operator what needs attention.
+AI automations for settings where mistakes are expensive. Automation #1 triages CVEs against a synthetic asset estate (today a fictional bank, the frozen eval estate; a fictional plant follows) and tells the operator what needs attention.
 
 ## Outgoing messages
 
