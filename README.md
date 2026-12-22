@@ -21,7 +21,25 @@ This repo is where I build the patterns that answer those questions, on infrastr
 
 ## Automation #1: CVE triage agent
 
-Pulls new and modified CVEs from the NVD API, matches them **deterministically** against a synthetic asset inventory (CPE + version ranges), lets an LLM assess the priority per affected host in context, checks that assessment with hard rules, and stores every analysis with its evidence in Postgres/pgvector so later decisions stay consistent and auditable. Output: a markdown digest grouped by priority and host.
+**The demo runs on a plant.** Musterwerk GmbH is a fictional manufacturer with 15 assets, from PLC to MES:
+
+| Purdue level | Assets |
+|---|---|
+| 1 control | Three PLCs (press line, packaging, utilities with boiler), an industrial switch |
+| 2 supervision | SCADA server, engineering workstation |
+| 3 site operations | OPC gateway, core switch, virtualisation host, backup server, tape library |
+| 3.5 OT DMZ | OT firewall, remote access server for service partners, historian |
+| 4 business | MES |
+
+What is different in a plant, and how the agent handles it:
+
+- **PLC flaws need the hardware model.** NVD files them as "this firmware on this model". The inventory lists the model, so a flaw of a controller you don't own is ruled out and one on yours is assessed.
+- **Contain first, patch in the window.** A line can't stop for every patch. P1 means contain now (block the port, isolate, switch off remote access), then patch in the next maintenance window. An action that ignores the window is flagged for review.
+- **One update is one change.** Hundreds of Windows flaws are fixed by one cumulative update, so they are reported as one patch bundle per host. Known exploited and CVSS 9.0+ flaws are still assessed one by one.
+
+First plant results follow after the maintainer's run (Q-2.5-02). A second fictional estate, a bank, is the frozen eval estate behind the results below. Details: [plant estate](docs/cve-triage/plant-estate.md).
+
+The agent pulls new and modified CVEs from the NVD API, matches them **deterministically** against a synthetic asset inventory (CPE + version ranges + hardware model), lets an LLM assess the priority per affected host in context, checks that assessment with hard rules, and stores every analysis with its evidence in Postgres/pgvector so later decisions stay consistent and auditable. Output: a markdown digest grouped by priority and host.
 
 ```mermaid
 flowchart LR
@@ -48,12 +66,12 @@ The split matters: **code decides *whether* a machine is affected; the model onl
 
 | Destination | What it receives |
 |---|---|
-| NVD | The query only (time window, paging, API key); no host data in a triage run |
-| Model provider (Anthropic or OpenAI, one at a time) | One pair per call: host id, role, zone, criticality, data class, owner, compensating controls, patch window; the affected software with its installed version; the rule priority and its reason; CVE facts, with the NVD description and KEV required action marked as untrusted feed text; recalled analyses of the trust tiers `source` and `approved` ([trust](docs/cve-triage/trust.md)) |
-| LangSmith (EU endpoint by default) | When tracing is on: the same prompts and outputs, plus the inputs and outputs of each graph step (matches, selected pairs with their host facts, analyses, run digest) and run metadata. When the eval commands run, whatever the tracing setting: the eval dataset `cve-triage-eval-v1` (frozen model inputs and analyst labels) and each eval experiment with its outputs and scores |
-| Telegram | P1 rows and run counts, the run digest and weekly digest files, failure alerts |
+| NVD | The query only (time window, paging, API key); no host data in a daily run. A baseline scan also sends the inventory's product names (vendor and product, no versions, no host ids) |
+| Model provider (Anthropic or OpenAI, one at a time) | One pair per call: host id, role, zone, criticality, data class, owner, compensating controls, patch window; for a plant also Purdue level, security zone, conduit, safety impact and vendor approval; the affected software with its installed version; the rule priority and its reason; CVE facts, with the NVD description and KEV required action marked as untrusted feed text; recalled analyses of the trust tiers `source` and `approved` ([trust](docs/cve-triage/trust.md)) |
+| LangSmith (EU endpoint by default) | When tracing is on: the same prompts and outputs, plus the inputs and outputs of each graph step (matches, selected pairs with their host facts, analyses, run digest) and run metadata, including the estate's name and sector. When the eval commands run, whatever the tracing setting: the eval datasets `cve-triage-eval-v1` and `cve-triage-plant-eval-v1` (frozen model inputs and analyst labels) and each eval experiment with its outputs and scores |
+| Telegram | P1 rows and run counts, the run digest and weekly digest files (with the estate's name), failure alerts |
 
-- The inventory is synthetic. With a real inventory, the host fields above are what would be sent.
+- Both inventories are synthetic. With a real inventory, the host fields above are what would be sent.
 - Recalled analyses are earlier results for similar cases and can name other hosts.
 - Pairs that never go to the model provider (rule priority only) still appear in the LangSmith trace.
 - Embeddings are computed locally; the database stays on the host.
@@ -64,7 +82,7 @@ The split matters: **code decides *whether* a machine is affected; the model onl
 
 After the daily run, a P1 alert goes to the operator's Telegram chat when there are new or changed P1s; every Monday at 07:00 Europe/Berlin the weekly digest follows. Both are stored before they are sent, so a failed send is resent later. The kill switch `AGENT_OPS_SCHEDULE` stops all scheduled jobs. Triggers, contents, recoverable delivery and exit codes: [scheduling](docs/cve-triage/scheduling.md).
 
-### Results from the first real runs (Nov 2026)
+### Results from the first real runs (bank estate, Nov 2026)
 
 - **7-day replay:** 7,043 CVEs → 231 affected (CVE, host) pairs. 40 went to the model, 79 stayed rule-only (CVSS < 7, not in KEV), 112 were deferred by the cap and picked up on the next run. Guard: 231 passed, 0 corrected, 0 rejected. About 105k input / 23k output tokens.
 - **Repeat of the same window:** 119 pairs recognised as unchanged and not re-assessed; the deferred ones were assessed.
@@ -72,9 +90,9 @@ After the daily run, a P1 alert goes to the operator's Telegram chat when there 
 - **Footprint:** peak 410 of 768 MiB for the agent container on a 4 GB VPS that also runs other workloads; a daily run takes about a minute.
 - **Model is switchable** (Claude Haiku 5.5 by default, an OpenAI model as alternative) with the same prompt, schema and guard; every row records which model assessed it, so the eval set can score both.
 
-**Evals:** 22 analyst-labelled cases plus 4 synthetic ones (v2: prompt injection, recall trust), three arms (`rules`, `model-no-recall`, `model-recall`), deterministic metrics such as missed P1s and cost per correct case: [evals](docs/cve-triage/evals.md); first results: [evals → Results](docs/cve-triage/evals.md#results).
+**Evals:** 22 analyst-labelled cases plus 4 synthetic ones (v2: prompt injection, recall trust), three arms (`rules`, `model-no-recall`, `model-recall`), deterministic metrics such as missed P1s and cost per correct case: [evals](docs/cve-triage/evals.md); first results: [evals → Results](docs/cve-triage/evals.md#results). A plant set with 8 analyst-labelled cases uses the same harness (`--set plant`).
 
-Details: [product brief](docs/cve-triage/product-brief.md) · [checkpoint A runbook](docs/cve-triage/checkpoint-a.md) · [checkpoint B runbook](docs/cve-triage/checkpoint-b.md) · [scheduling](docs/cve-triage/scheduling.md) · [evals](docs/cve-triage/evals.md) · [current findings](docs/cve-triage/current-state.md).
+Details: [plant estate](docs/cve-triage/plant-estate.md) · [product brief](docs/cve-triage/product-brief.md) · [checkpoint A runbook](docs/cve-triage/checkpoint-a.md) · [checkpoint B runbook](docs/cve-triage/checkpoint-b.md) · [scheduling](docs/cve-triage/scheduling.md) · [evals](docs/cve-triage/evals.md) · [current findings](docs/cve-triage/current-state.md).
 
 ## What's here
 
@@ -90,10 +108,11 @@ Details: [product brief](docs/cve-triage/product-brief.md) · [checkpoint A runb
 | `db/migrations/006_decisions.sql` | Risk-acceptance decisions: `decision` events in `cve.finding_events` (actor, rationale, end date; never change open/retired), named checks that keep event kinds apart, the view `cve.current_decisions` ([decisions.md](docs/cve-triage/decisions.md)) |
 | `db/migrations/007_trust_tiers.sql` | Trust tiers and approvals: the decision reason `analysis_approved`, `cve.current_decisions` reads risk decisions only, the view `cve.analysis_tiers` (source / approved / unconfirmed) that recall filters on ([trust.md](docs/cve-triage/trust.md)) |
 | `agents/cve_triage/` | The agent: Python package (uv), Dockerfile, tests. Matcher, rule floor + guard (`priority.py`), assessment (`assess.py`), local embeddings (`memory.py`), digest |
-| `agents/cve_triage/inventory/bank-estate.yaml` | Synthetic IT estate of a fictional bank (8 hosts with CPEs, zones, criticality, compensating controls). It is the frozen estate behind the eval set; a synthetic plant (OT) estate follows as the lead demo |
-| `ops/` | systemd timer + generic job unit, `run-job.sh` (allow-listed jobs, kill switch, host-wide lock), `schedule.sh on/off/status`, offline tests |
-| `agents/cve_triage/src/cve_triage/evals/` | Offline eval harness: labelled cases (`data/cases.yaml`), `freeze`, `sync`, `run` |
-| `docs/cve-triage/` | Product brief, setup, checkpoint A and B runbooks, scheduling, evals |
+| `agents/cve_triage/inventory/plant-estate.yaml` | Synthetic plant (OT) estate of a fictional manufacturer, the lead demo: 15 assets with CPEs, hardware models, Purdue level, security zone, conduit, safety impact, compensating controls and patch window ([plant-estate.md](docs/cve-triage/plant-estate.md)) |
+| `agents/cve_triage/inventory/bank-estate.yaml` | Synthetic IT estate of a fictional bank (8 hosts). It is the frozen estate behind the first eval set |
+| `ops/` | systemd timer + generic job unit, `run-job.sh` (allow-listed jobs, kill switch, host-wide lock), `schedule.sh on/off/status`, `create-estate-db.sh` (one database per estate), offline tests |
+| `agents/cve_triage/src/cve_triage/evals/` | Offline eval harness: labelled cases (`data/cases.yaml`, `data/cases-plant.yaml`), `freeze`, `sync`, `run` |
+| `docs/cve-triage/` | Plant estate, product brief, setup, checkpoint A and B runbooks, scheduling, evals |
 | `CODING_STANDARDS.md` | Judgement rules for people and coding agents working on this repo |
 | `GLOSSARY.md` | The project's terms (P1 alert, notification, action, pair, open finding …) and the words to avoid |
 | `docs/agents/` | How coding agents use the issue tracker, triage labels and domain docs |
@@ -140,6 +159,8 @@ docker compose build cve-triage
 docker compose run --rm cve-triage       # prints the JSON summary, then the digest
 ```
 
+`.env.example` selects the plant, so this runs the lead demo on the main database. A normal run reads only the last days; for the known CVEs of all plant products run one baseline scan (it takes longer and uses more model calls): `docker compose run --rm -e TRIAGE_BASELINE=on cve-triage`. To run the bank as well, give it its own database first with `ops/create-estate-db.sh`, then set `CVE_INVENTORY` and `CVE_DB`: [plant estate](docs/cve-triage/plant-estate.md#one-database-per-estate).
+
 Scheduling on a Linux host with systemd: [docs/cve-triage/scheduling.md](docs/cve-triage/scheduling.md).
 
 ## Development
@@ -163,7 +184,7 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pyt
 | 2.2 | Dec 1 – 12 | Software factory: spec → agent-built PR → acceptance → human merge | Done |
 | 2.3 | Dec 14 – 27 | Eval set (≥15 cases) + CI | In progress |
 | 2.4 | Dec 28 – Jan 10, 2027 | Research/news digest + local assistant | |
-| 2.5 | Jan 11 – Jan 24 | Inbox/document triage with a human approval gate · synthetic plant (OT) estate as the lead demo for CVE triage | |
+| 2.5 | Jan 11 – Jan 24 | Inbox/document triage with a human approval gate · synthetic plant (OT) estate as the lead demo for CVE triage (built early; first results follow) | In progress |
 | 2.6 | Jan 25 – Feb 7 | Spec + skeleton for an industrial/OT document-intake template | |
 | 2.7 | Feb 8 – Feb 21 | Template v0.1 end to end | |
 

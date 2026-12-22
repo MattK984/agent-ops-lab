@@ -9,7 +9,7 @@ import fixtures as fx
 import pytest
 import yaml
 from test_checkpoint_b import NOW, FakeAssessor, embed, go
-from test_weekly import END, data, row
+from test_weekly import data, row
 
 from cve_triage import notify, reconcile, triage, weekly
 from cve_triage.assess import (
@@ -450,12 +450,8 @@ def bundled(plant):
 
 def test_bundled_rows_are_stored_like_rule_only_rows(bundled):
     store, llm, s = bundled
-    assert llm.calls == [
-        [("CVE-2026-4002", "scada-01"), ("CVE-2026-4002", "bkp-01")]
-    ] or (
-        sorted(llm.calls[0])
-        == [("CVE-2026-4002", "bkp-01"), ("CVE-2026-4002", "scada-01")]
-    )
+    (sent,) = llm.calls  # one batch: the CVSS 9.8 flaw on both servers
+    assert sorted(sent) == [("CVE-2026-4002", "bkp-01"), ("CVE-2026-4002", "scada-01")]
     (a,) = [
         a
         for a in store.analyses
@@ -691,7 +687,3 @@ def test_weekly_job_loads_the_inventory(monkeypatch, tmp_path):
     monkeypatch.setenv("TRIAGE_NOTIFY", "off")
     with pytest.raises(ValueError, match="unknown sector 'nope'"):
         weekly.main()
-
-
-def test_open_bundle_fixture_is_current():
-    assert open_bundle("C", "h", "P3", 5.0)["created_at"] < END

@@ -29,6 +29,6 @@ ruff and mypy versions are pinned in `pyproject.toml` (dev group only; the Docke
 
 ## Data and docs
 
-11. **Synthetic or public data only.** The estate is the fictional Musterbank (`inventory/bank-estate.yaml`). Nothing from an employer, customer or real host.
+11. **Synthetic or public data only.** Both estates are fictional: the plant Musterwerk (`inventory/plant-estate.yaml`) and the bank Musterbank (`inventory/bank-estate.yaml`). Nothing from an employer, customer or real host.
 12. **Docs match what runs.** A change to behaviour, settings, schema or scheduling updates the README and the matching file in `docs/cve-triage/` in the same change.
 13. **Small, named functions; plain errors.** No metaprogramming, no new global state. Errors and output in English, one message per line.
