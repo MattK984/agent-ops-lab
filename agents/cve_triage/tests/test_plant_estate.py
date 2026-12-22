@@ -99,7 +99,7 @@ def test_bank_host_hashes_prompt_and_schema(bank):
     assert {h.id: host_hash(host_facts(h.meta)) for h in bank.hosts} == BANK_HASHES
     assert profile_for(bank.sector) is BANK and BANK.prompt_version == "assess-v4"
     assert sha(BANK.system_prompt) == (
-        "ccc270b10fa2d0067c896a4bc2eb3593b784425f2ffce09931f60221550f7575"
+        "bd99b0d169a22e9b296ec330aeabea2fd40258ab5cd7a76999a7a6515b9cbdeb"
     )
     assert BANK.schema is Assessment
     assert sha(json.dumps(Assessment.model_json_schema(), sort_keys=True)) == (
@@ -107,7 +107,7 @@ def test_bank_host_hashes_prompt_and_schema(bank):
     )
     c01 = rebuild_candidate(load_frozen()[0]["inputs"])
     assert sha(json.dumps(build_prompt(c01))) == (
-        "2ee57b1ed0810cc646b6a8ffbd33075a4143d1aa718c5de9d8497e2ac274e994"
+        "437c3c3469b5ec63fb93b8e90e29086e46cf5446180bffa441cdd45d9ec685b0"
     )
 
 
@@ -135,7 +135,7 @@ def test_bank_run_matches_routes_and_digests(bank):
     )
     md = s["digest"].replace(s["langsmith_run_id"], "TRACE")
     assert "UTC · Musterbank AG (synthetic estate)\n" in md
-    assert sha(md) == "f229a0dea710a7a2ba19e50c40e049631672e9891031b197cfc6ca377cb6a58e"
+    assert sha(md) == "01432c41e0435d17c9ce6cce7f91e197158cb1b330aaab825890fdb8a9035e7d"
     b = triage.run(
         store,
         bank,
@@ -146,7 +146,7 @@ def test_bank_run_matches_routes_and_digests(bank):
         embedder=embed,
     )
     assert sha(b["digest"].replace(b["langsmith_run_id"], "TRACE")) == (
-        "dc686108e320c9da46d9a6d858e18d3fa060da3a6c975187a83b90a8dd1e95aa"
+        "1f884a5a5734ba62d6f5c3093c5801a8ddd651cb2609ab995ea63a694bb5a5df"
     )
     assert not {"estate", "baseline"} & set(s)
 

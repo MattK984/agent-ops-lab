@@ -11,6 +11,8 @@ in cve.cves (read in batches of BATCH ids, never kept in graph state):
                                                          (needs_review if the matcher still says so)
     open      affected, host hash differs from the       pair goes to `select` (re-assessed)
               newest fingerprint's "host"
+    open      affected, in KEV, but the newest       pair goes to `select` (re-assessed,
+              analysis is below P1 (PROJ-12)           every result for a KEV pair is P1)
     retired   affected again                             reopened, reason affected_again;
                                                          pair goes to `select` as new
     anything else                                        nothing
@@ -109,12 +111,17 @@ class Plan:
         default_factory=list
     )  # retired, affected by stored record
     reassess: list[Key] = field(default_factory=list)  # open, host facts changed
+    kev_restore: list[Key] = field(
+        default_factory=list
+    )  # open, in KEV, newest analysis below P1
     resume: list[Key] = field(
         default_factory=list
     )  # reopened earlier, not assessed since
     retired_keys: set[Key] = field(default_factory=set)  # every currently retired pair
     open_keys: set[Key] = field(default_factory=set)  # every currently open pair
-    matches: list[MatchResult] = field(default_factory=list)  # for reopen + reassess
+    matches: list[MatchResult] = field(
+        default_factory=list
+    )  # for the lists above but retire
     cves: dict[str, NormalizedCve] = field(default_factory=dict)  # for those matches
 
 
@@ -165,8 +172,12 @@ def plan(store: Store, inventory: Inventory, batch_size: int = BATCH) -> Plan:
                     meta = hosts[p["host_id"]].meta
                     if "host" in fp and fp["host"] != host_hash(host_facts(meta)):
                         out.reassess.append(key)
-                        out.matches += affected
-                        out.cves[cve_id] = n
+                    elif p["kev_below_p1"]:
+                        out.kev_restore.append(key)
+                    else:
+                        continue
+                    out.matches += affected
+                    out.cves[cve_id] = n
     return out
 
 
@@ -184,6 +195,7 @@ def empty_counts(checked: int = 0) -> dict[str, Any]:
         "retired": {r: 0 for r in RETIRE_REASONS},
         "reopened": 0,
         "host_changed": 0,
+        "kev_restored": 0,
     }
 
 
@@ -240,6 +252,7 @@ def merge(
     # every pair whose host facts changed, also when the NVD window brings its CVE (then the NVD
     # match is used, and select still sees the new host hash)
     counts["host_changed"] = len(p.reassess)
+    counts["kev_restored"] = len(p.kev_restore)
     return Merged(matches, normalized, events, counts)
 
 
@@ -249,6 +262,7 @@ def any_change(counts: dict[str, Any]) -> bool:
         sum(counts.get("retired", {}).values())
         or counts.get("reopened")
         or counts.get("host_changed")
+        or counts.get("kev_restored")
     )
 
 
@@ -283,6 +297,7 @@ def report(p: Plan) -> dict[str, Any]:
         counts["retired"][e["reason"]] += 1
     counts["reopened"] = len(p.reopen)
     counts["host_changed"] = len(p.reassess)
+    counts["kev_restored"] = len(p.kev_restore)
     pairs = (
         [
             {
@@ -300,6 +315,10 @@ def report(p: Plan) -> dict[str, Any]:
         + [
             {"action": "reassess", "cve_id": c, "host_id": h, "reason": "host_changed"}
             for c, h in p.reassess
+        ]
+        + [
+            {"action": "reassess", "cve_id": c, "host_id": h, "reason": "kev_below_p1"}
+            for c, h in p.kev_restore
         ]
         + [
             {

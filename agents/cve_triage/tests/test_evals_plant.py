@@ -103,7 +103,7 @@ def test_real_frozen_file_matches_the_cases_if_it_is_there():
 
 
 def test_frozen_line_has_ot_facts_and_version(frozen_line):
-    assert frozen_line["metadata"]["prompt_version"] == "assess-ot-v1"
+    assert frozen_line["metadata"]["prompt_version"] == "assess-ot-v2"
     assert frozen_line["inputs"]["host"]["purdue_level"] == 3
     facts = {k: v for k, v in frozen_line["inputs"].items() if k != "controls"}
     assert cases.prompt_facts(cases.rebuild_candidate(frozen_line["inputs"])) == facts

@@ -15,6 +15,9 @@ the floor. Raising is free; lowering is allowed by one level at most, and only
 when the model names a compensating control that the inventory lists for that
 host, verbatim.
 
+Exception (PROJ-12): a CVE in CISA KEV is never lowered. Whatever control is cited and however large
+the lowering, the priority goes back to the rule priority, which is always P1 for KEV.
+
 Three more checks (PROJ-9) run after the reject checks and never change the result above: they only
 flag the row for review (needs_review) and add a reason. A raise of 2+ levels above the floor, a URL in
 recommended_action (operator output then withholds the action), and cited_fields that name fields
@@ -57,6 +60,7 @@ _PLANNED_RE = re.compile(
     r"\b(?:maintenance\s+windows?|shutdown|vendor|approval|release)\b", re.IGNORECASE
 )
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
+KEV_REASON = "CVE is in CISA KEV: never lowered below P1"
 WINDOW_REASON = "recommended_action ignores the maintenance window: needs review"
 
 
@@ -116,6 +120,7 @@ def guard(
     input_fields: set[str] | None = None,
     ot: bool = False,
     patch_window: str | None = None,
+    kev: bool = False,
 ) -> GuardResult:
     """Check one LLM assessment (`output` has the Assessment fields) against the facts.
 
@@ -123,9 +128,10 @@ def guard(
     `input_fields`: field names (bare and dotted) that were in the prompt (assess.input_fields);
     None skips the cited-fields check.
     `ot`: plant profile; also checks the action against the host's `patch_window`.
+    `kev`: the CVE is in CISA KEV; any lowering is reset to the rule priority.
     """
     g = _existing_checks(
-        cve_id, host_id, rule, controls, output, error, allowed_cve_ids
+        cve_id, host_id, rule, controls, output, error, allowed_cve_ids, kev
     )
     if g.result == REJECTED:
         return g
@@ -190,8 +196,9 @@ def _existing_checks(
     output: Any | None,
     error: str | None,
     allowed_cve_ids: set[str] | None,
+    kev: bool,
 ) -> GuardResult:
-    """The guard before PROJ-9: identity, priority, rationale, CVE ids, lowering rules."""
+    """Every check that decides the result: identity, priority, rationale, CVE ids, lowering rules."""
 
     def reject(why: str) -> GuardResult:
         return GuardResult(rule, REJECTED, True, [why, f"rule priority {rule} stands"])
@@ -229,6 +236,10 @@ def _existing_checks(
             ["raised above rule floor" if delta < 0 else "agrees with rule floor"],
         )
 
+    if kev:
+        return GuardResult(
+            rule, CORRECTED, False, [KEV_REASON, f"reset to rule priority {rule}"]
+        )
     cited = getattr(output, "compensating_control", None) or ""
     valid = {_norm(c) for c in controls}
     if not cited.strip() or _norm(cited) not in valid:
