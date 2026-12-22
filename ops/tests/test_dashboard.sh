@@ -69,9 +69,12 @@ for args in "" "nope" "up plant" "down now" "build bank" "up bank x"; do
   check "usage for '$args'" '[[ $rc -eq 2 && "$out" == usage:* && ! -e "$T/argv" ]]'
 done
 
+DOCKER="$T/no-docker" run status
+check "no docker -> an error, not 'not running'" '[[ $rc -eq 1 && "$out" == "docker is not installed on this host" ]]'
+
 # --- up
 run up
-check "up starts and prints address and end" '[[ $rc -eq 0 && "$out" == *"http://100.101.102.103:4010"* && "$out" == *"stops by itself at "*"(109 min left)"* || "$out" == *"(110 min left)"* ]]'
+check "up starts and prints address and end" '[[ $rc -eq 0 && "$out" == *"http://100.101.102.103:4010"*"stops by itself at "*"("1[01][09]" min left)"* ]]'
 check "up binds to the Tailscale address, on the estate in .env" 'grep -qx "DASHBOARD_BIND=100.101.102.103 CVE_DB=plant_db CVE_INVENTORY=/app/inventory/plant-estate.yaml" "$T/up_env"'
 check "up starts only the dashboard and never builds or pulls" 'grep -q -- "--profile dashboard up -d --no-deps --no-build --pull never dashboard$" "$T/argv" && ! grep -q " build" "$T/argv"'
 rm "$T/argv"; run up

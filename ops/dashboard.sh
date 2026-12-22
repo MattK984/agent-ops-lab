@@ -200,15 +200,19 @@ down() {
   echo "stopped, peak memory $last_peak MiB"
 }
 
+# Without this, a missing docker would look like "not running"
+need_docker() { command -v "$DOCKER" >/dev/null || die "docker is not installed on this host"; }
+
 cd "$REPO_DIR"
 case "$#:${1:-}:${2:-}" in
-  1:grant: | 2:grant:bank) grant "${2:-}" ;;
+  1:grant: | 2:grant:bank) need_docker; grant "${2:-}" ;;
   1:build:)
+    need_docker
     refuse_if_busy
     compose build dashboard
     ;;
-  1:up: | 2:up:bank) up "${2:-}" ;;
-  1:status:) status ;;
-  1:down:) down ;;
+  1:up: | 2:up:bank) need_docker; up "${2:-}" ;;
+  1:status:) need_docker; status ;;
+  1:down:) need_docker; down ;;
   *) usage ;;
 esac
