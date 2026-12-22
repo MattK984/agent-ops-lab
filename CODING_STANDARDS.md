@@ -27,6 +27,16 @@ ruff and mypy versions are pinned in `pyproject.toml` (dev group only; the Docke
 9. **No network in tests.** NVD, Telegram and the model are faked (`httpx.MockTransport`, fake assessors). Postgres tests skip unless `TEST_DATABASE_URL` points at a throwaway database; when a change touches SQL, run them.
 10. **Exact values.** Assert on concrete priorities, counts and rendered text from the fixtures, not "roughly" or snapshot files nobody reads.
 
+## TypeScript (dashboard)
+
+Checks, from `dashboard/`: `npm run lint && npm run typecheck && npm test`.
+
+- **Strict, no `any`.** Rows get a type next to their query.
+- **SQL lives in `dashboard/src/db/` only,** always with parameters. Both data sources run the same queries.
+- **Database text is untrusted.** Render it as text, never with `dangerouslySetInnerHTML`. Text that must not be shown (rejected output, error text) is left out in the SQL, not on the page.
+- **Read-only.** No form, no server action, no route that takes input beyond checked `GET` parameters.
+- **Server-rendered.** No client component of our own; Next's last-resort error page is the only exception.
+
 ## Data and docs
 
 11. **Synthetic or public data only.** Both estates are fictional: the plant Musterwerk (`inventory/plant-estate.yaml`) and the bank Musterbank (`inventory/bank-estate.yaml`). Nothing from an employer, customer or real host.

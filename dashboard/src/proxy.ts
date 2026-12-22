@@ -4,12 +4,12 @@ import { databaseAnswers } from "@/db";
 const ASSET = /^\/_next\//;
 
 function policy(nonce: string): string {
-  // `next dev` needs eval for its error overlay; the built app does not.
-  const dev = process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : "";
+  // The tools of `next dev` need eval and inline styles. The built app gets the strict policy.
+  const dev = process.env.NODE_ENV === "development";
   return [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}'${dev}`,
-    `style-src 'self' 'nonce-${nonce}'`,
+    `script-src 'self' 'nonce-${nonce}'${dev ? " 'unsafe-eval'" : ""}`,
+    `style-src 'self' ${dev ? "'unsafe-inline'" : `'nonce-${nonce}'`}`,
     "img-src 'self'",
     "object-src 'none'",
     "base-uri 'none'",

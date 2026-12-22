@@ -9,6 +9,8 @@ const config: NextConfig = {
   outputFileTracingExcludes: {
     "/**": ["node_modules/@electric-sql/**", "seed/**", "design/**", "tests/**", "src/**"],
   },
+  // `npm run typecheck` covers the same and the tests. Twice would double the memory of the build.
+  typescript: { ignoreBuildErrors: true },
   poweredByHeader: false,
   devIndicators: false,
   // No image optimiser endpoint: the pages have no images.
