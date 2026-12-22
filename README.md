@@ -9,7 +9,8 @@ A working lab for running LangGraph agents in production on a small, shared serv
 > **Status, December 2026**
 > - **Automation #1, CVE triage,** runs daily on a small server and reports to the operator over Telegram (P1 alerts and a weekly digest). The lead demo is a fictional plant.
 > - **Evals and CI are in place:** 30 labelled test cases on two estates, and automated checks on every pull request.
-> - **New: [can the model stay on site?](docs/local-ai/README.md)** A 9B model on a laptop, tested on the same cases as the cloud model.
+> - **New: a [read-only dashboard](#dashboard)** shows what to contain now, where it sits in the plant and how each finding got its priority.
+> - **[Can the model stay on site?](docs/local-ai/README.md)** A 9B model on a laptop, tested on the same cases as the cloud model.
 > - **Next:** a research/news digest, then document triage with a human approval gate ([roadmap](#roadmap)).
 >
 > In this repo the systemd timers ship switched off (`AGENT_OPS_SCHEDULE=off`), so a clone sends nothing until you turn them on.
@@ -110,9 +111,13 @@ After the daily run, a P1 alert goes to the operator's Telegram chat when there 
 
 A small read-only page shows what to contain now, where it sits in the plant and how each finding got its priority.
 
-![Overview page of the dashboard: 63 findings to contain now, by priority, with the next steps](dashboard/design/overview.png)
+![Overview page: 65 findings to contain now, the open findings by priority, and the first six with their next step](docs/cve-triage/images/dashboard-overview.png)
 
-_The approved mockup; the counts in it are samples._
+| Where it sits: assets by Purdue level | Why it is P1: rule, model, guard, result |
+|---|---|
+| [![Assets page: the plant's 15 assets by Purdue level, with the findings of the OT firewall open](docs/cve-triage/images/dashboard-assets.png)](docs/cve-triage/images/dashboard-assets.png) | [![Finding page: CVE-2025-22226 on the virtualisation host, with the steps that led to P1](docs/cve-triage/images/dashboard-finding.png)](docs/cve-triage/images/dashboard-finding.png) |
+
+_Screenshots of the dashboard on the sample data: a real agent run on the fictional plant, plus a few made-up rows such as the Telegram message. Click a small one to enlarge it._
 
 - **It can't change anything:** it uses its own database role that can only read, and refuses to start with one that can write.
 - **It shows no rejected model output** and treats all database text as untrusted.
@@ -220,7 +225,7 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pyt
 
 - Postgres tests are skipped unless `TEST_DATABASE_URL` points at a throwaway database with the init script and migrations 002–007 applied.
 - `bash ops/tests/test_run_job.sh` runs on Linux only (it needs `flock`); on macOS, run it in a Linux container or on the VPS.
-- CI runs lint, typecheck, the offline tests, the Postgres tests (pgvector service container, all of them, including the `cve_agent` role tests) and the shell suite on every pull request and push to `main`.
+- CI runs lint, typecheck, the offline tests, the Postgres tests (pgvector service container, all of them, including the `cve_agent` role tests) and the shell suite on every pull request and push to `main`. The dashboard has its own workflow: lint, types, tests, build, its Postgres tests and its script.
 - Dashboard, from `dashboard/`: `npm run lint && npm run typecheck && npm test`; its script: `bash ops/tests/test_dashboard.sh`.
 - House rules: [CODING_STANDARDS.md](CODING_STANDARDS.md).
 
@@ -231,7 +236,7 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pyt
 | 2.1 | Nov 23 – Dec 1, 2026 | Stack, tracing and the CVE triage agent with scheduled Telegram delivery | Done |
 | 2.2 | Dec 1 – 12 | Software factory: spec → agent-built PR → acceptance → human merge | Done |
 | 2.3 | Dec 14 – 27 | Eval set + CI; also risk decisions, trust tiers and prompt-injection checks | Shipped |
-| 2.4 | Dec 28 – Jan 10, 2027 | Research/news digest + local assistant (assistant and [case study](docs/local-ai/README.md) done early, Dec 2026) | In progress |
+| 2.4 | Dec 28 – Jan 10, 2027 | Research/news digest + local assistant (assistant, [case study](docs/local-ai/README.md) and the [CVE dashboard](#dashboard) done early, Dec 2026) | In progress |
 | 2.5 | Jan 11 – Jan 24 | Inbox/document triage with a human approval gate · synthetic plant (OT) estate as the lead demo for CVE triage (plant estate done early, Dec 2026) | In progress |
 | 2.6 | Jan 25 – Feb 7 | Spec + skeleton for an industrial/OT document-intake template | |
 | 2.7 | Feb 8 – Feb 21 | Template v0.1 end to end | |
