@@ -97,7 +97,7 @@ BANK_HASHES = {
 
 def test_bank_host_hashes_prompt_and_schema(bank):
     assert {h.id: host_hash(host_facts(h.meta)) for h in bank.hosts} == BANK_HASHES
-    assert profile_for(bank.sector) is BANK and BANK.prompt_version == "assess-v3"
+    assert profile_for(bank.sector) is BANK and BANK.prompt_version == "assess-v4"
     assert sha(BANK.system_prompt) == (
         "ccc270b10fa2d0067c896a4bc2eb3593b784425f2ffce09931f60221550f7575"
     )
@@ -283,7 +283,7 @@ def test_ot_facts_only_where_the_inventory_has_them(plant):
 
 
 def test_ot_profile_prompt_version_and_schema():
-    assert profile_for("ot") is OT and OT.prompt_version == "assess-ot-v1"
+    assert profile_for("ot") is OT and OT.prompt_version == "assess-ot-v2"
     assert OT.system_prompt.startswith(
         "You are a vulnerability-management analyst for the plants of a manufacturer"
     )
@@ -392,8 +392,8 @@ def test_plant_run_flags_the_action_and_stores_the_ot_version(plant):
     (a,) = store.analyses
     assert a["needs_review"] and WINDOW_REASON in a["evidence"]["guard_reasons"]
     assert a["recommended_action"] == "Update the firmware now."
-    assert a["prompt_version"] == s["prompt_version"] == "assess-ot-v1"
-    assert "· prompt assess-ot-v1 ·" in s["digest"]
+    assert a["prompt_version"] == s["prompt_version"] == "assess-ot-v2"
+    assert "· prompt assess-ot-v2 ·" in s["digest"]
     assert "UTC · Musterwerk GmbH (synthetic estate)\n" in s["digest"]
 
 

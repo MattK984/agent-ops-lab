@@ -125,6 +125,7 @@ def test_host_removed_retires_its_pairs(base, tmp_path):
         "retired": {"host_removed": 1, "not_affected": 0, "needs_review": 0},
         "reopened": 0,
         "host_changed": 0,
+        "kev_restored": 0,
     }
     assert status(store)[DC] == "retired" and llm.calls == []
     assert s["stored_analyses"] == 0  # retiring writes no analysis
@@ -496,6 +497,7 @@ def test_dry_run_reports_and_writes_nothing(base, tmp_path, capsys):
         "retired": {"host_removed": 1, "not_affected": 0, "needs_review": 0},
         "reopened": 1,
         "host_changed": 1,
+        "kev_restored": 0,
         "pairs": [
             {
                 "action": "retire",

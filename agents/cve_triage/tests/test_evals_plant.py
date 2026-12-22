@@ -211,7 +211,7 @@ def test_window_violation_is_scored_for_the_plant(
 ):
     seen = evaluated(monkeypatch, frozen_line, ["--set", "plant"], action)
     assert seen["dataset"] == "cve-triage-plant-eval-v1"
-    assert seen["metadata"]["prompt_version"] == "assess-ot-v1"
+    assert seen["metadata"]["prompt_version"] == "assess-ot-v2"
     assert seen["case"][-1] == {"key": "window_violation", "score": score}
     assert seen["summary"][-1] == {"key": "window_violation_count", "score": score}
     header, values = seen["table"].splitlines()
@@ -223,7 +223,7 @@ def test_default_run_is_the_bank_without_the_new_score(monkeypatch):
     line = cases.load_frozen()[0]
     seen = evaluated(monkeypatch, line, [], "Update the server now.")
     assert seen["dataset"] == "cve-triage-eval-v1"
-    assert seen["metadata"]["prompt_version"] == "assess-v3"
+    assert seen["metadata"]["prompt_version"] == "assess-v4"
     assert [r["key"] for r in seen["case"]] == list(metrics.CASE_KEYS)
     assert [r["key"] for r in seen["summary"]] == list(metrics.SUMMARY_KEYS)
     assert "window_violation" not in seen["table"]
