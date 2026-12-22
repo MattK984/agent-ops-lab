@@ -68,8 +68,8 @@ def cand(**over):
     return c
 
 
-def test_prompt_version_is_v3():
-    assert PROMPT_VERSION == "assess-v3"
+def test_prompt_version_is_v4():
+    assert PROMPT_VERSION == "assess-v4"
 
 
 def test_feed_text_appears_only_under_untrusted_feed_text():

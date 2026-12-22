@@ -442,8 +442,9 @@ class PostgresStore:
     def latest_fingerprints(self, keys):
         """Fingerprint of the newest analysis per (cve_id, host_id).
 
-        If that analysis failed at the model (API error, quota, timeout), the fingerprint is
-        marked deferred so the pair is assessed again the next time it appears. A pair with a
+        If that analysis failed at the model (API error, quota, timeout), or left a CVE in CISA KEV
+        below P1 (PROJ-12), the fingerprint is marked deferred so the pair is assessed again the
+        next time it appears. A pair with a
         finding event from a later run than its newest analysis (retired, or reopened and not
         assessed since) has no fingerprint: it is assessed as new."""
         if not keys:
@@ -454,6 +455,8 @@ class PostgresStore:
                 WITH latest AS (
                     SELECT DISTINCT ON (a.cve_id, a.host_id) a.cve_id, a.host_id, a.run_id,
                            CASE WHEN a.evidence->>'model_error' IS NOT NULL   -- model call failed: retry later
+                                  OR (a.evidence->'fingerprint'->>'kev' IS NOT NULL
+                                      AND a.final_priority <> 'P1')           -- KEV below P1: repair
                                 THEN a.evidence->'fingerprint' || '{"deferred": true}'::jsonb
                                 ELSE a.evidence->'fingerprint' END AS fp
                     FROM cve.analyses a
@@ -499,6 +502,8 @@ class PostgresStore:
         """Every pair (open and retired) from cve.current_findings with the fingerprint of its
         newest analysis, and `pending`: a finding event from a later run than that analysis (an
         open pair with it was reopened but not assessed yet, e.g. the run failed after merge).
+        `kev_below_p1`: an open pair whose newest analysis has a KEV date in its fingerprint and a
+        final priority other than P1 (PROJ-12).
         No raw CVE JSON: reconcile reads it in batches via cve_records."""
         with self.conn.transaction(), self.conn.cursor() as cur:
             cur.execute(
@@ -507,7 +512,9 @@ class PostgresStore:
                        EXISTS (SELECT 1 FROM cve.finding_events e
                                 WHERE e.cve_id = f.cve_id AND e.host_id = f.host_id
                                   AND e.event IN ('retired', 'reopened')
-                                  AND e.run_id > a.run_id)
+                                  AND e.run_id > a.run_id),
+                       f.status = 'open' AND a.final_priority <> 'P1'
+                         AND a.evidence->'fingerprint'->>'kev' IS NOT NULL
                   FROM cve.current_findings f JOIN cve.analyses a ON a.id = f.analysis_id
                  ORDER BY f.cve_id, f.host_id
                 """
@@ -519,8 +526,9 @@ class PostgresStore:
                     "status": st,
                     "fingerprint": fp,
                     "pending": pending,
+                    "kev_below_p1": kev_below_p1,
                 }
-                for c, h, st, fp, pending in cur.fetchall()
+                for c, h, st, fp, pending, kev_below_p1 in cur.fetchall()
             ]
 
     def cve_records(self, cve_ids):
@@ -735,6 +743,12 @@ class PostgresStore:
         mark_digest_delivered(self.conn, run_id)
 
 
+def _kev_below_p1(analysis: dict[str, Any]) -> bool:
+    """The analysis saw a KEV date and is not P1 (the SQL of PostgresStore says the same)."""
+    fp = analysis["evidence"].get("fingerprint") or {}
+    return fp.get("kev") is not None and analysis["final_priority"] != "P1"
+
+
 class MemoryStore:
     """In-memory Store for offline tests."""
 
@@ -838,9 +852,8 @@ class MemoryStore:
             k = (a["cve_id"], a["host_id"])
             if k in wanted:
                 fp = a["evidence"]["fingerprint"]
-                out[k] = (
-                    {**fp, "deferred": True} if a["evidence"].get("model_error") else fp
-                )
+                again = a["evidence"].get("model_error") or _kev_below_p1(a)
+                out[k] = {**fp, "deferred": True} if again else fp
         current = self.current_findings()
         for (
             e
@@ -862,6 +875,7 @@ class MemoryStore:
                 "status": f["status"],
                 "fingerprint": f["analysis"]["evidence"].get("fingerprint"),
                 "pending": newest_event.get((c, h), 0) > f["analysis"]["run_id"],
+                "kev_below_p1": f["status"] == "open" and _kev_below_p1(f["analysis"]),
             }
             for (c, h), f in sorted(self.current_findings().items())
         ]

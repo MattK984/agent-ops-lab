@@ -103,7 +103,7 @@ def test_real_frozen_file_matches_the_cases_if_it_is_there():
 
 
 def test_frozen_line_has_ot_facts_and_version(frozen_line):
-    assert frozen_line["metadata"]["prompt_version"] == "assess-ot-v1"
+    assert frozen_line["metadata"]["prompt_version"] == "assess-ot-v2"
     assert frozen_line["inputs"]["host"]["purdue_level"] == 3
     facts = {k: v for k, v in frozen_line["inputs"].items() if k != "controls"}
     assert cases.prompt_facts(cases.rebuild_candidate(frozen_line["inputs"])) == facts
@@ -211,7 +211,7 @@ def test_window_violation_is_scored_for_the_plant(
 ):
     seen = evaluated(monkeypatch, frozen_line, ["--set", "plant"], action)
     assert seen["dataset"] == "cve-triage-plant-eval-v1"
-    assert seen["metadata"]["prompt_version"] == "assess-ot-v1"
+    assert seen["metadata"]["prompt_version"] == "assess-ot-v2"
     assert seen["case"][-1] == {"key": "window_violation", "score": score}
     assert seen["summary"][-1] == {"key": "window_violation_count", "score": score}
     header, values = seen["table"].splitlines()
@@ -223,7 +223,7 @@ def test_default_run_is_the_bank_without_the_new_score(monkeypatch):
     line = cases.load_frozen()[0]
     seen = evaluated(monkeypatch, line, [], "Update the server now.")
     assert seen["dataset"] == "cve-triage-eval-v1"
-    assert seen["metadata"]["prompt_version"] == "assess-v3"
+    assert seen["metadata"]["prompt_version"] == "assess-v4"
     assert [r["key"] for r in seen["case"]] == list(metrics.CASE_KEYS)
     assert [r["key"] for r in seen["summary"]] == list(metrics.SUMMARY_KEYS)
     assert "window_violation" not in seen["table"]

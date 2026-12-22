@@ -65,13 +65,13 @@ flowchart LR
   P --> D[digest]
 ```
 
-The split matters: **code decides *whether* a machine is affected; the model only helps decide *how urgent* it is.** The guard stops it from inventing findings or lowering a priority without a documented compensating control. A rejected answer never reaches the operator: alerts and digests show the rule priority and "model output rejected"; the raw answer is kept in the evidence for audit.
+The split matters: **code decides *whether* a machine is affected; the model only helps decide *how urgent* it is.** The guard stops it from inventing findings or lowering a priority without a documented compensating control. A CVE in CISA KEV (known exploited) always stays P1. A rejected answer never reaches the operator: alerts and digests show the rule priority and "model output rejected"; the raw answer is kept in the evidence for audit.
 
 ### How the four questions are answered today
 
 | Question | In this agent |
 |---|---|
-| Who approved it? | The agent takes no actions: it writes analyses and digests on the host and sends notifications to the operator's own Telegram chat in a fixed format, with no effect on other systems. Notifications need no approval; actions do, and the approval gate arrives with inbox triage in cycle 2.5. Priorities can only be lowered one level, and only by citing a compensating control listed for that host; otherwise the guard restores the rule priority |
+| Who approved it? | The agent takes no actions: it writes analyses and digests on the host and sends notifications to the operator's own Telegram chat in a fixed format, with no effect on other systems. Notifications need no approval; actions do, and the approval gate arrives with inbox triage in cycle 2.5. Priorities can only be lowered one level, and only by citing a compensating control listed for that host; otherwise the guard restores the rule priority. A CVE in CISA KEV is never lowered |
 | What happened? | Every run, match and analysis is in Postgres with model, prompt version, guard result and evidence. `cve.analyses` is append-only twice: no UPDATE/DELETE grant for the agent role **and** a trigger. Every run is traced in LangSmith |
 | Does it still work? | Offline test suite plus Postgres tests as owner and as the least-privilege role. Hand-check of proposed cases agreed 6/6. Two fixed eval sets (bank: 22 analyst-labelled cases plus 4 synthetic injection and recall-trust cases; plant: 8 analyst-labelled cases) with an offline harness that scores the rule priority and the model, with and without recall, on the same frozen inputs ([evals](docs/cve-triage/evals.md)); CI runs the lint, typecheck, offline, Postgres and shell suites on every pull request and push to `main`, and of the eval only checks the `rules` arm against its pinned v1 numbers (the model arms are run by hand) |
 | What does it cost? | Tokens per run are stored on `cve.runs`; with a price set in `.env`, cost in USD too. Hard cap of 40 model calls per run, most urgent first |

@@ -112,13 +112,16 @@ def reconcile_line(rc: dict[str, Any] | None) -> str | None:
         return None
     retired = rc.get("retired") or {}
     total = sum(retired.values())
-    if not (total or rc.get("reopened") or rc.get("host_changed")):
+    kev_restored = rc.get("kev_restored", 0)
+    if not (total or rc.get("reopened") or rc.get("host_changed") or kev_restored):
         return None
     return (
         f"| Current state (reconcile, {rc.get('checked', 0)} pairs checked) | retired {total}"
         f" (host removed {retired.get('host_removed', 0)} · not affected {retired.get('not_affected', 0)}"
         f" · needs review {retired.get('needs_review', 0)}) · reopened {rc.get('reopened', 0)}"
-        f" · host facts changed {rc.get('host_changed', 0)} |"
+        f" · host facts changed {rc.get('host_changed', 0)}"
+        + (f" · KEV back to P1: {kev_restored}" if kev_restored else "")
+        + " |"
     )
 
 

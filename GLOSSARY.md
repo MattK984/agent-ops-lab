@@ -61,7 +61,7 @@ The priority set deterministically from CVSS, KEV and host facts, before any mod
 _Avoid_: base priority, default priority
 
 **Guard**:
-The hard rules that check a model assessment and restore the rule priority when it breaks them; three more checks, and a fourth for a plant (ignored maintenance window), only flag a suspicious answer for review (see flagged row).
+The hard rules that check a model assessment and restore the rule priority when it breaks them, and keep a CVE in CISA KEV at P1; three more checks, and a fourth for a plant (ignored maintenance window), only flag a suspicious answer for review (see flagged row).
 _Avoid_: validator, filter
 
 **Deferred pair**:

@@ -235,6 +235,7 @@ def model_target(
             input_fields=input_fields(prompt_facts(c)),
             ot=profile is OT,
             patch_window=c.host.get("patch_window"),
+            kev=bool(c.cve.get("kev_added")),
         )
         return {
             "final_priority": g.final_priority,
