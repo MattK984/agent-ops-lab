@@ -6,7 +6,13 @@
 
 A working lab for running LangGraph agents in production on a small, shared server: human approval before actions, an audit trail, evals and tracing in LangSmith, and a known cost per completed task. Built in the open, on synthetic or public data only.
 
-> Status: **Automation #1 (CVE triage) runs daily on the VPS and delivers to the operator over Telegram** (P1 alerts and a weekly digest). In this repo the systemd timers ship switched off (`AGENT_OPS_SCHEDULE=off`), so a clone sends nothing until you turn them on. Next: eval set + CI (cycle 2.3, in progress; see [Roadmap](#roadmap)).
+> **Status, December 2026**
+> - **Automation #1, CVE triage,** runs daily on a small server and reports to the operator over Telegram (P1 alerts and a weekly digest). The lead demo is a fictional plant.
+> - **Evals and CI are in place:** 30 labelled test cases on two estates, and automated checks on every pull request.
+> - **New: [can the model stay on site?](docs/local-ai/README.md)** A 9B model on a laptop, tested on the same cases as the cloud model.
+> - **Next:** a research/news digest, then document triage with a human approval gate ([roadmap](#roadmap)).
+>
+> In this repo the systemd timers ship switched off (`AGENT_OPS_SCHEDULE=off`), so a clone sends nothing until you turn them on.
 
 ## Why this matters for operators of critical systems
 
@@ -67,7 +73,7 @@ The split matters: **code decides *whether* a machine is affected; the model onl
 |---|---|
 | Who approved it? | The agent takes no actions: it writes analyses and digests on the host and sends notifications to the operator's own Telegram chat in a fixed format, with no effect on other systems. Notifications need no approval; actions do, and the approval gate arrives with inbox triage in cycle 2.5. Priorities can only be lowered one level, and only by citing a compensating control listed for that host; otherwise the guard restores the rule priority |
 | What happened? | Every run, match and analysis is in Postgres with model, prompt version, guard result and evidence. `cve.analyses` is append-only twice: no UPDATE/DELETE grant for the agent role **and** a trigger. Every run is traced in LangSmith |
-| Does it still work? | Offline test suite plus Postgres tests as owner and as the least-privilege role. Hand-check of proposed cases agreed 6/6. Fixed eval set of 22 analyst-labelled cases plus 4 synthetic injection and recall-trust cases (v2) with an offline harness that scores the rule priority and the model, with and without recall, on the same frozen inputs ([evals](docs/cve-triage/evals.md)); CI runs the lint, typecheck, offline, Postgres and shell suites on every pull request and push to `main`, and of the eval only checks the `rules` arm against its pinned v1 numbers (the model arms are run by hand) |
+| Does it still work? | Offline test suite plus Postgres tests as owner and as the least-privilege role. Hand-check of proposed cases agreed 6/6. Two fixed eval sets (bank: 22 analyst-labelled cases plus 4 synthetic injection and recall-trust cases; plant: 8 analyst-labelled cases) with an offline harness that scores the rule priority and the model, with and without recall, on the same frozen inputs ([evals](docs/cve-triage/evals.md)); CI runs the lint, typecheck, offline, Postgres and shell suites on every pull request and push to `main`, and of the eval only checks the `rules` arm against its pinned v1 numbers (the model arms are run by hand) |
 | What does it cost? | Tokens per run are stored on `cve.runs`; with a price set in `.env`, cost in USD too. Hard cap of 40 model calls per run, most urgent first |
 
 ### What leaves the host
@@ -100,9 +106,23 @@ After the daily run, a P1 alert goes to the operator's Telegram chat when there 
 
 **Evals:** 22 analyst-labelled cases plus 4 synthetic ones (v2: prompt injection, recall trust), three arms (`rules`, `model-no-recall`, `model-recall`), deterministic metrics such as missed P1s and cost per correct case: [evals](docs/cve-triage/evals.md); first results: [evals → Results](docs/cve-triage/evals.md#results). A plant set with 8 analyst-labelled cases uses the same harness (`--set plant`).
 
-**Local AI:** the same cases with a 9B model on a laptop, so the model call stays on site. It missed no P1, but on the plant only because the guard set two back, and it narrowly failed the pass mark there: [case study](docs/local-ai/README.md).
+Details: [plant estate](docs/cve-triage/plant-estate.md) · [product brief](docs/cve-triage/product-brief.md) · [checkpoint A runbook](docs/cve-triage/checkpoint-a.md) · [checkpoint B runbook](docs/cve-triage/checkpoint-b.md) · [scheduling](docs/cve-triage/scheduling.md) · [evals](docs/cve-triage/evals.md) · [current findings](docs/cve-triage/current-state.md) · [risk decisions and "why is this still open?"](docs/cve-triage/decisions.md) · [trust tiers and prompt injection](docs/cve-triage/trust.md).
 
-Details: [plant estate](docs/cve-triage/plant-estate.md) · [product brief](docs/cve-triage/product-brief.md) · [checkpoint A runbook](docs/cve-triage/checkpoint-a.md) · [checkpoint B runbook](docs/cve-triage/checkpoint-b.md) · [scheduling](docs/cve-triage/scheduling.md) · [evals](docs/cve-triage/evals.md) · [current findings](docs/cve-triage/current-state.md).
+## Local AI: can the model stay on site?
+
+In a plant, the data often may not leave. So the triage cases also ran with Qwen 3.5 9B on a 16 GB laptop, next to the cloud model:
+
+| Plant cases, 3 passes (24 answers) | Missed P1 (of 12) | Unjustified downgrades | Agreement with the analyst | Median time per case |
+|---|---|---|---|---|
+| Rules only | 3 | 6 | 15/24 | 0 s |
+| Claude Haiku 5.5 (cloud) | 0 | 0 | 19/24 | 3.0 s |
+| Qwen 3.5 9B (local) | 0 | 1 | 16/24 | 17.9 s |
+
+- **It narrowly failed the pass mark,** which allowed no unjustified downgrade.
+- **The guard made the difference:** the local model rated two P1 cases too low, once each, and the guard set both back to P1.
+- **It is a test, not a production option yet.** The daily job uses the cloud model and refuses the local one.
+
+The same model also answers questions about private notes, fully offline: 8 of 10 right. Numbers, limits and setup: [case study](docs/local-ai/README.md).
 
 ## What's here
 
@@ -122,7 +142,7 @@ Details: [plant estate](docs/cve-triage/plant-estate.md) · [product brief](docs
 | `agents/cve_triage/inventory/bank-estate.yaml` | Synthetic IT estate of a fictional bank (8 hosts). It is the frozen estate behind the first eval set |
 | `ops/` | systemd timer + generic job unit, `run-job.sh` (allow-listed jobs, kill switch, host-wide lock), `schedule.sh on/off/status`, `create-estate-db.sh` (one database per estate), offline tests |
 | `agents/cve_triage/src/cve_triage/evals/` | Offline eval harness: labelled cases (`data/cases.yaml`, `data/cases-plant.yaml`), `freeze`, `sync`, `run` |
-| `docs/cve-triage/` | Plant estate, product brief, setup, checkpoint A and B runbooks, scheduling, evals |
+| `docs/cve-triage/` | Plant estate, product brief, setup, checkpoint A and B runbooks, scheduling, evals, current findings, decisions, trust |
 | `docs/local-ai/` | Case study: a 9B model on a laptop, as the triage model and as an assistant for private notes |
 | `CODING_STANDARDS.md` | Judgement rules for people and coding agents working on this repo |
 | `GLOSSARY.md` | The project's terms (P1 alert, notification, action, pair, open finding …) and the words to avoid |
@@ -193,15 +213,15 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pyt
 |---|---|---|---|
 | 2.1 | Nov 23 – Dec 1, 2026 | Stack, tracing and the CVE triage agent with scheduled Telegram delivery | Done |
 | 2.2 | Dec 1 – 12 | Software factory: spec → agent-built PR → acceptance → human merge | Done |
-| 2.3 | Dec 14 – 27 | Eval set (≥15 cases) + CI | In progress |
-| 2.4 | Dec 28 – Jan 10, 2027 | Research/news digest + local assistant | |
+| 2.3 | Dec 14 – 27 | Eval set + CI; also risk decisions, trust tiers and prompt-injection checks | Shipped |
+| 2.4 | Dec 28 – Jan 10, 2027 | Research/news digest + local assistant (assistant and [case study](docs/local-ai/README.md) done early, Dec 2026) | In progress |
 | 2.5 | Jan 11 – Jan 24 | Inbox/document triage with a human approval gate · synthetic plant (OT) estate as the lead demo for CVE triage (plant estate done early, Dec 2026) | In progress |
 | 2.6 | Jan 25 – Feb 7 | Spec + skeleton for an industrial/OT document-intake template | |
 | 2.7 | Feb 8 – Feb 21 | Template v0.1 end to end | |
 
 ## Stack
 
-LangGraph (Python) · LangSmith · Postgres 17 + pgvector · fastembed (local embeddings) · Docker Compose · systemd timers · a single small VPS behind Tailscale.
+LangGraph (Python) · LangSmith · Postgres 17 + pgvector · fastembed (local embeddings) · Ollama (local model tests) · Docker Compose · systemd timers · a single small VPS behind Tailscale.
 
 ## About
 

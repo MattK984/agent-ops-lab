@@ -168,7 +168,8 @@ Three settings cost the most time, in case they save you some:
 
 ## Why Ollama on a laptop
 
-- **Not the server.** The agent's server has 4 GB of memory. The loaded model alone needs 5.7 GB.
+- **Not the server.** The agent's server has 8 GB of memory, shared with other workloads. The loaded model alone
+  needs 5.7 GB.
 - **Not QVAC.** Tether's local AI toolkit uses an engine from the same llama.cpp family, so I expected no speed
   gain. It is also younger and can fetch models from peers, which is hard to square with a strict outbound
   allowlist. I assessed it on paper and did not benchmark it.
