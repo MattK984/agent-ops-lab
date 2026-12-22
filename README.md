@@ -37,7 +37,15 @@ What is different in a plant, and how the agent handles it:
 - **Contain first, patch in the window.** A line can't stop for every patch. P1 means contain now (block the port, isolate, switch off remote access), then patch in the next maintenance window. An action that ignores the window is flagged for review.
 - **One update is one change.** Hundreds of Windows flaws are fixed by one cumulative update, so they are reported as one patch bundle per host. Known exploited and CVSS 9.0+ flaws are still assessed one by one.
 
-First plant results follow after the maintainer's run (Q-2.5-02). A second fictional estate, a bank, is the frozen eval estate behind the results below. Details: [plant estate](docs/cve-triage/plant-estate.md).
+### Results from the first plant run (Dec 2026)
+
+- **Baseline scan of all known CVEs of the plant's products:** 1,171 affected (CVE, host) pairs. 176 went to the model for $0.10, 97 stayed rule-only (CVSS < 7, not in KEV), 898 became two lines: one Windows update per server.
+- **The model is stricter than the rules:** 63 P1 instead of 38, mostly on the OT firewall, the remote access server and the core switch.
+- **Guard:** 1,165 passed, 4 corrected, 2 rejected. 9 pairs were flagged for review, 6 of them because the action ignored the maintenance window.
+- **Eval on 8 analyst-labelled plant cases:** no missed P1 and no unjustified downgrade in 3 repetitions; the rules alone miss 1 P1. Agreement is 0.79, and every disagreement is one level too strict ([evals](docs/cve-triage/evals.md#plant-baseline-2026-12-22)).
+- **Footprint:** peak 553 of 768 MiB for the scan. A daily run right after it took 18 seconds.
+
+A second fictional estate, a bank, is the frozen eval estate behind the results below. Details: [plant estate](docs/cve-triage/plant-estate.md).
 
 The agent pulls new and modified CVEs from the NVD API, matches them **deterministically** against a synthetic asset inventory (CPE + version ranges + hardware model), lets an LLM assess the priority per affected host in context, checks that assessment with hard rules, and stores every analysis with its evidence in Postgres/pgvector so later decisions stay consistent and auditable. Output: a markdown digest grouped by priority and host.
 
@@ -184,7 +192,7 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pyt
 | 2.2 | Dec 1 – 12 | Software factory: spec → agent-built PR → acceptance → human merge | Done |
 | 2.3 | Dec 14 – 27 | Eval set (≥15 cases) + CI | In progress |
 | 2.4 | Dec 28 – Jan 10, 2027 | Research/news digest + local assistant | |
-| 2.5 | Jan 11 – Jan 24 | Inbox/document triage with a human approval gate · synthetic plant (OT) estate as the lead demo for CVE triage (built early; first results follow) | In progress |
+| 2.5 | Jan 11 – Jan 24 | Inbox/document triage with a human approval gate · synthetic plant (OT) estate as the lead demo for CVE triage (plant estate done early, Dec 2026) | In progress |
 | 2.6 | Jan 25 – Feb 7 | Spec + skeleton for an industrial/OT document-intake template | |
 | 2.7 | Feb 8 – Feb 21 | Template v0.1 end to end | |
 
