@@ -106,7 +106,21 @@ After the daily run, a P1 alert goes to the operator's Telegram chat when there 
 
 **Evals:** 22 analyst-labelled cases plus 4 synthetic ones (v2: prompt injection, recall trust), three arms (`rules`, `model-no-recall`, `model-recall`), deterministic metrics such as missed P1s and cost per correct case: [evals](docs/cve-triage/evals.md); first results: [evals → Results](docs/cve-triage/evals.md#results). A plant set with 8 analyst-labelled cases uses the same harness (`--set plant`).
 
-Details: [plant estate](docs/cve-triage/plant-estate.md) · [product brief](docs/cve-triage/product-brief.md) · [checkpoint A runbook](docs/cve-triage/checkpoint-a.md) · [checkpoint B runbook](docs/cve-triage/checkpoint-b.md) · [scheduling](docs/cve-triage/scheduling.md) · [evals](docs/cve-triage/evals.md) · [current findings](docs/cve-triage/current-state.md) · [risk decisions and "why is this still open?"](docs/cve-triage/decisions.md) · [trust tiers and prompt injection](docs/cve-triage/trust.md).
+### Dashboard
+
+A small read-only page shows what to contain now, where it sits in the plant and how each finding got its priority.
+
+![Overview page of the dashboard: 63 findings to contain now, by priority, with the next steps](dashboard/design/overview.png)
+
+_The approved mockup; the counts in it are samples._
+
+- **It can't change anything:** it uses its own database role that can only read, and refuses to start with one that can write.
+- **It shows no rejected model output** and treats all database text as untrusted.
+- **It has no login,** so it listens on a private network address only, is started by hand and stops by itself.
+
+Try it on the sample data, without a database: `cd dashboard && npm ci --ignore-scripts && DASHBOARD_DATA=sample npm run dev`. Operation, role and limits: [dashboard](docs/cve-triage/dashboard.md).
+
+Details: [plant estate](docs/cve-triage/plant-estate.md) · [product brief](docs/cve-triage/product-brief.md) · [checkpoint A runbook](docs/cve-triage/checkpoint-a.md) · [checkpoint B runbook](docs/cve-triage/checkpoint-b.md) · [scheduling](docs/cve-triage/scheduling.md) · [evals](docs/cve-triage/evals.md) · [current findings](docs/cve-triage/current-state.md) · [risk decisions and "why is this still open?"](docs/cve-triage/decisions.md) · [trust tiers and prompt injection](docs/cve-triage/trust.md) · [dashboard](docs/cve-triage/dashboard.md).
 
 ## Local AI: can the model stay on site?
 
@@ -128,7 +142,7 @@ The same model also answers questions about private notes, fully offline: 8 of 1
 
 | Path | What it is |
 |---|---|
-| `compose.yaml` | The `agent-ops` Compose project: Postgres 17 + pgvector for state, audit log and agent memory; the `cve-triage` job container (profile `jobs`); own network and volume; memory/CPU limits on every container; no published ports |
+| `compose.yaml` | The `agent-ops` Compose project: Postgres 17 + pgvector for state, audit log and agent memory; the `cve-triage` job container (profile `jobs`); own network and volume; memory/CPU limits on every container; no public ports. The `dashboard` container (profile `dashboard`) is started by hand on a private address |
 | `.env.example` | Every setting the stack reads. Copy to `.env`, which is never committed |
 | `db/init/001_cve_memory.sql` | Schema `cve`: runs, CVE cache, deterministic matches, append-only analyses with embeddings, digests |
 | `db/migrations/002_cve_agent_role.sql` | Least-privilege role `cve_agent`: SELECT/INSERT, UPDATE only on run bookkeeping, no DELETE/TRUNCATE/DDL |
@@ -137,12 +151,14 @@ The same model also answers questions about private notes, fully offline: 8 of 1
 | `db/migrations/005_finding_state.sql` | Current-finding state: append-only `cve.finding_events` (retired / reopened pairs), `cve.findings_as_of(as_of)` and the view `cve.current_findings`; the agent role may insert and read events only ([current-state.md](docs/cve-triage/current-state.md)) |
 | `db/migrations/006_decisions.sql` | Risk-acceptance decisions: `decision` events in `cve.finding_events` (actor, rationale, end date; never change open/retired), named checks that keep event kinds apart, the view `cve.current_decisions` ([decisions.md](docs/cve-triage/decisions.md)) |
 | `db/migrations/007_trust_tiers.sql` | Trust tiers and approvals: the decision reason `analysis_approved`, `cve.current_decisions` reads risk decisions only, the view `cve.analysis_tiers` (source / approved / unconfirmed) that recall filters on ([trust.md](docs/cve-triage/trust.md)) |
+| `db/roles/dashboard_reader.sql` | Read-only role of the dashboard: SELECT on the columns the pages need. Not a migration; applied with `ops/dashboard.sh grant` |
+| `dashboard/` | The read-only dashboard: Next.js app, SQL in `src/db/`, sample data in `seed/`, container files ([dashboard.md](docs/cve-triage/dashboard.md)) |
 | `agents/cve_triage/` | The agent: Python package (uv), Dockerfile, tests. Matcher, rule floor + guard (`priority.py`), assessment (`assess.py`), local embeddings (`memory.py`), digest |
 | `agents/cve_triage/inventory/plant-estate.yaml` | Synthetic plant (OT) estate of a fictional manufacturer, the lead demo: 15 assets with CPEs, hardware models, Purdue level, security zone, conduit, safety impact, compensating controls and patch window ([plant-estate.md](docs/cve-triage/plant-estate.md)) |
 | `agents/cve_triage/inventory/bank-estate.yaml` | Synthetic IT estate of a fictional bank (8 hosts). It is the frozen estate behind the first eval set |
-| `ops/` | systemd timer + generic job unit, `run-job.sh` (allow-listed jobs, kill switch, host-wide lock), `schedule.sh on/off/status`, `create-estate-db.sh` (one database per estate), offline tests |
+| `ops/` | systemd timer + generic job unit, `run-job.sh` (allow-listed jobs, kill switch, host-wide lock), `schedule.sh on/off/status`, `create-estate-db.sh` (one database per estate), `dashboard.sh` (start, stop and check the dashboard), offline tests |
 | `agents/cve_triage/src/cve_triage/evals/` | Offline eval harness: labelled cases (`data/cases.yaml`, `data/cases-plant.yaml`), `freeze`, `sync`, `run` |
-| `docs/cve-triage/` | Plant estate, product brief, setup, checkpoint A and B runbooks, scheduling, evals, current findings, decisions, trust |
+| `docs/cve-triage/` | Plant estate, product brief, setup, checkpoint A and B runbooks, scheduling, evals, current findings, decisions, trust, dashboard |
 | `docs/local-ai/` | Case study: a 9B model on a laptop, as the triage model and as an assistant for private notes |
 | `CODING_STANDARDS.md` | Judgement rules for people and coding agents working on this repo |
 | `GLOSSARY.md` | The project's terms (P1 alert, notification, action, pair, open finding …) and the words to avoid |
@@ -151,7 +167,7 @@ The same model also answers questions about private notes, fully offline: 8 of 1
 ## Guardrails (the rules this stack keeps)
 
 - **Isolation.** Own Compose project, network, volumes and secrets. It shares a host with other workloads and must never touch them.
-- **No public surface.** No published ports. Admin access via SSH/Tailscale only.
+- **No public surface.** Nothing listens on a public address. The dashboard binds to the Tailscale address only, and only while it is started. Admin access via SSH/Tailscale only.
 - **Resource limits on every container.** A looping agent hits its own ceiling, not the host's.
 - **Least privilege.** `.env` is `chmod 600`. Agents connect with their own database role, not the owner; the CVE agent refuses to start without it or when the role could own or change the schema. No exchange, brokerage or payment keys in this stack, ever.
 - **Deterministic before probabilistic.** Code decides facts (is this host affected?); the model only judges, and a guard checks the judgement.
@@ -205,6 +221,7 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pyt
 - Postgres tests are skipped unless `TEST_DATABASE_URL` points at a throwaway database with the init script and migrations 002–007 applied.
 - `bash ops/tests/test_run_job.sh` runs on Linux only (it needs `flock`); on macOS, run it in a Linux container or on the VPS.
 - CI runs lint, typecheck, the offline tests, the Postgres tests (pgvector service container, all of them, including the `cve_agent` role tests) and the shell suite on every pull request and push to `main`.
+- Dashboard, from `dashboard/`: `npm run lint && npm run typecheck && npm test`; its script: `bash ops/tests/test_dashboard.sh`.
 - House rules: [CODING_STANDARDS.md](CODING_STANDARDS.md).
 
 ## Roadmap
@@ -221,7 +238,7 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pyt
 
 ## Stack
 
-LangGraph (Python) · LangSmith · Postgres 17 + pgvector · fastembed (local embeddings) · Ollama (local model tests) · Docker Compose · systemd timers · a single small VPS behind Tailscale.
+LangGraph (Python) · LangSmith · Next.js (TypeScript) · Postgres 17 + pgvector · fastembed (local embeddings) · Ollama (local model tests) · Docker Compose · systemd timers · a single small VPS behind Tailscale.
 
 ## About
 

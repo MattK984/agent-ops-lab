@@ -42,6 +42,14 @@ _Avoid_: industry, mode
 A product whose flaws the vendor fixes in one cumulative update (inventory key `patch_bundle`). Its flaws outside KEV with a known CVSS below 9.0 are reported as one change per host.
 _Avoid_: patch group, rollup
 
+**Bundled finding**:
+An open finding that a patch bundle fixes (`route = 'bundle'`). Counted apart from the findings handled one by one.
+_Avoid_: grouped finding, Windows finding
+
+**Sample data**:
+The committed export of a real agent run on the fictional plant (`dashboard/seed/plant.jsonl`) plus a few made-up rows (`demo.jsonl`). The dashboard shows it without a database and says so in its header.
+_Avoid_: test data, mock data, demo database
+
 **Baseline scan**:
 A one-time run that reads the known CVEs of the inventory's products, not only a time window (`TRIAGE_BASELINE=on`).
 _Avoid_: full scan, initial import, vulnerability scan (no real machine is scanned)
