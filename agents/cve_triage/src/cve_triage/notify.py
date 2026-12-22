@@ -115,10 +115,12 @@ def daily_alert(summary: dict[str, Any]) -> str:
     p1 = s.get("p1") or []
     a = s.get("assessment") or {}
     prio = s.get("final_priority") or {}
+    # only an OT estate puts its name in the summary (PROJ-11)
+    title = "CVE triage" + (f" · {_e(s['estate'])}" if s.get("estate") else "")
     head = (
-        f"🔴 <b>CVE triage · {len(p1)} new P1</b>"
+        f"🔴 <b>{title} · {len(p1)} new P1</b>"
         if p1
-        else "🟢 <b>CVE triage · no new P1</b>"
+        else f"🟢 <b>{title} · no new P1</b>"
     )
     lines = [
         head,
@@ -173,7 +175,9 @@ def daily_alert(summary: dict[str, Any]) -> str:
     )
     lines.append(
         f"Model {_e(a.get('llm', 0))} · rule only {_e(a.get('rule-only', 0))} · "
-        f"deferred {_e(a.get('cap', 0))} · guard {_e(guard)}"
+        f"deferred {_e(a.get('cap', 0))} · "
+        + (f"patch bundle {_e(a['bundle'])} · " if a.get("bundle") else "")
+        + f"guard {_e(guard)}"
     )
     bp = s.get("backlog_pass")
     if bp:

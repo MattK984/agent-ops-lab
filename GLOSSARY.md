@@ -1,6 +1,6 @@
 # agent-ops-lab
 
-AI automations for settings where mistakes are expensive. Automation #1 triages CVEs against a synthetic asset estate (today a fictional bank, the frozen eval estate; a fictional plant follows) and tells the operator what needs attention.
+AI automations for settings where mistakes are expensive. Automation #1 triages CVEs against a synthetic asset estate (a fictional plant, the lead demo, or a fictional bank, the frozen eval estate) and tells the operator what needs attention.
 
 ## Outgoing messages
 
@@ -28,6 +28,28 @@ _Avoid_: message, outbox entry
 An effect outside the system beyond informing the operator, such as writing to another system or contacting a third party; requires human approval. Notifications to the operator are not actions.
 _Avoid_: side effect
 
+## Estates
+
+**Estate**:
+One inventory file with its own database. Today: bank and plant, both fictional. See docs/cve-triage/plant-estate.md.
+_Avoid_: tenant, environment, site
+
+**Sector**:
+The top-level inventory key `sector`. `ot` selects the plant profile (prompt, host facts, guard check); absent means the bank profile.
+_Avoid_: industry, mode
+
+**Patch bundle**:
+A product whose flaws the vendor fixes in one cumulative update (inventory key `patch_bundle`). Its flaws outside KEV with a known CVSS below 9.0 are reported as one change per host.
+_Avoid_: patch group, rollup
+
+**Baseline scan**:
+A one-time run that reads the known CVEs of the inventory's products, not only a time window (`TRIAGE_BASELINE=on`).
+_Avoid_: full scan, initial import, vulnerability scan (no real machine is scanned)
+
+**Contain**:
+A step that reduces exposure without changing the asset: block a port, isolate it, switch off remote access. For a plant, P1 means contain now, then patch in the next window.
+_Avoid_: fix, mitigate (as a synonym for patching)
+
 ## Triage
 
 **Pair**:
@@ -39,7 +61,7 @@ The priority set deterministically from CVSS, KEV and host facts, before any mod
 _Avoid_: base priority, default priority
 
 **Guard**:
-The hard rules that check a model assessment and restore the rule priority when it breaks them; three more checks only flag a suspicious answer for review (PROJ-9, see flagged row).
+The hard rules that check a model assessment and restore the rule priority when it breaks them; three more checks, and a fourth for a plant (ignored maintenance window), only flag a suspicious answer for review (see flagged row).
 _Avoid_: validator, filter
 
 **Deferred pair**:
@@ -79,7 +101,7 @@ The third-party text of a CVE in the prompt: the NVD `description` and the KEV `
 _Avoid_: CVE facts (for this text), trusted description
 
 **Flagged row**:
-An analysis with `needs_review = true`: the guard or the cap asks a person to look at it (a raise of 2+ levels, a URL in the action, unknown cited fields, a rejected answer, a deferred pair). Never recalled unless approved.
+An analysis with `needs_review = true`: the guard or the cap asks a person to look at it (a raise of 2+ levels, a URL in the action, unknown cited fields, an ignored maintenance window, a rejected answer, a deferred pair). Never recalled unless approved.
 _Avoid_: suspicious row, quarantined
 
 **Trust tier**:
@@ -97,7 +119,7 @@ _Avoid_: ranking, priority (for recall)
 ## Evals
 
 **Eval case**:
-One pair with the analyst's priority label and a one-line reason, kept in `cases.yaml`; the label is ground truth and never comes from model output.
+One pair with the analyst's priority label and a one-line reason, kept in `cases.yaml` (bank) or `cases-plant.yaml` (plant); the label is ground truth and never comes from model output.
 _Avoid_: test case, sample
 
 **Eval approvals file**:

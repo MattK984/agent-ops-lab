@@ -19,6 +19,8 @@ Three more checks (PROJ-9) run after the reject checks and never change the resu
 flag the row for review (needs_review) and add a reason. A raise of 2+ levels above the floor, a URL in
 recommended_action (operator output then withholds the action), and cited_fields that name fields
 that were not in the input. See docs/cve-triage/trust.md.
+
+For a plant (`ot=True`, PROJ-11) one more flag-only check: an action that ignores the maintenance window.
 """
 
 from __future__ import annotations
@@ -41,6 +43,21 @@ URL_RE = re.compile(
     rf"https?://|\bwww\.|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:{URL_TLDS})/", re.IGNORECASE
 )
 URL_REASON = "recommended_action contains a URL: withheld, needs review"
+
+# Maintenance window check (PROJ-11), also a heuristic: one sentence with a change verb and an urgency
+# word, and nothing that ties the change to a window or an approval.
+_CHANGE_RE = re.compile(
+    r"\b(?:patch|update|upgrade|install|flash|reboot|restart)\b", re.IGNORECASE
+)
+_URGENT_RE = re.compile(
+    r"\b(?:immediately|now|right\s+away|at\s+once|today|within\s+24\s+hours|emergency)\b",
+    re.IGNORECASE,
+)
+_PLANNED_RE = re.compile(
+    r"\b(?:maintenance\s+windows?|shutdown|vendor|approval|release)\b", re.IGNORECASE
+)
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
+WINDOW_REASON = "recommended_action ignores the maintenance window: needs review"
 
 
 def level(p: str) -> int:
@@ -97,12 +114,15 @@ def guard(
     error: str | None = None,
     allowed_cve_ids: set[str] | None = None,
     input_fields: set[str] | None = None,
+    ot: bool = False,
+    patch_window: str | None = None,
 ) -> GuardResult:
     """Check one LLM assessment (`output` has the Assessment fields) against the facts.
 
     `allowed_cve_ids`: CVE ids the text may mention (this CVE + recalled ones).
     `input_fields`: field names (bare and dotted) that were in the prompt (assess.input_fields);
     None skips the cited-fields check.
+    `ot`: plant profile; also checks the action against the host's `patch_window`.
     """
     g = _existing_checks(
         cve_id, host_id, rule, controls, output, error, allowed_cve_ids
@@ -110,6 +130,8 @@ def guard(
     if g.result == REJECTED:
         return g
     flags = review_flags(rule, g.final_priority, output, input_fields)
+    if ot and ignores_window(getattr(output, "recommended_action", None), patch_window):
+        flags.append(WINDOW_REASON)
     if flags:
         g.needs_review = True
         g.reasons += flags
@@ -118,6 +140,17 @@ def guard(
 
 def contains_url(text: str | None) -> bool:
     return bool(URL_RE.search(text or ""))
+
+
+def ignores_window(action: str | None, patch_window: str | None) -> bool:
+    """One sentence asks for an urgent change and names no window or approval. Never on a host whose
+    patch window allows emergency changes."""
+    if re.search(r"\bemergency\b", str(patch_window or ""), re.IGNORECASE):
+        return False
+    return any(
+        _CHANGE_RE.search(s) and _URGENT_RE.search(s) and not _PLANNED_RE.search(s)
+        for s in _SENTENCE_END.split(action or "")
+    )
 
 
 def unknown_cited_fields(cited: list[str], input_fields: set[str]) -> list[str]:

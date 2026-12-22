@@ -9,10 +9,50 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any
 
+from cve_triage.assess import BUNDLE
+from cve_triage.matcher import Inventory
 from cve_triage.priority import URL_REASON
 
 DETAIL = ("P1", "P2")
 TOP_LOW = 5
+
+
+BASELINE_NOTE = "Baseline scan: all known CVEs of the inventory's products"
+
+
+def estate_name(inventory: Inventory | None) -> str | None:
+    """The organisation of the inventory without its trailing " (synthetic)"."""
+    name = ((inventory.organisation if inventory else None) or "").strip()
+    return name.removesuffix(" (synthetic)") or None
+
+
+def estate_label(inventory: Inventory | None) -> str:
+    name = estate_name(inventory)
+    return f"{name} (synthetic estate)" if name else "synthetic estate"
+
+
+def bundle_lines(rows: list[dict[str, Any]], inventory: Inventory | None) -> list[str]:
+    """One line per host and patch bundle: the change to plan, not its flaws (PROJ-11). `rows` are
+    the bundled rows (host_id, final_priority, patch_bundle); the window is the inventory's."""
+    windows = {
+        h.id: h.meta.get("patch_window") for h in (inventory.hosts if inventory else [])
+    }
+    groups: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
+    for r in rows:
+        groups[(r["host_id"], r.get("patch_bundle") or "patch bundle")][
+            r["final_priority"]
+        ] += 1
+    out = []
+    for (host, bundle), prios in sorted(groups.items()):
+        n = prios.total()
+        window = " ".join(str(windows.get(host) or "").split())
+        out.append(
+            f"- {host} · {bundle}: {n} CVE{'' if n == 1 else 's'} in one change ("
+            + " · ".join(f"{p} {c}" for p, c in sorted(prios.items()))
+            + ")"
+            + (f" · window: {window}" if window else "")
+        )
+    return out
 
 
 def _kev(a: dict[str, Any]) -> str:
@@ -61,6 +101,7 @@ def _view(a: dict[str, Any]) -> dict[str, Any]:
         "route": ev.get("route", "llm"),
         "cvss": ev.get("cvss"),
         "kev": ev.get("kev"),
+        "patch_bundle": ev.get("patch_bundle"),
         "guard_reason": "; ".join(ev.get("guard_reasons") or []),
     }
 
@@ -81,7 +122,12 @@ def reconcile_line(rc: dict[str, Any] | None) -> str | None:
     )
 
 
-def render(summary: dict[str, Any], analyses: list[dict[str, Any]]) -> str:
+def render(
+    summary: dict[str, Any],
+    analyses: list[dict[str, Any]],
+    inventory: Inventory | None = None,
+) -> str:
+    """`inventory`: names the estate and gives the patch windows of the bundle section."""
     s = summary
     analyses = [_view(a) for a in analyses]
     a_stats = s.get("assessment", {})
@@ -91,6 +137,8 @@ def render(summary: dict[str, Any], analyses: list[dict[str, Any]]) -> str:
         by_prio[a["final_priority"]].append(a)
     for rows in by_prio.values():
         rows.sort(key=lambda a: (-(a.get("cvss") or 0), a["host_id"], a["cve_id"]))
+    # bundled rows count in the priority totals, but only the bundle section lists them
+    bundled = [a for a in analyses if a["route"] == BUNDLE]
 
     if s.get("pass") == "deferred":
         b = s.get("backlog", {})
@@ -104,7 +152,7 @@ def render(summary: dict[str, Any], analyses: list[dict[str, Any]]) -> str:
                     if b.get("retired")
                     else ""
                 )
-                + " · no NVD fetch · Musterbank AG (synthetic estate)"
+                + f" · no NVD fetch · {estate_label(inventory)}"
             ),
             "",
         ]
@@ -112,9 +160,11 @@ def render(summary: dict[str, Any], analyses: list[dict[str, Any]]) -> str:
         head = [
             f"# CVE triage digest · run {s['run_id']}",
             "",
-            f"Window {s['window_start'][:16]} → {s['window_end'][:16]} UTC · Musterbank AG (synthetic estate)",
+            f"Window {s['window_start'][:16]} → {s['window_end'][:16]} UTC · {estate_label(inventory)}",
             "",
         ]
+        if s.get("baseline"):
+            head += [BASELINE_NOTE, ""]
     lines = [
         *head,
         "| | |",
@@ -125,8 +175,10 @@ def render(summary: dict[str, Any], analyses: list[dict[str, Any]]) -> str:
             f"{len(analyses)} · unchanged, already assessed: {a_stats.get('unchanged', 0)} |"
         ),
         (
-            f"| Assessed by model / rule only / over cap | {a_stats.get('llm', 0)} / {a_stats.get('rule-only', 0)}"
-            f" / {a_stats.get('cap', 0)} |"
+            f"| Assessed by model / rule only / over cap{' / patch bundle' if bundled else ''} | "
+            f"{a_stats.get('llm', 0)} / {a_stats.get('rule-only', 0)} / {a_stats.get('cap', 0)}"
+            + (f" / {len(bundled)}" if bundled else "")
+            + " |"
         ),
         (
             f"| Guard passed / corrected / rejected | {guard.get('passed', 0)} / {guard.get('corrected', 0)}"
@@ -158,7 +210,7 @@ def render(summary: dict[str, Any], analyses: list[dict[str, Any]]) -> str:
         return "\n".join(lines) + "\n"
 
     for p in DETAIL:
-        rows = by_prio.get(p, [])
+        rows = [a for a in by_prio.get(p, []) if a["route"] != BUNDLE]
         lines += ["", f"## {p} · {len(rows)}"]
         if not rows:
             lines.append("None.")
@@ -193,7 +245,10 @@ def render(summary: dict[str, Any], analyses: list[dict[str, Any]]) -> str:
             )
         lines += lines_after
 
-    low = [a for p in ("P3", "P4") for a in by_prio.get(p, [])]
+    if bundled:
+        lines += ["", "## Patch bundles", "", *bundle_lines(bundled, inventory)]
+
+    low = [a for p in ("P3", "P4") for a in by_prio.get(p, []) if a["route"] != BUNDLE]
     if low:
         per_host = Counter((a["host_id"], a["final_priority"]) for a in low)
         lines += ["", f"## P3 / P4 · {len(low)}", ""]

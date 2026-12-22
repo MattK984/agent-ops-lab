@@ -19,12 +19,6 @@ from cve_triage.matcher import Inventory
 from cve_triage.triage import DEFAULT_INVENTORY
 
 
-def _prefix(cpe, upto: str) -> str:
-    fields = ["part", "vendor", "product", "version"]
-    vals = [getattr(cpe, f) for f in fields[: fields.index(upto) + 1]]
-    return "cpe:2.3:" + ":".join(vals)
-
-
 def main() -> int:
     path = (
         sys.argv[1]
@@ -52,12 +46,12 @@ def main() -> int:
                 by = [d.get("cpeName") for d in hit.get("deprecatedBy", [])]
                 print(f"  DEPRECATED  replaced by: {', '.join(by) or 'n/a'}")
                 continue
-            n_prod, _ = nvd.search_cpes(_prefix(cpe, "product"), limit=1)
+            n_prod, _ = nvd.search_cpes(cpe.raw_prefix(3), limit=1)
             print(
                 f"  MISSING exact name; vendor:product {'exists' if n_prod else 'NOT FOUND'} ({n_prod} names)"
             )
             if n_prod:
-                n_ver, names = nvd.search_cpes(_prefix(cpe, "version"), limit=10)
+                n_ver, names = nvd.search_cpes(cpe.raw_prefix(4), limit=10)
                 if names:
                     print(f"  names for version {cpe.version} ({n_ver}):")
                     for p in names:

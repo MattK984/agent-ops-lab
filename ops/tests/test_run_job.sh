@@ -89,5 +89,9 @@ check "schedule.sh off" 'grep -qx "AGENT_OPS_SCHEDULE=off" "$T/.env"'
 printf 'FOO=1\n' > "$T/.env"; "$OPS/schedule.sh" off >/dev/null
 check "schedule.sh appends when missing, keeps other keys" 'grep -qx "FOO=1" "$T/.env" && grep -qx "AGENT_OPS_SCHEDULE=off" "$T/.env"'
 
+# The CI `shell` job runs only this file, so the other offline shell tests start from here (PROJ-11)
+bash "$HERE/test_create_estate_db.sh"; rc=$?
+check "ops/tests/test_create_estate_db.sh passes" '[[ $rc -eq 0 ]]'
+
 echo "passed $pass, failed $fail"
 [[ $fail -eq 0 ]]

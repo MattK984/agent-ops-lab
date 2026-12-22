@@ -91,7 +91,10 @@ services:
       TRIAGE_NOTIFY: ${TRIAGE_NOTIFY:-off}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
-      CVE_INVENTORY: /app/inventory/bank-estate.yaml
+      # Estate (PROJ-11): inventory file and its own database, see docs/cve-triage/plant-estate.md
+      CVE_INVENTORY: ${CVE_INVENTORY:-/app/inventory/bank-estate.yaml}
+      # on = read the known CVEs of the inventory's products once, for a single manual run
+      TRIAGE_BASELINE: ${TRIAGE_BASELINE:-}
       # writable home on the tmpfs (read-only image): onnxruntime keeps its telemetry id there
       HOME: /tmp
       WEEKLY_OPEN_DAYS: ${WEEKLY_OPEN_DAYS:-30}
@@ -103,7 +106,7 @@ services:
       PGPORT: "5432"
       PGUSER: ${CVE_AGENT_USER:?set CVE_AGENT_USER in .env (dedicated agent role, not the owner)}
       PGPASSWORD: ${CVE_AGENT_PASSWORD:?set CVE_AGENT_PASSWORD in .env}
-      PGDATABASE: ${POSTGRES_DB:-agent_ops}
+      PGDATABASE: ${CVE_DB:-${POSTGRES_DB:-agent_ops}}
     volumes:
       # Edit the inventory without rebuilding the image
       - ./agents/cve_triage/inventory:/app/inventory:ro
