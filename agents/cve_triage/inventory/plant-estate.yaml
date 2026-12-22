@@ -1,0 +1,334 @@
+# Synthetic plant (OT) estate of a fictional mid-size manufacturer ("Musterwerk GmbH").
+# Not a real environment. Nothing here comes from an employer, a customer or a real plant.
+# Versions are deliberately not the latest, so the matcher has something to find.
+#
+# Same format as bank-estate.yaml, plus:
+#
+# sector:         ot = plant prompt and plant guard check (absent = the bank profile)
+# zone:           drives the rule priority as before: internet | dmz | internal | restricted
+#                 (OT DMZ = dmz, site operations = internal, control cells = restricted)
+# purdue_level:   1 control | 2 supervision | 3 site operations | 3.5 OT DMZ | 4 business
+# security_zone:  IEC 62443 zone the asset sits in
+# conduit:        the only allowed path into that zone
+# safety_impact:  what a wrong or lost function can do to people, plant and output
+# vendor_approval: true = the vendor must approve a change before it is installed
+#
+# Hardware entries (cpe:2.3:h:...:-): NVD files firmware flaws as "firmware AND hardware model".
+# The hardware entry tells the matcher which model this is. It is never matched on its own.
+#
+# patch_bundle: the vendor fixes all flaws of this product in one cumulative update. Only KEV
+# entries and CVSS >= 9.0 go to the model one by one; the rest is reported as one change per host.
+#
+# Windows is listed on the two servers only (scada-01, bkp-01), at the November 2026 patch level.
+# In a real plant most of the other servers and workstations here would run Windows too.
+
+version: 1
+organisation: Musterwerk GmbH (synthetic)
+sector: ot
+
+hosts:
+  # ------------------------------------------------ level 1, control cells
+  - id: plc-press-01
+    role: PLC of the press line
+    zone: restricted
+    criticality: critical
+    data_class: internal
+    owner: automation
+    purdue_level: 1
+    security_zone: Cell A press line
+    conduit: OT firewall rule set A, S7 communication from SCADA and engineering workstation only
+    safety_impact: high, press movement; the separate safety controller stays in charge of the light curtains
+    vendor_approval: true
+    software:
+      - cpe: 'cpe:2.3:o:siemens:simatic_s7-1500_cpu_1518-4_pn\/dp_mfp_firmware:3.1.0:*:*:*:*:*:*:*'
+        keywords: ["simatic s7-1500"]
+        cna_sources: ["productcert@siemens.com"]
+      - cpe: 'cpe:2.3:h:siemens:simatic_s7-1500_cpu_1518-4_pn\/dp_mfp:-:*:*:*:*:*:*:*'
+    compensating_controls:
+      - Cell firewall allows only the SCADA server and the engineering workstation to reach the PLC
+      - PLC access level set to full protection; key switch in RUN
+    patch_window: twice a year in the plant shutdown, machine builder approval required
+
+  - id: plc-pack-01
+    role: PLC of the packaging line
+    zone: restricted
+    criticality: high
+    data_class: internal
+    owner: automation
+    purdue_level: 1
+    security_zone: Cell B packaging
+    conduit: OT firewall rule set B, S7 communication from SCADA only
+    safety_impact: low, the line stops; no hazard to people
+    vendor_approval: true
+    software:
+      - cpe: 'cpe:2.3:o:siemens:simatic_s7-1200_cpu_1214c_firmware:4.5.0:*:*:*:*:*:*:*'
+        keywords: ["simatic s7-1200"]
+        cna_sources: ["productcert@siemens.com"]
+      - cpe: 'cpe:2.3:h:siemens:simatic_s7-1200_cpu_1214c:-:*:*:*:*:*:*:*'
+    compensating_controls: []
+    patch_window: quarterly, Saturday maintenance shift
+
+  - id: plc-util-01
+    role: PLC for utilities (compressed air, cooling water, boiler)
+    zone: restricted
+    criticality: critical
+    data_class: internal
+    owner: utilities
+    purdue_level: 1
+    security_zone: Utilities
+    conduit: OT firewall rule set U, Modbus from SCADA only
+    safety_impact: high, boiler and pressure control
+    vendor_approval: true
+    software:
+      - cpe: 'cpe:2.3:o:schneider-electric:modicon_m580_firmware:3.20:*:*:*:*:*:*:*'
+        keywords: ["modicon m580"]
+        cna_sources: ["cybersecurity@se.com"]
+      - cpe: 'cpe:2.3:h:schneider-electric:modicon_m580:-:*:*:*:*:*:*:*'
+    compensating_controls:
+      - Modbus port 502 reachable only from the SCADA server
+    patch_window: once a year in the summer shutdown, vendor approval required
+
+  - id: sw-cell-01
+    role: Industrial switch in the press line cabinet
+    zone: restricted
+    criticality: high
+    data_class: internal
+    owner: ot-network
+    purdue_level: 1
+    security_zone: Cell A press line
+    conduit: OT firewall rule set A
+    safety_impact: medium, loss of view and control of the press line
+    vendor_approval: false
+    software:
+      - cpe: 'cpe:2.3:o:siemens:scalance_xc208_firmware:4.3:*:*:*:*:*:*:*'
+        keywords: ["scalance xc208", "scalance xc-200"]
+        cna_sources: ["productcert@siemens.com"]
+      - cpe: 'cpe:2.3:h:siemens:scalance_xc208:-:*:*:*:*:*:*:*'
+    compensating_controls:
+      - Web and SSH management only from the OT management VLAN
+    patch_window: quarterly, Saturday maintenance shift
+
+  # ------------------------------------------------ level 2 and 3, supervision and site operations
+  - id: scada-01
+    role: SCADA server for all lines
+    zone: internal
+    criticality: critical
+    data_class: internal
+    owner: automation
+    purdue_level: 2
+    security_zone: Supervision
+    conduit: OT firewall, no route to the internet
+    safety_impact: medium, operators lose view and control; lines keep running on the PLCs
+    vendor_approval: true
+    software:
+      - cpe: "cpe:2.3:a:siemens:simatic_wincc:7.5:sp2:*:*:*:*:*:*"
+        keywords: ["simatic wincc"]
+        cna_sources: ["productcert@siemens.com"]
+      - cpe: "cpe:2.3:o:microsoft:windows_server_2022:10.0.20348.5870:*:*:*:*:*:*:*"
+        cna_sources: ["secure@microsoft.com"]
+        patch_bundle: Windows monthly cumulative update
+    compensating_controls:
+      - No internet access, no email and no web browsing on the server
+      - Application allow-listing in blocking mode
+    patch_window: monthly, third Saturday, only updates released by the SCADA vendor
+
+  - id: eng-ws-01
+    role: Engineering workstation (PLC programming)
+    zone: internal
+    criticality: high
+    data_class: internal
+    owner: automation
+    purdue_level: 2
+    security_zone: Supervision
+    conduit: OT firewall, no route to the internet
+    safety_impact: high, can change PLC programs
+    vendor_approval: false
+    software:
+      - cpe: "cpe:2.3:a:siemens:totally_integrated_automation_portal:17:*:*:*:*:*:*:*"
+        keywords: ["tia portal", "totally integrated automation portal"]
+        cna_sources: ["productcert@siemens.com"]
+      - cpe: "cpe:2.3:a:siemens:tia_administrator:3.0:sp1:*:*:*:*:*:*"
+        cna_sources: ["productcert@siemens.com"]
+    compensating_controls:
+      - Switched off when not in use; USB ports blocked
+    patch_window: monthly, third Saturday
+
+  - id: opc-gw-01
+    role: OPC gateway between PLCs and the historian
+    zone: internal
+    criticality: high
+    data_class: internal
+    owner: automation
+    purdue_level: 3
+    security_zone: Site operations
+    conduit: OT firewall, OPC UA to the OT DMZ
+    safety_impact: low, data is missing; control is not affected
+    vendor_approval: false
+    software:
+      - cpe: "cpe:2.3:a:ptc:kepware_kepserverex:6.11.718.0:*:*:*:*:*:*:*"
+        keywords: ["kepserverex", "kepware server"]
+    compensating_controls:
+      - Local logon only for two named administrators
+    patch_window: monthly, third Saturday
+
+  - id: sw-core-01
+    role: Core switch of the plant network
+    zone: internal
+    criticality: critical
+    data_class: internal
+    owner: ot-network
+    purdue_level: 3
+    security_zone: Site operations
+    conduit: connects all OT zones to the OT firewall
+    safety_impact: medium, plant-wide loss of view if it fails
+    vendor_approval: false
+    software:
+      - cpe: "cpe:2.3:o:cisco:ios_xe:17.12.4:*:*:*:*:*:*:*"
+        keywords: ["ios xe"]
+        cna_sources: ["psirt@cisco.com"]
+      - cpe: "cpe:2.3:h:cisco:catalyst_9300:-:*:*:*:*:*:*:*"
+    compensating_controls:
+      - SNMP and SSH only from the OT management VLAN; web interface switched off
+    patch_window: twice a year in the plant shutdown
+
+  - id: srv-virt-01
+    role: Virtualisation host for the site operations servers
+    zone: internal
+    criticality: critical
+    data_class: internal
+    owner: ot-infrastructure
+    purdue_level: 3
+    security_zone: Site operations
+    conduit: OT firewall, management network separate
+    safety_impact: medium, historian, OPC gateway and MES stop together
+    vendor_approval: false
+    software:
+      - cpe: "cpe:2.3:o:vmware:esxi:8.0:update_3b:*:*:*:*:*:*"
+        keywords: ["esxi"]
+      - cpe: "cpe:2.3:o:dell:poweredge_r770_firmware:1.2.5:*:*:*:*:*:*:*"
+        keywords: ["poweredge r770"]
+        cna_sources: ["security_alert@emc.com"]
+      - cpe: "cpe:2.3:h:dell:poweredge_r770:-:*:*:*:*:*:*:*"
+      - cpe: "cpe:2.3:o:dell:idrac10_firmware:1.20.05.00:*:*:*:*:*:*:*"
+        keywords: ["idrac10"]
+        cna_sources: ["security_alert@emc.com"]
+      - cpe: "cpe:2.3:h:dell:idrac10:-:*:*:*:*:*:*:*"
+    compensating_controls:
+      - ESXi and iDRAC management reachable only from the OT admin jump host
+    patch_window: quarterly, Saturday maintenance shift
+
+  - id: bkp-01
+    role: Backup and tape server
+    zone: internal
+    criticality: high
+    data_class: internal
+    owner: ot-infrastructure
+    purdue_level: 3
+    security_zone: Site operations
+    conduit: OT firewall, pulls backups; no inbound access from the business network
+    safety_impact: none directly; without it a plant cannot be restored after ransomware
+    vendor_approval: false
+    software:
+      - cpe: 'cpe:2.3:a:veeam:veeam_backup_\&_replication:12.1.2.172:*:*:*:*:*:*:*'
+        keywords: ["veeam backup"]
+      - cpe: "cpe:2.3:o:microsoft:windows_server_2022:10.0.20348.5870:*:*:*:*:*:*:*"
+        cna_sources: ["secure@microsoft.com"]
+        patch_bundle: Windows monthly cumulative update
+    compensating_controls:
+      - Not joined to the domain
+      - Weekly tape copy stored offline
+    patch_window: monthly, third Saturday
+
+  - id: tape-01
+    role: Tape library for the offline copy
+    zone: internal
+    criticality: medium
+    data_class: internal
+    owner: ot-infrastructure
+    purdue_level: 3
+    security_zone: Site operations
+    conduit: management interface in the OT management VLAN
+    safety_impact: none directly
+    vendor_approval: false
+    software:
+      - cpe: "cpe:2.3:o:ibm:storage_ts4500_library_firmware:1.11.0.0:*:*:*:*:*:*:*"
+        keywords: ["ts4500"]
+        cna_sources: ["psirt@us.ibm.com"]
+      - cpe: "cpe:2.3:h:ibm:storage_ts4500_library:-:*:*:*:*:*:*:*"
+    compensating_controls:
+      - Web interface reachable only from the OT management VLAN
+    patch_window: quarterly, Saturday maintenance shift
+
+  # ------------------------------------------------ level 3.5, OT DMZ
+  - id: fw-ot-01
+    role: Firewall between business network, OT DMZ and plant
+    zone: dmz
+    criticality: critical
+    data_class: internal
+    owner: ot-network
+    purdue_level: 3.5
+    security_zone: OT DMZ
+    conduit: the conduit between business network and plant
+    safety_impact: high, the main barrier in front of all control zones
+    vendor_approval: false
+    software:
+      - cpe: "cpe:2.3:o:fortinet:fortios:7.4.3:*:*:*:*:*:*:*"
+        cna_sources: ["psirt@fortinet.com"]
+    compensating_controls:
+      - Management interface only reachable from the OT management VLAN
+    patch_window: monthly, third Saturday; emergency change possible within 24 h
+
+  - id: ra-gw-01
+    role: Remote access server for machine builders and service partners
+    zone: dmz
+    criticality: critical
+    data_class: internal
+    owner: ot-network
+    purdue_level: 3.5
+    security_zone: OT DMZ
+    conduit: VPN from the internet through the OT firewall
+    safety_impact: high, external users reach the control cells through it
+    vendor_approval: false
+    software:
+      - cpe: "cpe:2.3:a:siemens:sinema_remote_connect_server:3.1:*:*:*:*:*:*:*"
+        keywords: ["sinema remote connect server"]
+        cna_sources: ["productcert@siemens.com"]
+    compensating_controls:
+      - Partner accounts are enabled per session by the shift lead
+    patch_window: monthly, third Saturday; can be switched off at any time
+
+  - id: hist-01
+    role: Historian and reporting (read by the business network)
+    zone: dmz
+    criticality: high
+    data_class: internal
+    owner: automation
+    purdue_level: 3.5
+    security_zone: OT DMZ
+    conduit: OPC UA from the plant, HTTPS from the business network
+    safety_impact: low, reports are missing; control is not affected
+    vendor_approval: false
+    software:
+      - cpe: "cpe:2.3:a:inductiveautomation:ignition:8.1.24:*:*:*:*:*:*:*"
+        keywords: ["inductive automation ignition"]
+    compensating_controls: []
+    patch_window: monthly, third Saturday
+
+  # ------------------------------------------------ level 4, business
+  - id: mes-01
+    role: Manufacturing execution system
+    zone: internal
+    criticality: high
+    data_class: internal
+    owner: production-it
+    purdue_level: 4
+    security_zone: Business
+    conduit: HTTPS to the OT DMZ
+    safety_impact: low, orders are entered by hand
+    vendor_approval: true
+    software:
+      - cpe: "cpe:2.3:a:siemens:opcenter_execution_foundation:3.1:*:*:*:*:*:*:*"
+        keywords: ["opcenter execution foundation"]
+        cna_sources: ["productcert@siemens.com"]
+    compensating_controls: []
+    patch_window: quarterly, vendor approval required

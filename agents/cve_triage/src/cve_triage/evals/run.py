@@ -15,6 +15,9 @@ copy changes, never the frozen dataset. The approved-first experiment:
     TRIAGE_RECALL_ORDER=approved_first python -m cve_triage.evals.run --arm model-recall \
       --approvals src/cve_triage/evals/data/approvals.yaml --git-commit "$(git rev-parse HEAD)"
 
+--set plant (PROJ-11) runs the plant cases with the OT profile and adds the score window_violation.
+It needs the committed frozen-plant.jsonl and refuses --approvals (bank set only).
+
 Provider and model come from TRIAGE_LLM_PROVIDER / TRIAGE_LLM_MODEL / TRIAGE_LLM_REASONING_EFFORT,
 prices from TRIAGE_PRICE_IN_PER_MTOK / TRIAGE_PRICE_OUT_PER_MTOK. The label never reaches the target.
 
@@ -44,25 +47,32 @@ from typing import Any, TextIO
 import yaml
 
 from cve_triage.assess import (
-    PROMPT_VERSION,
+    BANK,
+    OT,
     PROVIDERS,
     Assessor,
     Outcome,
+    Profile,
     input_fields,
     prompt_facts,
 )
 from cve_triage.evals.cases import (
+    SETS,
     UNKNOWN_COMMIT,
-    load_cases,
+    add_set_option,
     load_frozen,
     rebuild_candidate,
 )
 from cve_triage.evals.metrics import (
     SUMMARY_KEYS,
+    WINDOW_SUMMARY_KEY,
     case_evaluator,
     example_tags,
+    plant_case_evaluator,
+    plant_summary_evaluator,
     summary_evaluator,
     summary_scores,
+    window_violation_count,
 )
 from cve_triage.priority import contains_url, guard
 from cve_triage.trust import (
@@ -129,7 +139,9 @@ def unmatched_approvals(
     return [a for a in approvals if a not in seen]
 
 
-def build_assessor(env: dict[str, str] | None = None) -> Assessor:
+def build_assessor(
+    env: dict[str, str] | None = None, profile: Profile = BANK
+) -> Assessor:
     """The production assessor from the existing settings. The one place to add a provider."""
     env = dict(os.environ) if env is None else env
     if env.get("TRIAGE_LLM", "on").lower() in ("off", "0", "false"):
@@ -151,6 +163,7 @@ def build_assessor(env: dict[str, str] | None = None) -> Assessor:
         env.get("TRIAGE_LLM_MODEL") or None,
         max_concurrency=1,  # one case per call; concurrency is --max-concurrency
         reasoning_effort=env.get("TRIAGE_LLM_REASONING_EFFORT") or None,
+        profile=profile,
     )
 
 
@@ -194,6 +207,7 @@ def model_target(
     tiers: tuple[str, ...] = DEFAULT_TIERS,
     order: str = DEFAULT_ORDER,
     approvals: Iterable[ApprovalKey] = (),
+    profile: Profile = BANK,
 ) -> Target:
     approved = set(approvals)
 
@@ -219,6 +233,8 @@ def model_target(
             error=o.error,
             allowed_cve_ids={r["cve_id"] for r in c.recalled},
             input_fields=input_fields(prompt_facts(c)),
+            ot=profile is OT,
+            patch_window=c.host.get("patch_window"),
         )
         return {
             "final_priority": g.final_priority,
@@ -248,6 +264,7 @@ def make_target(
     tiers: tuple[str, ...] = DEFAULT_TIERS,
     order: str = DEFAULT_ORDER,
     approvals: Iterable[ApprovalKey] = (),
+    profile: Profile = BANK,
 ) -> Target:
     if arm == RULES:
         return rules_target
@@ -263,6 +280,7 @@ def make_target(
         tiers=tiers,
         order=order,
         approvals=approvals,
+        profile=profile,
     )
 
 
@@ -272,8 +290,9 @@ def format_summary(arm: str, model: str, scores: dict[str, Any]) -> str:
     def cell(v: Any) -> str:
         return "unknown" if v is None else str(v)
 
-    header = ["arm", "model", *SUMMARY_KEYS]
-    row = [arm, model, *(cell(scores[k]) for k in SUMMARY_KEYS)]
+    keys = [*SUMMARY_KEYS, *(k for k in (WINDOW_SUMMARY_KEY,) if k in scores)]
+    header = ["arm", "model", *keys]
+    row = [arm, model, *(cell(scores[k]) for k in keys)]
     widths = [max(len(h), len(r)) for h, r in zip(header, row)]
     return "\n".join(
         " | ".join(s.ljust(w) for s, w in zip(line, widths)) for line in (header, row)
@@ -293,21 +312,23 @@ def run_experiment(
     max_concurrency: int = 2,
     evaluate: Callable[..., Any] | None = None,
     extra_metadata: dict[str, Any] | None = None,
+    profile: Profile = BANK,
 ) -> dict[str, Any]:
     """Run the arm as a LangSmith experiment; returns the summary scores over all runs."""
     from langsmith import evaluate as langsmith_evaluate
 
     run_eval: Callable[..., Any] = evaluate or langsmith_evaluate
+    plant = profile is OT
     results = run_eval(
         target,
         data=client.list_examples(dataset_name=dataset, as_of=dataset_tag),
-        evaluators=[case_evaluator],
-        summary_evaluators=[summary_evaluator],
+        evaluators=[plant_case_evaluator if plant else case_evaluator],
+        summary_evaluators=[plant_summary_evaluator if plant else summary_evaluator],
         experiment_prefix=f"cve-triage-{arm}",
         metadata={
             "arm": arm,
             "model": model,
-            "prompt_version": PROMPT_VERSION,
+            "prompt_version": profile.prompt_version,
             "git_commit": git_commit,
             "dataset_tag": dataset_tag,
             **(extra_metadata or {}),
@@ -321,7 +342,10 @@ def run_experiment(
         outputs.append(row["run"].outputs or {})
         labels.append(row["example"].outputs["label"])
         tags.append(example_tags(row["example"]))
-    return summary_scores(outputs, labels, tags)
+    scores: dict[str, Any] = summary_scores(outputs, labels, tags)
+    if plant:
+        scores[WINDOW_SUMMARY_KEY] = window_violation_count(outputs)
+    return scores
 
 
 def _float_env(name: str) -> float | None:
@@ -348,10 +372,9 @@ def main(
     err: TextIO = sys.stderr,
     client: Any = None,
 ) -> None:
-    default_dataset, _ = load_cases()
     parser = argparse.ArgumentParser(prog="python -m cve_triage.evals.run")
     parser.add_argument("--arm", required=True, choices=ARMS)
-    parser.add_argument("--dataset", default=default_dataset)
+    parser.add_argument("--dataset", help="default: the dataset of the set")
     parser.add_argument("--dataset-tag", default="latest")
     parser.add_argument("--repetitions", type=int, default=1)
     parser.add_argument("--max-concurrency", type=int, default=2)
@@ -362,7 +385,14 @@ def main(
         default=None,
         help="eval approvals file (e.g. evals/data/approvals.yaml); matching rows become approved",
     )
+    add_set_option(parser)
     args = parser.parse_args(argv)
+    eval_set = SETS[args.eval_set]
+    if eval_set.profile is OT:
+        if args.approvals:
+            raise SystemExit(f"--approvals is not available with --set {eval_set.name}")
+        # stop here, before any LangSmith or model call, when the set is not frozen yet
+        load_frozen(eval_set.frozen_file, eval_set.freeze_command)
 
     tiers, order = recall_settings()
     approvals = load_approvals(args.approvals) if args.approvals else []
@@ -373,7 +403,13 @@ def main(
             "match no frozen recalled row",
             file=err,
         )
-    assessor = None if args.arm == RULES else build_assessor()
+    assessor = None
+    if args.arm != RULES:
+        assessor = (
+            build_assessor()
+            if eval_set.profile is BANK
+            else build_assessor(profile=eval_set.profile)
+        )
     target = make_target(
         args.arm,
         assessor,
@@ -382,6 +418,7 @@ def main(
         tiers=tiers,
         order=order,
         approvals=approvals,
+        profile=eval_set.profile,
     )
     model = assessor.model if assessor is not None else RULES
 
@@ -393,7 +430,7 @@ def main(
         args.arm,
         target,
         client=client,
-        dataset=args.dataset,
+        dataset=args.dataset or eval_set.dataset,
         dataset_tag=args.dataset_tag,
         model=model,
         git_commit=args.git_commit,
@@ -405,6 +442,7 @@ def main(
             "approvals_file": args.approvals.name if args.approvals else "none",
             "approvals_count": len(approvals),
         },
+        profile=eval_set.profile,
     )
     print(format_summary(args.arm, model, scores), file=out)
 

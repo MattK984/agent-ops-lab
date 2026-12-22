@@ -69,9 +69,14 @@ def iter_cve_pages(
     api_key: str | None = None,
     page_size: int = PAGE_SIZE,
     max_retries: int = 3,
+    session: _Session | None = None,
 ) -> Iterator[list[dict[str, Any]]]:
-    """Yield CVE records page by page for one query, so callers never hold the full result set."""
-    session = _Session(client, api_key, max_retries)
+    """Yield CVE records page by page for one query, so callers never hold the full result set.
+
+    `session`: share one session across queries, so the pause also holds between them; the caller
+    closes it (and `client`, `api_key`, `max_retries` are then the session's own)."""
+    own = session is None
+    session = session or _Session(client, api_key, max_retries)
     start_index = 0
     try:
         while True:
@@ -85,7 +90,8 @@ def iter_cve_pages(
             if got == 0 or start_index >= page.get("totalResults", 0):
                 return
     finally:
-        session.close()
+        if own:
+            session.close()
 
 
 def _chunks(start: datetime, end: datetime) -> Iterator[tuple[datetime, datetime]]:

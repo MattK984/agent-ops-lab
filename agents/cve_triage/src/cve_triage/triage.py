@@ -14,7 +14,7 @@ pre-filter, normalise, CPE/version match, store runs/CVEs/matches.
 
 Checkpoint B:
 - select: affected (CVE, host) pairs that are new or whose (result, CVSS, KEV, host facts) changed
-  since the last analysis; route llm / rule-only / cap (see assess.py)
+  since the last analysis; route llm / rule-only / cap / bundle (see assess.py)
 - recall: local embedding of each case, top-k similar earlier analyses from pgvector, only of the
   trust tiers in TRIAGE_RECALL_TIERS (default source,approved; see trust.py), in the order
   TRIAGE_RECALL_ORDER (default similarity; approved_first puts approved rows first, PROJ-10)
@@ -27,6 +27,10 @@ Checkpoint B:
 - deferred pass (Q-2.1-05): TRIAGE_DEFERRED_CAP > 0 assesses that many backlog pairs after the run
   (KEV, CVSS, oldest first), as its own run with a zero-width window; open pairs only, and a pair
   that is no longer affected is retired on the way and the cap filled from the next ones
+
+Estates (PROJ-11): CVE_INVENTORY picks the inventory, its `sector` the profile (prompt, schema, guard
+check). The job stops before any NVD or model call if the database belongs to another estate.
+TRIAGE_BASELINE=on also reads the known CVEs of the inventory's products once (baseline.py).
 
     python -m cve_triage.triage            # or: docker compose run --rm cve-triage
 """
@@ -45,18 +49,25 @@ from langgraph.graph import END, START, StateGraph
 
 from cve_triage import nvd, reconcile
 from cve_triage.assess import (
+    BUNDLE,
     CAP,
     LLM,
-    PROMPT_VERSION,
+    OT,
     Assessor,
     Candidate,
     Outcome,
     input_fields,
+    profile_for,
     prompt_facts,
     select_candidates,
 )
+from cve_triage.baseline import (
+    BASELINE_ENV,
+    BaselineFetcher,
+    parse_baseline,
+)
 from cve_triage.db import Store
-from cve_triage.digest import action, render
+from cve_triage.digest import action, estate_name, render
 from cve_triage.matcher import AFFECTED, NEEDS_REVIEW, Inventory, MatchResult, match_cve
 from cve_triage.memory import Embedder, case_text
 from cve_triage.normalize import NormalizedCve, normalize
@@ -181,6 +192,7 @@ def build_graph(
     (KEV, CVSS, age), re-match them against the current inventory and assess them."""
     cfg: Settings = {**DEFAULT_SETTINGS, **(settings or {})}
     model_name = getattr(assessor, "model", None) or "none"
+    profile = profile_for(inventory.sector)
     embeddings: dict[
         str, list[float]
     ] = {}  # kept out of graph state, so traces stay small
@@ -308,10 +320,13 @@ def build_graph(
 
     def recall(state: State) -> State:
         cands = state["assess_candidates"]
-        if embedder is None:
+        # Bundled rows get no embedding: they are never recalled, and hundreds of near-identical
+        # vectors would fill the vector index's candidate list, which is filtered only afterwards
+        embed = [c for c in cands if c.route != BUNDLE]
+        if embedder is None or not embed:
             return {}
-        vectors = embedder([case_text(c) for c in cands])
-        for c, v in zip(cands, vectors):
+        vectors = embedder([case_text(c) for c in embed])
+        for c, v in zip(embed, vectors):
             embeddings[_k(*c.key)] = v
             if c.route == LLM:
                 c.recalled = store.recall(
@@ -365,6 +380,8 @@ def build_graph(
                     error=o.error,
                     allowed_cve_ids={r["cve_id"] for r in c.recalled},
                     input_fields=input_fields(prompt_facts(c)),
+                    ot=profile is OT,
+                    patch_window=c.host.get("patch_window"),
                 )
                 rationale = (
                     (a.rationale.strip() if a and g.result != "rejected" else "")
@@ -406,7 +423,9 @@ def build_graph(
                 )
             else:
                 why = (
-                    (
+                    f"fixed by the {c.patch_bundle}"
+                    if c.route == BUNDLE
+                    else (
                         "over the LLM cap for this run"
                         if assessor is not None
                         else "LLM disabled"
@@ -415,6 +434,8 @@ def build_graph(
                     else f"below the LLM threshold (CVSS < {cfg['min_cvss']}, not KEV)"
                 )
                 evidence = {**base_evidence, "guard_reasons": [f"rule-only: {why}"]}
+                if c.route == BUNDLE:
+                    evidence["patch_bundle"] = c.patch_bundle
                 if c.route == CAP:
                     # deferred: the fingerprint never equals a real one, so the pair is assessed
                     # by the model the next time it appears (new NVD version or a window replay)
@@ -441,7 +462,7 @@ def build_graph(
                     "cve_id": c.cve_id,
                     "host_id": c.host_id,
                     "rule_priority": c.rule_priority,
-                    "prompt_version": PROMPT_VERSION,
+                    "prompt_version": profile.prompt_version,
                     "langsmith_run_id": state.get("trace_id"),
                 }
             )
@@ -515,10 +536,14 @@ def build_graph(
             "stored_analyses": state.get("stored_analyses", 0),
             "usage": {"input_tokens": tin, "output_tokens": tout, "cost_usd": cost},
             "model": model_name,
-            "prompt_version": PROMPT_VERSION,
+            "prompt_version": profile.prompt_version,
             "langsmith_run_id": state.get("trace_id"),
             "pass": source,
         }
+        if profile is OT:
+            summary["estate"] = estate_name(inventory)  # named in the Telegram alert
+        if isinstance(fetch_pages, BaselineFetcher):
+            summary["baseline"] = True
         if source == SOURCE_DEFERRED:
             summary["backlog"] = dict(state.get("backlog", {}))
         else:
@@ -526,7 +551,7 @@ def build_graph(
         return {"summary": summary}
 
     def digest(state: State) -> State:
-        md = render(state["summary"], state.get("analyses", []))
+        md = render(state["summary"], state.get("analyses", []), inventory)
         store.save_digest(state["run_id"], md)
         return {"digest": md}
 
@@ -600,7 +625,12 @@ def run(
     """One full run with bookkeeping in cve.runs. Returns the summary (digest under "digest").
 
     source="deferred" is the backlog pass: a zero-width window at the last successful window end,
-    so it never moves where the next daily run starts reading NVD."""
+    so it never moves where the next daily run starts reading NVD.
+
+    Exits before the run row and any NVD or model call if the store belongs to another estate."""
+    foreign = reconcile.foreign_estate(store, inventory)
+    if foreign:
+        raise SystemExit(foreign)
     if source == SOURCE_DEFERRED:
         start = end = store.last_ok_window_end() or (now or datetime.now(UTC))
         tags = ["q-2.1-05", "deferred-pass"]
@@ -636,7 +666,12 @@ def run(
                 else "cve-triage-deferred",
                 "run_id": trace_id,
                 "tags": tags,
-                "metadata": {"db_run_id": run_id, "recall_order": recall_order},
+                "metadata": {
+                    "db_run_id": run_id,
+                    "recall_order": recall_order,
+                    "estate": inventory.organisation,
+                    "sector": inventory.sector,
+                },
             },
         )
     except Exception as exc:
@@ -679,6 +714,7 @@ def main() -> None:
     try:  # refused at start, before any DB, NVD or model call
         recall_tiers = parse_tiers(os.getenv(RECALL_TIERS_ENV))
         recall_order = parse_order(os.getenv(RECALL_ORDER_ENV))
+        baseline = parse_baseline(os.getenv(BASELINE_ENV))
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
     require_agent_credentials()
@@ -708,6 +744,7 @@ def main() -> None:
             provider,
             os.getenv("TRIAGE_LLM_MODEL") or None,
             reasoning_effort=os.getenv("TRIAGE_LLM_REASONING_EFFORT") or None,
+            profile=profile_for(inventory.sector),
         )
         if llm_on
         else None
@@ -744,6 +781,7 @@ def main() -> None:
         summary = run(
             store,
             inventory,
+            fetch_pages=BaselineFetcher(inventory) if baseline else nvd.iter_modified,
             backfill_days=int(os.getenv("TRIAGE_BACKFILL_DAYS", "7")),
             start_override=os.getenv("TRIAGE_WINDOW_START") or None,
             end_override=os.getenv("TRIAGE_WINDOW_END") or None,

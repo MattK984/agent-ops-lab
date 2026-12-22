@@ -6,6 +6,8 @@ unchanged. Never deletes the dataset or an example. The endpoint comes from LANG
 
     python -m cve_triage.evals.sync --dry-run
     python -m cve_triage.evals.sync --tag v1-2026-12-12
+
+`--set plant` syncs frozen-plant.jsonl into `cve-triage-plant-eval-v1` (PROJ-11).
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TextIO
 
-from cve_triage.evals.cases import FROZEN_FILE, load_cases, load_frozen
+from cve_triage.evals.cases import SETS, add_set_option, load_frozen
 
 # Fixed forever: changing it would give every case a new example id (copies in the dataset).
 EXAMPLE_NAMESPACE = uuid.UUID("6f1c3b52-2d0e-5a8e-9c47-1e0b7a3d9f21")
@@ -135,20 +137,27 @@ def sync(
 
 
 def main(argv: list[str] | None = None) -> None:
-    default_dataset, _ = load_cases()
     parser = argparse.ArgumentParser(prog="python -m cve_triage.evals.sync")
-    parser.add_argument("--dataset", default=default_dataset)
-    parser.add_argument("--file", type=Path, default=FROZEN_FILE)
+    parser.add_argument("--dataset", help="default: the dataset of the set")
+    parser.add_argument("--file", type=Path, help="default: the frozen file of the set")
     parser.add_argument("--tag", help="tag the resulting dataset version")
     parser.add_argument(
         "--dry-run", action="store_true", help="print the diff, write nothing"
     )
+    add_set_option(parser)
     args = parser.parse_args(argv)
-    lines = load_frozen(args.file)
+    eval_set = SETS[args.eval_set]
+    lines = load_frozen(args.file or eval_set.frozen_file, eval_set.freeze_command)
 
     from langsmith import Client
 
-    sync(Client(), args.dataset, lines, dry_run=args.dry_run, tag=args.tag)
+    sync(
+        Client(),
+        args.dataset or eval_set.dataset,
+        lines,
+        dry_run=args.dry_run,
+        tag=args.tag,
+    )
 
 
 if __name__ == "__main__":

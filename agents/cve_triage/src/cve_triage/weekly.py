@@ -26,7 +26,9 @@ from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from cve_triage.digest import action
+from cve_triage.assess import BUNDLE
+from cve_triage.digest import action, bundle_lines, estate_label, estate_name
+from cve_triage.matcher import SECTOR_OT, Inventory
 
 PRIOS = ("P1", "P2", "P3", "P4")
 TOP_P2 = 15
@@ -37,7 +39,7 @@ MAX_P1_ROWS = 50
 _OPEN = """
 SELECT f.cve_id, f.host_id, f.final_priority, f.rule_priority, f.guard_result, f.needs_review,
        f.recommended_action, f.created_at, f.route, f.cvss, f.kev, f.deferred,
-       a.evidence->'guard_reasons' AS guard_reasons
+       a.evidence->'guard_reasons' AS guard_reasons, a.evidence->>'patch_bundle' AS patch_bundle
   FROM cve.findings_as_of(%(as_of)s) f JOIN cve.analyses a ON a.id = f.analysis_id
  WHERE f.status = 'open'
 """
@@ -138,6 +140,8 @@ def stats(d: dict[str, Any]) -> dict[str, Any]:
     runs = d["runs"]
     costs = [r["cost"] for r in runs.values() if r.get("cost") is not None]
     open_by = Counter(r["final_priority"] for r in d["open"] if not r["deferred"])
+    # only when there is one, so the stats of an estate without bundles stay as they were (PROJ-11)
+    bundled = {"bundle": route[BUNDLE]} if route[BUNDLE] else {}
     return {
         "runs_ok": runs.get("ok", {}).get("n", 0),
         "runs_failed": runs.get("failed", {}).get("n", 0),
@@ -147,6 +151,7 @@ def stats(d: dict[str, Any]) -> dict[str, Any]:
         "model": route.get("llm", 0),
         "rule_only": route.get("rule-only", 0),
         "deferred": route.get("cap", 0),
+        **bundled,
         "raised": raised,
         "lowered": lowered,
         "guard": {k: guard.get(k, 0) for k in ("passed", "corrected", "rejected")},
@@ -184,7 +189,8 @@ def _how(r: dict[str, Any]) -> str:
     return r["guard_result"]
 
 
-def render(d: dict[str, Any]) -> str:
+def render(d: dict[str, Any], inventory: Inventory | None = None) -> str:
+    """`inventory`: names the estate and gives the patch windows of the bundle section."""
     st = stats(d)
     assessed = sorted(
         (r for r in d["open"] if not r["deferred"]),
@@ -198,7 +204,7 @@ def render(d: dict[str, Any]) -> str:
     lines = [
         "# CVE triage · weekly digest",
         "",
-        f"Week {_ts(d['week_start'])} → {_ts(d['week_end'])} UTC · Musterbank AG (synthetic estate)",
+        f"Week {_ts(d['week_start'])} → {_ts(d['week_end'])} UTC · {estate_label(inventory)}",
         "",
         "## Open now · current findings (latest assessment per CVE × host, not retired)",
         "",
@@ -234,7 +240,8 @@ def render(d: dict[str, Any]) -> str:
     else:
         lines.append("None.")
 
-    p2 = by_prio.get("P2", [])
+    # bundled rows count in the totals above, but only the bundle section lists them
+    p2 = [r for r in by_prio.get("P2", []) if r["route"] != BUNDLE]
     lines += ["", f"### P2 · {len(p2)}"]
     if p2:
         top = [r for r in p2 if r["route"] == "llm"][:TOP_P2]
@@ -259,6 +266,10 @@ def render(d: dict[str, Any]) -> str:
         ]
     else:
         lines.append("None.")
+
+    bundled = [r for r in assessed if r["route"] == BUNDLE]
+    if bundled:
+        lines += ["", "### Patch bundles", "", *bundle_lines(bundled, inventory)]
 
     hosts = sorted({r["host_id"] for r in d["open"]})
     if hosts:
@@ -293,7 +304,9 @@ def render(d: dict[str, Any]) -> str:
         f"| CVEs read from NVD | {st['cves_fetched']:,} |",
         (
             f"| New or changed analyses | {st['analyses']} · model {st['model']} / rule only {st['rule_only']}"
-            f" / deferred {st['deferred']} |"
+            f" / deferred {st['deferred']}"
+            + (f" / patch bundle {st['bundle']}" if st.get("bundle") else "")
+            + " |"
         ),
         f"| Model changed the rule priority | raised {st['raised']} · lowered {st['lowered']} |",
         f"| Guard passed / corrected / rejected | {g['passed']} / {g['corrected']} / {g['rejected']} |",
@@ -312,15 +325,17 @@ def render(d: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def caption(d: dict[str, Any]) -> str:
-    """Short HTML for the Telegram message that carries the markdown file."""
+def caption(d: dict[str, Any], inventory: Inventory | None = None) -> str:
+    """Short HTML for the Telegram message that carries the markdown file. An OT estate is named."""
     st = stats(d)
     e = lambda v: html.escape(str(v), quote=False)
     o = st["open"]
     cost = f" · ${st['cost_usd']:.2f}" if st["cost_usd"] is not None else ""
     head = "📋" if not st["runs_failed"] else "⚠️"
+    ot = inventory is not None and inventory.sector == SECTOR_OT
+    name = estate_name(inventory) if ot else None
     lines = [
-        f"{head} <b>CVE triage · weekly digest</b>",
+        f"{head} <b>CVE triage{f' · {e(name)}' if name else ''} · weekly digest</b>",
         f"{e(_ts(d['week_start']))} → {e(_ts(d['week_end']))} UTC",
         "",
         f"<b>Open now:</b> P1 {o['P1']} · P2 {o['P2']} · P3 {o['P3']} · P4 {o['P4']}",
@@ -360,6 +375,7 @@ def deliver(
     mark=None,
     outbox=None,
     marks=None,
+    inventory: Inventory | None = None,
 ) -> dict[str, Any]:
     """Store the weekly digest in the outbox, resend anything older still pending, then send it
     (Q-2.1-09). A failed send stays pending for the next run or `python -m cve_triage.notify --retry`."""
@@ -371,7 +387,7 @@ def deliver(
     nid = outbox.add(
         "weekly",
         [digest_id],
-        caption(d),
+        caption(d, inventory),
         f"cve-weekly-{d['week_end'].astimezone(UTC):%Y-%m-%d}.md",
         markdown,
     )
@@ -395,6 +411,7 @@ def main() -> None:
         require_agent_credentials,
         require_least_privilege,
     )
+    from cve_triage.triage import DEFAULT_INVENTORY
 
     require_agent_credentials()
     mode = notify.mode_from_env()
@@ -403,6 +420,7 @@ def main() -> None:
         raise SystemExit(
             "TRIAGE_NOTIFY is on but TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID are not set"
         )
+    inventory = Inventory.load(os.getenv("CVE_INVENTORY") or DEFAULT_INVENTORY)
     days = int(os.getenv("WEEKLY_DAYS") or 7)
     open_days = int(
         os.getenv("WEEKLY_OPEN_DAYS") or 30
@@ -415,7 +433,7 @@ def main() -> None:
     with psycopg.connect(os.getenv("DATABASE_URL", ""), autocommit=True) as conn:
         require_least_privilege(conn)
         d = load(conn, end, days, open_days)
-        md = render(d)
+        md = render(d, inventory)
         digest_id = save(conn, d, md)
         if notifier:
             delivery = deliver(
@@ -426,6 +444,7 @@ def main() -> None:
                 lambda i: mark_delivered(conn, i),
                 outbox=notify.PostgresOutbox(conn),
                 marks={"daily": lambda i: mark_digest_delivered(conn, i)},
+                inventory=inventory,
             )
         else:
             delivery = {"sent": False, "reason": "TRIAGE_NOTIFY=off"}

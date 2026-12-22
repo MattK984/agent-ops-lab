@@ -15,6 +15,8 @@ All cases are checked before anything is printed: on any error stdout stays empt
 code is 1. JSONL goes to stdout, progress and errors to stderr.
 
     python -m cve_triage.evals.freeze --git-commit "$(git rev-parse HEAD)" > /tmp/frozen.jsonl
+
+`--set plant` (PROJ-11) freezes the plant cases; the loaded inventory's sector must fit the set.
 """
 
 from __future__ import annotations
@@ -24,14 +26,18 @@ import json
 import os
 import sys
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, TextIO
 
-from cve_triage.assess import LLM, PROMPT_VERSION, select_candidates
+from cve_triage.assess import LLM, profile_for, select_candidates
 from cve_triage.db import Store
 from cve_triage.evals.cases import (
     FROZEN_FILE,
+    SETS,
     UNKNOWN_COMMIT,
     EvalCase,
+    EvalSet,
+    add_set_option,
     load_cases,
     load_frozen,
     prompt_facts,
@@ -89,7 +95,7 @@ def freeze_case(
         "metadata": {
             "tags": list(case.tags),
             "frozen_at": frozen_at,
-            "prompt_version": PROMPT_VERSION,
+            "prompt_version": profile_for(inventory.sector).prompt_version,
             "source_commit": source_commit,
         },
     }
@@ -184,11 +190,23 @@ def freeze_to(
     return len(lines)
 
 
-def current_lines() -> dict[str, dict[str, Any]]:
+def current_lines(path: Path = FROZEN_FILE) -> dict[str, dict[str, Any]]:
     """The committed frozen lines by case_id (empty if there is no frozen file yet)."""
-    if not FROZEN_FILE.exists():
+    if not path.exists():
         return {}
-    return {line["case_id"]: line for line in load_frozen(FROZEN_FILE)}
+    return {line["case_id"]: line for line in load_frozen(path)}
+
+
+def check_sector(eval_set: EvalSet, inventory: Inventory) -> None:
+    """Stop when the inventory belongs to another estate than the set: its host facts would be
+    frozen under the wrong profile."""
+    if profile_for(inventory.sector) is eval_set.profile:
+        return
+    raise SystemExit(
+        f"--set {eval_set.name} does not fit the inventory {inventory.path} "
+        f"(sector: {inventory.sector or 'none'}); set CVE_INVENTORY and CVE_DB to the "
+        f"{eval_set.name} estate"
+    )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -198,7 +216,9 @@ def main(argv: list[str] | None = None) -> None:
         default=UNKNOWN_COMMIT,
         help="commit the image was built from (recorded as source_commit)",
     )
+    add_set_option(parser)
     args = parser.parse_args(argv)
+    eval_set = SETS[args.eval_set]
 
     from cve_triage.db import (
         PostgresStore,
@@ -209,8 +229,9 @@ def main(argv: list[str] | None = None) -> None:
     from cve_triage.triage import DEFAULT_INVENTORY
 
     require_agent_credentials()
-    _, cases = load_cases()
+    _, cases = load_cases(eval_set.cases_file)
     inventory = Inventory.load(os.getenv("CVE_INVENTORY") or DEFAULT_INVENTORY)
+    check_sector(eval_set, inventory)
     store = PostgresStore()
     try:
         require_least_privilege(store.conn)
@@ -222,7 +243,7 @@ def main(argv: list[str] | None = None) -> None:
             FastEmbedder(),
             int(os.getenv("TRIAGE_RECALL_K") or 3),
             source_commit=args.git_commit,
-            keep=current_lines(),
+            keep=current_lines(eval_set.frozen_file),
         )
     finally:
         store.close()

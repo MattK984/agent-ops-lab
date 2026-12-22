@@ -14,6 +14,10 @@ needs_review is used, never a guess, when:
   - NVD has not analysed the CVE yet (no configurations) but the description names an inventory product
     and, where the inventory lists `cna_sources`, the CVE was filed by one of them
 
+Hardware entries of the inventory (CPE part `h`) only answer running-on conditions ("firmware X on
+model Y"): the same model is true, another model of a vendor whose hardware the host lists is false,
+and a name that is a prefix of the other stays unknown. They never match a CVE on their own (PROJ-11).
+
 Logic inside a configuration is three-valued (true / unknown / false, Kleene):
 OR takes the best value, AND the worst, NOT swaps true and false and keeps unknown.
 """
@@ -48,6 +52,10 @@ CPE_FIELDS = (
 )
 _EXTRA = ("edition", "language", "sw_edition", "target_sw", "target_hw", "other")
 ANY, NA = "*", "-"
+HARDWARE = "h"
+# Known values of the inventory key `sector`; absent = the bank profile (assess.profile_for)
+SECTOR_OT = "ot"
+SECTORS = (SECTOR_OT,)
 
 # ---------------------------------------------------------------- CPE parsing
 
@@ -70,6 +78,10 @@ class Cpe:
     @property
     def key(self) -> tuple[str, str, str]:
         return (self.part, self.vendor, self.product)
+
+    def raw_prefix(self, fields: int) -> str:
+        """The first `fields` CPE fields as written, escapes kept (3 = up to the product, 4 = version)."""
+        return ":".join(re.split(r"(?<!\\):", self.raw)[: 2 + fields])
 
 
 def parse_cpe(s: str) -> Cpe:
@@ -149,9 +161,13 @@ class Software:
     cna_sources: list[str] = field(
         default_factory=list
     )  # empty = no source restriction
+    # the cumulative update that fixes all flaws of this product (PROJ-11); None = patched one by one
+    patch_bundle: str | None = None
 
     def names_in(self, text: str, source: str | None) -> list[str]:
         """Keywords found in `text`, or [] if the filing source is not one of cna_sources."""
+        if self.cpe.part == HARDWARE:
+            return []
         if self.cna_sources and (source or "").lower() not in self.cna_sources:
             return []
         return [kw for kw in self.keywords if _mentions(text, kw)]
@@ -169,11 +185,18 @@ class Inventory:
     hosts: list[Host]
     sha256: str | None = None  # of the file it was loaded from (finding event detail)
     path: str | None = None  # the file it was loaded from (source reference in explain)
+    organisation: str | None = None
+    sector: str | None = None  # one of SECTORS, or None = the bank profile
 
     @classmethod
     def load(cls, path: str | Path) -> Inventory:
         data = Path(path).read_bytes()
         doc = yaml.safe_load(data.decode())
+        if "sector" in doc and doc["sector"] not in SECTORS:
+            raise ValueError(
+                f"{path}: unknown sector {doc['sector']!r}; use one of {', '.join(SECTORS)}, "
+                "or leave the key out for the bank profile"
+            )
         hosts = []
         for h in doc.get("hosts", []):
             sw = []
@@ -185,15 +208,28 @@ class Inventory:
                         cpe,
                         [k.lower() for k in s.get("keywords") or [default_kw]],
                         [c.lower() for c in s.get("cna_sources") or []],
+                        s.get("patch_bundle"),
                     )
                 )
             meta = {k: v for k, v in h.items() if k not in ("id", "software")}
             hosts.append(Host(h["id"], sw, meta))
-        return cls(hosts, hashlib.sha256(data).hexdigest(), str(path))
+        return cls(
+            hosts,
+            hashlib.sha256(data).hexdigest(),
+            str(path),
+            doc.get("organisation"),
+            doc.get("sector"),
+        )
 
     @property
     def vendor_products(self) -> set[tuple[str, str]]:
-        return {(s.cpe.vendor, s.cpe.product) for h in self.hosts for s in h.software}
+        """Unescaped names of everything that can match a CVE (hardware entries cannot)."""
+        return {
+            (s.cpe.vendor, s.cpe.product)
+            for h in self.hosts
+            for s in h.software
+            if s.cpe.part != HARDWARE
+        }
 
     def is_candidate(self, raw: dict[str, Any]) -> bool:
         """Cheap pre-filter on a raw NVD record: could this CVE concern any inventory product?
@@ -208,14 +244,26 @@ class Inventory:
             for node in conf.get("nodes", []):
                 for m in node.get("cpeMatch", []):
                     has_config = True
-                    p = m.get("criteria", "").split(":")
-                    if len(p) > 4 and (p[3].lower(), p[4].lower()) in vps:
+                    if _vendor_product(m.get("criteria", "")) in vps:
                         return True
         if has_config:
             return False
         text = " ".join(d.get("value", "") for d in raw.get("descriptions", [])).lower()
         source = raw.get("sourceIdentifier")
         return any(s.names_in(text, source) for h in self.hosts for s in h.software)
+
+
+def _vendor_product(criteria: str) -> tuple[str, str] | None:
+    """Unescaped vendor and product of a criterion. Full parse only if the text has an escape."""
+    if "\\" in criteria:
+        try:
+            cpe = parse_cpe(criteria)
+        except ValueError:
+            pass  # malformed: compare the raw fields, as for a text without escapes
+        else:
+            return cpe.vendor, cpe.product
+    p = criteria.split(":")
+    return (p[3].lower(), p[4].lower()) if len(p) > 4 else None
 
 
 def _mentions(text: str, keyword: str) -> bool:
@@ -274,6 +322,8 @@ def _match_one(m: CpeMatch, crit: Cpe, sw: Cpe) -> tuple[Tri, str]:
     if crit.version == ANY:
         return True, "all versions"
     if crit.version == NA:
+        if crit.part == HARDWARE and sw.version == NA:
+            return True, "hardware model matches"
         return None, "criterion has no version ('-'); cannot confirm the host's build"
     c = compare_versions(sw.version, crit.version)
     if c is None:
@@ -285,6 +335,22 @@ def _match_one(m: CpeMatch, crit: Cpe, sw: Cpe) -> tuple[Tri, str]:
     return True, f"exact version {crit.version}" + (
         f":{crit.update}" if crit.update not in (ANY, NA) else ""
     )
+
+
+def _unlisted_platform(crit: Cpe, host: Host) -> tuple[Tri, str]:
+    """A running-on product the host does not list. False only for hardware, when the host lists
+    hardware of the same vendor and no name is a prefix of the other (never guess a variant)."""
+    if crit.part == HARDWARE:
+        models = [
+            s.cpe.product
+            for s in host.software
+            if s.cpe.part == HARDWARE and s.cpe.vendor == crit.vendor
+        ]
+        if models and not any(
+            m.startswith(crit.product) or crit.product.startswith(m) for m in models
+        ):
+            return False, "other hardware model"
+    return None, "running-on product not in host inventory"
 
 
 def _eval_config(
@@ -328,13 +394,16 @@ def _eval_config(
             else:
                 same = [s for s in host.software if s.cpe.key == crit.key]
                 if not same:
-                    v, why = None, "running-on product not in host inventory"
+                    v, why = _unlisted_platform(crit, host)
                 else:
                     v = _or([_match_one(m, crit, s.cpe)[0] for s in same])
-                    why = (
-                        "running-on condition "
-                        + {True: "met", False: "not met", None: "unclear"}[v]
-                    )
+                    if crit.part == HARDWARE and v is True:
+                        why = "hardware model matches"
+                    else:
+                        why = (
+                            "running-on condition "
+                            + {True: "met", False: "not met", None: "unclear"}[v]
+                        )
                 trail.append(
                     {"criteria": m.criteria, "platform": True, "value": v, "why": why}
                 )
@@ -385,7 +454,7 @@ def match_cve(cve: NormalizedCve, inventory: Inventory) -> list[MatchResult]:
                         pass
     for host in inventory.hosts:
         for sw in host.software:
-            if sw.cpe.key not in vulnerable_keys:
+            if sw.cpe.part == HARDWARE or sw.cpe.key not in vulnerable_keys:
                 continue
             trail: list[dict[str, Any]] = []
             value = _or([_eval_config(c, sw, host, trail) for c in cve.configurations])

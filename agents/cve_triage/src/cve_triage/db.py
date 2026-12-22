@@ -657,7 +657,8 @@ class PostgresStore:
         order=DEFAULT_ORDER,
     ):
         """Top-k similar earlier analyses whose trust tier is in `tiers` (PROJ-9). Guard-rejected
-        rows never come back, flagged rows only when approved. Every filter, and `exclude_pair`
+        rows never come back, flagged rows only when approved, patch-bundle rows never (PROJ-11).
+        Every filter, and `exclude_pair`
         (cve_id, host_id; eval freeze), runs inside the query, before the limit.
         `order` approved_first (PROJ-10) fetches the top 2 * k allowed rows, then `order_recall`."""
         window = k if order == SIMILARITY else 2 * k
@@ -672,6 +673,7 @@ class PostgresStore:
                 WHERE a.embedding IS NOT NULL AND a.run_id <> %s
                   AND (a.cve_id, a.host_id) IS DISTINCT FROM (%s::text, %s::text)
                   AND t.tier = ANY(%s::text[])
+                  AND a.evidence->>'route' IS DISTINCT FROM 'bundle'
                   AND a.guard_result <> 'rejected'
                   AND (NOT a.needs_review OR t.tier = 'approved')
                 ORDER BY a.embedding <=> %s::vector
@@ -1064,6 +1066,7 @@ class MemoryStore:
             if a["embedding"] is not None
             and a["run_id"] != exclude_run_id
             and (a["cve_id"], a["host_id"]) != exclude_pair
+            and (a.get("evidence") or {}).get("route") != "bundle"
         ]
         rows = filter_recall(
             rows, tiers

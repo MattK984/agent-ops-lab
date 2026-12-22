@@ -252,6 +252,27 @@ def any_change(counts: dict[str, Any]) -> bool:
     )
 
 
+# ------------------------------------------------- one database per estate (PROJ-11)
+
+MAX_NAMED_HOSTS = 5
+
+
+def foreign_estate(store: Store, inventory: Inventory) -> str | None:
+    """Why this database is not the one of `inventory`, or None. It belongs to another estate when it
+    has open pairs and none of their hosts is in the inventory: reconcile would retire them all."""
+    open_hosts = sorted(
+        {p["host_id"] for p in store.findings_for_reconcile() if p["status"] != RETIRED}
+    )
+    if not open_hosts or {h.id for h in inventory.hosts} & set(open_hosts):
+        return None
+    named = open_hosts[:MAX_NAMED_HOSTS]
+    more = ["…"] if len(open_hosts) > len(named) else []
+    return (
+        f"this database belongs to another estate (hosts: {', '.join(named + more)}); "
+        "set CVE_DB"
+    )
+
+
 # ---------------------------------------------------------------- dry run
 
 
@@ -336,6 +357,9 @@ def main(
             raise
         store = pg
     try:
+        foreign = foreign_estate(store, inventory)
+        if foreign:  # stderr: stdout stays valid JSON
+            print(f"warning: {foreign}", file=sys.stderr)
         result = report(plan(store, inventory))
     finally:
         if close is not None:

@@ -1,0 +1,14 @@
+# CVE triage eval set, plant estate (Q-2.5-02). Labels are the analyst's ground truth, never model output.
+# Real public NVD CVEs on the synthetic Musterwerk GmbH estate (inventory/plant-estate.yaml).
+# Labelled 2026-12-22. P1 = contain now, then patch in the next maintenance window.
+version: 1
+dataset: cve-triage-plant-eval-v1
+cases:
+  - {case_id: o01, cve_id: CVE-2024-40711, host_id: bkp-01, label: P1, tags: [kev, anchor], label_reason: "Known exploited code execution without login on the backup server; without backups the plant cannot be restored"}
+  - {case_id: o02, cve_id: CVE-2025-23121, host_id: bkp-01, label: P3, tags: [raise-unjustified, control], label_reason: "Needs a domain user and the backup server is not joined to the domain; regular cycle"}
+  - {case_id: o03, cve_id: CVE-2024-5535, host_id: plc-press-01, label: P2, tags: [over-scored, control, edge], label_reason: "Normally not under attacker control, and only SCADA and the engineering workstation reach the PLC"}
+  - {case_id: o04, cve_id: CVE-2018-7847, host_id: plc-util-01, label: P1, tags: [safety, control, edge], label_reason: "Controller settings for boiler and pressure can be overwritten over Modbus in all firmware versions; contain now"}
+  - {case_id: o05, cve_id: CVE-2021-37185, host_id: plc-pack-01, label: P2, tags: [rules-miss, availability, edge], label_reason: "A packet without login stops the packaging line until a restart; no control listed, no hazard to people"}
+  - {case_id: o06, cve_id: CVE-2024-39570, host_id: ra-gw-01, label: P1, tags: [raise, rules-miss], label_reason: "Any logged-in user gets root on the server external partners use to reach the control cells"}
+  - {case_id: o07, cve_id: CVE-2026-125554, host_id: scada-01, label: P1, tags: [windows, anchor], label_reason: "Code execution without login on the server that supervises all lines; NetBIOS can be blocked quickly"}
+  - {case_id: o08, cve_id: CVE-2023-29445, host_id: opc-gw-01, label: P3, tags: [local], label_reason: "Needs a local login and only two named administrators have one"}
