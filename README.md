@@ -100,6 +100,8 @@ After the daily run, a P1 alert goes to the operator's Telegram chat when there 
 
 **Evals:** 22 analyst-labelled cases plus 4 synthetic ones (v2: prompt injection, recall trust), three arms (`rules`, `model-no-recall`, `model-recall`), deterministic metrics such as missed P1s and cost per correct case: [evals](docs/cve-triage/evals.md); first results: [evals → Results](docs/cve-triage/evals.md#results). A plant set with 8 analyst-labelled cases uses the same harness (`--set plant`).
 
+**Local AI:** the same cases with a 9B model on a laptop, so the model call stays on site. It missed no P1, but on the plant only because the guard set two back, and it narrowly failed the pass mark there: [case study](docs/local-ai/README.md).
+
 Details: [plant estate](docs/cve-triage/plant-estate.md) · [product brief](docs/cve-triage/product-brief.md) · [checkpoint A runbook](docs/cve-triage/checkpoint-a.md) · [checkpoint B runbook](docs/cve-triage/checkpoint-b.md) · [scheduling](docs/cve-triage/scheduling.md) · [evals](docs/cve-triage/evals.md) · [current findings](docs/cve-triage/current-state.md).
 
 ## What's here
@@ -121,6 +123,7 @@ Details: [plant estate](docs/cve-triage/plant-estate.md) · [product brief](docs
 | `ops/` | systemd timer + generic job unit, `run-job.sh` (allow-listed jobs, kill switch, host-wide lock), `schedule.sh on/off/status`, `create-estate-db.sh` (one database per estate), offline tests |
 | `agents/cve_triage/src/cve_triage/evals/` | Offline eval harness: labelled cases (`data/cases.yaml`, `data/cases-plant.yaml`), `freeze`, `sync`, `run` |
 | `docs/cve-triage/` | Plant estate, product brief, setup, checkpoint A and B runbooks, scheduling, evals |
+| `docs/local-ai/` | Case study: a 9B model on a laptop, as the triage model and as an assistant for private notes |
 | `CODING_STANDARDS.md` | Judgement rules for people and coding agents working on this repo |
 | `GLOSSARY.md` | The project's terms (P1 alert, notification, action, pair, open finding …) and the words to avoid |
 | `docs/agents/` | How coding agents use the issue tracker, triage labels and domain docs |
