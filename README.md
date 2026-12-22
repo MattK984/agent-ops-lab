@@ -48,7 +48,7 @@ What is different in a plant, and how the agent handles it:
 - **Baseline scan of all known CVEs of the plant's products:** 1,171 affected (CVE, host) pairs. 176 went to the model for $0.10, 97 stayed rule-only (CVSS < 7, not in KEV), 898 became two lines: one Windows update per server.
 - **The model is stricter than the rules:** 63 P1 instead of 38, mostly on the OT firewall, the remote access server and the core switch.
 - **Guard:** 1,165 passed, 4 corrected, 2 rejected. 9 pairs were flagged for review, 6 of them because the action ignored the maintenance window.
-- **Eval on 8 analyst-labelled plant cases:** no missed P1 and no unjustified downgrade in 3 repetitions; the rules alone miss 1 P1. Agreement is 0.79, and every disagreement is one level too strict ([evals](docs/cve-triage/evals.md#plant-baseline-2026-12-22)).
+- **Eval on 8 analyst-labelled plant cases:** no missed P1 and no unjustified downgrade in two runs of 3 repetitions each; the rules alone miss 1 P1. Agreement is 0.79 and 0.75, and every disagreement is one level too strict ([evals](docs/cve-triage/evals.md#plant-baseline-2026-12-22)).
 - **Footprint:** peak 553 of 768 MiB for the scan. A daily run right after it took 18 seconds.
 
 A second fictional estate, a bank, is the frozen eval estate behind the results below. Details: [plant estate](docs/cve-triage/plant-estate.md).
