@@ -42,3 +42,9 @@ Ja: Python-Agent und Shell-Skript. Keine Oberfläche.
 - **Entscheidung:** Überschriften-Zähler von P2 und P3/P4 ohne Bündel, Prioritäts-Summen mit Bündel | **Alternative:** überall mitzählen | **Abwägung:** Abschnitt und Zähler passen zusammen, die Summe bleibt vollständig (2026-12-22)
 - **Entscheidung:** Baseline zählt bei Produktabfragen nur behaltene Datensätze als gelesen | **Alternative:** Graph ändern | **Abwägung:** Die Spec lässt den Graph unverändert (2026-12-22)
 - **Entscheidung:** Skript überspringt eine fertig migrierte Datenbank | **Alternative:** alle Dateien erneut anwenden | **Abwägung:** Sicher auch mit echten Freigaben (2026-12-22)
+
+## Umsetzung
+- Gebaut wie geplant. Neu sind das Modul für die Baseline, das Datenbank-Skript mit Shell-Tests, das Werk-Inventar, die Fälle des Werks und eine eigene Doku-Seite.
+- **Estate-Prüfung:** Sie steht am Anfang jedes Laufs, vor der Laufzeile, und nicht im Startcode des Jobs. So greift sie auch in Tests über den vollständigen Lauf.
+- **CPE-Prüfwerkzeug:** Es behält jetzt Sonderzeichen in Produktnamen bei, sonst würde es beim Backup-Server und der Pressen-SPS nach falschen Namen suchen.
+- **Datenbank-Skript:** Es lehnt zusätzlich die Systemdatenbanken von Postgres ab, ebenso Passwörter, die Compose anders lesen würde als das Skript.
