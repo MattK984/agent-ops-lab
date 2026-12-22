@@ -1,0 +1,7 @@
+node_modules
+.next
+seed
+design
+tests
+*.tsbuildinfo
+next-env.d.ts

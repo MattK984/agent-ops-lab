@@ -2,8 +2,9 @@
 #
 # Design rules (see README "Guardrails"):
 #   - own Compose project, network and volumes; nothing shared with other stacks
-#   - no published ports: Postgres is reachable only inside the `agent-ops` network
-#     (or via Tailscale/SSH tunnel for admin work)
+#   - no public ports: Postgres is reachable only inside the `agent-ops` network
+#     (or via Tailscale/SSH tunnel for admin work); the dashboard listens on a
+#     private address, and only while it is started by hand
 #   - hard memory/CPU limits on every container, so a runaway agent cannot
 #     starve neighbouring workloads on the host
 #   - secrets come from .env (chmod 600, never committed)
@@ -121,6 +122,49 @@ services:
     # 768m since checkpoint B: local ONNX embedding model (~130 MB) + LangChain
     mem_limit: 768m
     cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Read-only dashboard (PROJ-13). Started by hand with ops/dashboard.sh, never by `docker compose up -d`.
+  # It has no login: ops/dashboard.sh binds it to the Tailscale address, the default is this host only.
+  # No `:?` here: a required variable would stop every other Compose command on a server without it.
+  dashboard:
+    build: ./dashboard
+    image: agent-ops-dashboard:local
+    container_name: agent-ops-dashboard
+    profiles: ["dashboard"]
+    environment:
+      DASHBOARD_DATA: postgres
+      DASHBOARD_MAX_SECONDS: ${DASHBOARD_MAX_SECONDS:-7200}
+      CVE_INVENTORY: ${CVE_INVENTORY:-/app/inventory/bank-estate.yaml}
+      # The reader role from db/roles/dashboard_reader.sql; the app refuses a role that can write
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${DASHBOARD_DB_USER:-}
+      PGPASSWORD: ${DASHBOARD_DB_PASSWORD:-}
+      PGDATABASE: ${CVE_DB:-${POSTGRES_DB:-agent_ops}}
+    labels:
+      agent-ops.max-seconds: "${DASHBOARD_MAX_SECONDS:-7200}"
+    volumes:
+      - ./agents/cve_triage/inventory:/app/inventory:ro
+    ports:
+      - "${DASHBOARD_BIND:-127.0.0.1}:4010:3000"
+    networks:
+      - agent-ops
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/.next/cache
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 384m
+    cpus: 0.5
+    # It stops by itself after the time limit and must stay stopped
+    restart: "no"
     logging:
       driver: json-file
       options:

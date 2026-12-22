@@ -1,10 +1,10 @@
 {
-  "install": "cd agents/cve_triage && uv sync --frozen",
-  "dev": "cd agents/cve_triage && uv run python -c \"import cve_triage; print('No app to start: CLI/agent repo. Verify behaviour in a shell as described in docs/stack.md.')\"",
-  "preview": "cd agents/cve_triage && uv run python -m http.server $PORT --bind 0.0.0.0 --directory ../../docs",
+  "install": "cd agents/cve_triage && uv sync --frozen && cd ../../dashboard && npm ci --ignore-scripts",
+  "dev": "cd dashboard && DASHBOARD_DATA=sample npm run dev -- -H 0.0.0.0 -p $PORT",
+  "preview": "cd dashboard && npm run build && DASHBOARD_DATA=sample npm start -- -H 0.0.0.0 -p $PORT",
   "checks": {
-    "lint": "cd agents/cve_triage && uv run ruff check . && uv run ruff format --check .",
-    "typecheck": "cd agents/cve_triage && uv run mypy",
-    "test": "cd agents/cve_triage && uv run pytest -q"
+    "lint": "cd agents/cve_triage && uv run ruff check . && uv run ruff format --check . && cd ../../dashboard && npm run lint",
+    "typecheck": "cd agents/cve_triage && uv run mypy && cd ../../dashboard && npm run typecheck",
+    "test": "cd agents/cve_triage && uv run pytest -q && cd ../../dashboard && npm test"
   }
 }
