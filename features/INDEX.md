@@ -13,6 +13,6 @@
 | PROJ-9 | Untrusted feed text, three new guard checks, and trust tiers for recall (Q-2.4-05 + Q-2.4-08) | Approved | features/PROJ-9-untrusted-feed-text-three-new-guard-checks-and-trust-tiers-for-recall-q-2-4-05-q-2-4-08/ |
 | PROJ-10 | Approved-first recall and an eval of human approvals (Q-2.4-09) | Approved | features/PROJ-10-approved-first-recall-and-an-eval-of-human-approvals-q-2-4-09/ |
 | PROJ-11 | Synthetic plant (OT) estate as the lead demo and the daily estate (Q-2.5-02) | Approved | features/PROJ-11-synthetic-plant-ot-estate-as-the-lead-demo-and-the-daily-estate-q-2-5-02/ |
-| PROJ-12 | Known exploited flaws stay P1 (Q-2.5-03) | Architected | features/PROJ-12-known-exploited-flaws-stay-p1-q-2-5-03/ |
+| PROJ-12 | Known exploited flaws stay P1 (Q-2.5-03) | In Progress | features/PROJ-12-known-exploited-flaws-stay-p1-q-2-5-03/ |
 
 Next free ID: PROJ-13
