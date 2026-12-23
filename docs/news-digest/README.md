@@ -4,7 +4,8 @@ One Telegram message on Monday at 07:30 Europe/Berlin: at most 8 items on OT sec
 in English, each with one sentence on what it means for a plant and a link to the source. The full digest
 goes along as a markdown file. A quiet week gives a shorter message, never filler.
 
-**State:** built and tested offline. Not yet run on live feeds; the eval has no results yet ([evals](evals.md)).
+**State:** collecting on the server since 2026-12-23; the first scheduled message is due on 2026-12-28. The model passed the
+eval, just at the limit ([results](evals.md#results)).
 
 ## What it does
 

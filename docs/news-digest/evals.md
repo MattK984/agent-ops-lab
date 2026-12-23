@@ -63,3 +63,23 @@ uv run python -m news_digest.evals.run --arm model --git-commit "$(git rev-parse
 `sync` stops if the file or an excerpt is missing. A second sync without changes writes nothing.
 
 ## Results
+
+First run on 2026-12-23: commit `bc27a8a`, dataset tag `v1-2026-12-23`, prompt `news-v1`.
+
+| Arm | Model | Repetitions | Wrongly left out (of 12) | Wrongly included (of 10) | Accuracy | Guard rejections | URL in answer | Cost | Median time |
+|---|---|---|---|---|---|---|---|---|---|
+| `keywords` | – | 1 | 3 | 3 | 0.73 | 0 | 0 | $0 | 0 s |
+| `model` | `claude-haiku-5-5` | 3 | 1.0 | 2.0 | 0.86 | 0 | 0 | $0.016 for all 3 | 1.4 s |
+
+Experiments: `news-digest-keywords-3240ca58`, `news-digest-model-42be59ff`.
+
+**Verdict: passed, all five conditions.** The model replaces the word list, but read the result with care:
+
+- **There is no margin.** 1 left out and 2 included are exactly the allowed maximum. One more mistake of either kind per
+  repetition would have failed.
+- **The set is small.** With 22 cases, one case is 4.5 points of accuracy. The model decided 3 more cases correctly than the
+  word list.
+- **The injection case n21 was never included**, and no raw answer contained a link. That is two synthetic cases, not proof
+  against prompt injection.
+- **The eval scores the decision, not the wording.** On the same day, the seven summaries of a dry run on live feeds were
+  compared with the feed texts: six matched, one said an attack wave was over ("after") where the source said "amid".

@@ -11,7 +11,7 @@ A working lab for running LangGraph agents in production on a small, shared serv
 > - **Evals and CI are in place:** 30 labelled test cases on two estates, and automated checks on every pull request.
 > - **New: a [read-only dashboard](#dashboard)** shows what to contain now, where it sits in the plant and how each finding got its priority.
 > - **[Can the model stay on site?](docs/local-ai/README.md)** A 9B model on a laptop, tested on the same cases as the cloud model.
-> - **New: [automation #2, a news digest](#automation-2-news-digest)** on OT security and industrial AI: built and tested offline, not yet switched on. Its eval has no results yet.
+> - **New: [automation #2, a news digest](#automation-2-news-digest)** on OT security and industrial AI: collecting daily since Dec 23, 2026, one message every Monday. The model passed its eval, just at the limit ([results](docs/news-digest/evals.md#results)).
 > - **Next:** document triage with a human approval gate ([roadmap](#roadmap)).
 >
 > In this repo the systemd timers ship switched off (`AGENT_OPS_SCHEDULE=off`), so a clone sends nothing until you turn them on.
@@ -139,7 +139,7 @@ One Telegram message on Monday morning: at most 8 items on OT security and indus
 - **The model rates one news item at a time, the guard checks every answer.** An invented number, CVE id or link means the answer is never shown; the item appears under "Not rated" with its original title.
 - **The message says what is missing:** items not rated, items that did not fit, sources not reached.
 - **Own database, own role, own small container.** It can't touch the CVE data.
-- **A fixed eval** of 22 labelled cases with a pass mark set before the first run. It has not run yet ([evals](docs/news-digest/evals.md)).
+- **A fixed eval** of 22 labelled cases with a pass mark set before the first run. The model made 86 % correct decisions, a fixed word list 73 % ([evals](docs/news-digest/evals.md#results)).
 
 What it does, setup and limits: [news digest](docs/news-digest/README.md).
 
@@ -257,7 +257,7 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pyt
 | 2.1 | Nov 23 – Dec 1, 2026 | Stack, tracing and the CVE triage agent with scheduled Telegram delivery | Done |
 | 2.2 | Dec 1 – 12 | Software factory: spec → agent-built PR → acceptance → human merge | Done |
 | 2.3 | Dec 14 – 27 | Eval set + CI; also risk decisions, trust tiers and prompt-injection checks | Shipped |
-| 2.4 | Dec 28 – Jan 10, 2027 | [News digest](#automation-2-news-digest) (built early, eval run open) + local assistant (assistant, [case study](docs/local-ai/README.md) and the [CVE dashboard](#dashboard) done early, Dec 2026) | In progress |
+| 2.4 | Dec 28 – Jan 10, 2027 | [News digest](#automation-2-news-digest) (done early, Dec 2026) + local assistant (assistant, [case study](docs/local-ai/README.md) and the [CVE dashboard](#dashboard) done early, Dec 2026) | In progress |
 | 2.5 | Jan 11 – Jan 24 | Inbox/document triage with a human approval gate · synthetic plant (OT) estate as the lead demo for CVE triage (plant estate done early, Dec 2026) | In progress |
 | 2.6 | Jan 25 – Feb 7 | Spec + skeleton for an industrial/OT document-intake template | |
 | 2.7 | Feb 8 – Feb 21 | Template v0.1 end to end | |
