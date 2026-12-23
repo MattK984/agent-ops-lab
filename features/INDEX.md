@@ -15,5 +15,6 @@
 | PROJ-11 | Synthetic plant (OT) estate as the lead demo and the daily estate (Q-2.5-02) | Approved | features/PROJ-11-synthetic-plant-ot-estate-as-the-lead-demo-and-the-daily-estate-q-2-5-02/ |
 | PROJ-12 | Known exploited flaws stay P1 (Q-2.5-03) | Approved | features/PROJ-12-known-exploited-flaws-stay-p1-q-2-5-03/ |
 | PROJ-13 | Read-only dashboard for the CVE triage agent (Q-2.4-03) | Approved | features/PROJ-13-read-only-dashboard-for-the-cve-triage-agent-q-2-4-03/ |
+| PROJ-14 | Weekly digest on OT security and industrial AI (Q-2.4-14) | Planned | features/PROJ-14-weekly-digest-on-ot-security-and-industrial-ai-q-2-4-14/ |
 
-Next free ID: PROJ-14
+Next free ID: PROJ-15
