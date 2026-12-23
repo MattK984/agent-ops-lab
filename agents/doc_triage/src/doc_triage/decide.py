@@ -146,6 +146,13 @@ def collect_facts(
     )
 
 
+def is_name(person: str | None) -> bool:
+    """At least two words, the first and the last with a capital letter. "One of our technicians" is not
+    a named person."""
+    words = (person or "").split()
+    return len(words) >= 2 and words[0][0].isupper() and words[-1][0].isupper()
+
+
 def _open_points(facts: Facts, intake: datetime) -> list[str]:
     """What is missing, too long or in the past, in the words of the reply."""
     out = []
@@ -156,7 +163,8 @@ def _open_points(facts: Facts, intake: datetime) -> list[str]:
         ("start", "the start of the session, with date and time"),
         ("end", "the end of the session, with date and time"),
     ):
-        if facts.value(name) is None:
+        value = facts.value(name)
+        if value is None or (name == "person" and not is_name(value)):
             out.append(f"missing: {text}")
     if not facts.assets:
         out.append("missing: the asset to connect to, by its name in our plant")

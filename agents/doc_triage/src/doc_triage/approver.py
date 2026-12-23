@@ -20,6 +20,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from doc_triage import dates
+from doc_triage.decide import GRANT
 from doc_triage.log import log
 from doc_triage.message import result_line
 from doc_triage.outbox import BUTTON_CODES, HASH_CHARACTERS, MAX_AGE, draft_name
@@ -44,6 +46,8 @@ ERROR_PAUSE = 10  # seconds after a failed call
 VERDICTS = {code: verdict for verdict, code in BUTTON_CODES.items()}
 _DATA_RE = re.compile(rf"([ar]):([0-9]{{1,18}}):([0-9a-f]{{{HASH_CHARACTERS}}})")
 
+LATE_GRANT = "session start has passed"
+LATE_ANSWER = "Session start has passed. Please reject."
 REFUSED = "Not accepted."
 RECORDED = {APPROVE: "Approved.", REJECT: "Rejected."}
 
@@ -153,7 +157,16 @@ class Approver:
             return verdict, proposal, "older than 7 days"
         if self.store.decision(proposal.id) is not None:
             return verdict, proposal, "already decided"
+        if verdict == APPROVE and self._session_started(proposal):
+            return verdict, proposal, LATE_GRANT
         return verdict, proposal, None
+
+    def _session_started(self, proposal: Reviewed) -> bool:
+        """A grant whose session began before this tap: too late to approve."""
+        if proposal.next_step != GRANT:
+            return False
+        start = dates.parse_local(proposal.facts["fields"]["start"]["value"])
+        return start is None or dates.in_berlin(start) < self.clock()
 
     def _refuse(
         self, tap: Tap, verdict: str, proposal: Reviewed | None, problem: str
@@ -174,7 +187,7 @@ class Approver:
             )
         )
         log(f"tap refused: {problem} proposal={proposal.id if proposal else '-'}")
-        self._answer(tap, REFUSED)
+        self._answer(tap, LATE_ANSWER if problem == LATE_GRANT else REFUSED)
 
     def _answer(self, tap: Tap, text: str) -> None:
         """Only for the person who taps. Telegram no longer takes it for an old tap; that is fine."""

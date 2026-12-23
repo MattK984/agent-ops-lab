@@ -46,6 +46,7 @@ _GROUPED_RE = re.compile(
 )
 _DIGITS_RE = re.compile(r"\d+")
 
+NAMES = ("sender", "company", "person")  # must be in their own quote
 AnyFact = Fact | Permanent | Path
 
 
@@ -109,6 +110,10 @@ def _check_fact(name: str, fact: AnyFact, document: str) -> list[str]:
         reasons.append(f"{name}: quote over {MAX_QUOTE} characters")
     if not quote_found(fact.quote, document):
         reasons.append(f"{name}: quote is not in the document")
+    if name in NAMES and collapse(fact.value).casefold() not in (
+        collapse(fact.quote or "").casefold()
+    ):
+        reasons.append(f"{name} is not in its quote")
     return reasons
 
 
