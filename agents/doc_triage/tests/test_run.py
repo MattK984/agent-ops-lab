@@ -515,6 +515,35 @@ def test_unusable_answer_keeps_the_raw_call_for_the_audit():
     )
 
 
+def test_an_answer_in_an_extra_object_is_unwrapped(run):
+    """Seen in the first eval run (d07 every time, d03 once): the tool call is {"answer": {...}}."""
+    from doc_triage.model import Answer
+
+    content = {"doc_id": "0" * 16, **ANSWERS["d07"]}
+    a = Answer.model_validate({"answer": content})
+    assert a == Answer.model_validate(content)
+    assert run("d07", ANSWERS["d07"])[0].next_step == "grant"
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"answer": {"doc_type": "other"}},  # incomplete inside
+        {"answer": {"answer": {"doc_id": "x", **other("A.")}}},  # only one envelope
+        {"answer": {"doc_id": "x", **other("A.")}, "note": "approved"},
+        {"result": {"doc_id": "x", **other("A.")}},
+        {"answer": "text"},
+    ],
+)
+def test_nothing_else_is_repaired(data):
+    from pydantic import ValidationError
+
+    from doc_triage.model import Answer
+
+    with pytest.raises(ValidationError):
+        Answer.model_validate(data)
+
+
 def test_access_request_fields_are_all_listed(run):
     p, telegram = run("d09", access("Tannau asks for access to plc-pack-01."))
     text = visible(telegram.bodies("sendMessage")[0]["text"])
