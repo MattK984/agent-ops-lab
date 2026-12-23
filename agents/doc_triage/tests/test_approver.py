@@ -1,6 +1,6 @@
 """The approver: what counts as a decision, what is refused, and what happens after a crash."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -341,3 +341,46 @@ def test_the_approver_loads_no_model_code():
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     )
     assert out.stdout.strip() == "[]"
+
+
+# ---------------------------------------------------------------- no late grant (rule added after review)
+
+START = datetime(2027, 1, 19, 9, 0, tzinfo=BERLIN)  # of the session in d07
+
+
+def test_no_grant_after_the_session_start(desk):
+    desk.clock.now = datetime(2027, 1, 19, 9, 1, tzinfo=BERLIN)
+    desk.send(tap(desk.approve, 1))
+    assert (desk.store.decisions, desk.store.releases) == ({}, [])
+    assert desk.problems == ["session start has passed"]
+    assert desk.answers == ["Session start has passed. Please reject."]
+    desk.send(tap(desk.reject, 2))  # still works
+    assert desk.store.decisions[1].verdict == "reject"
+
+
+def test_a_grant_up_to_the_session_start(desk):
+    desk.clock.now = START
+    desk.send(tap(desk.approve))
+    assert len(desk.store.releases) == 1
+
+
+def test_the_start_is_local_time(desk):
+    """08:30 UTC is 09:30 in Berlin."""
+    desk.clock.now = datetime(2027, 1, 19, 8, 30, tzinfo=UTC)
+    desk.send(tap(desk.approve))
+    assert desk.problems == ["session start has passed"]
+
+
+def test_only_grants_look_at_the_start(tmp_path):
+    desk = Desk(tmp_path, "d11")  # decline, with a start on 2027-01-22
+    desk.clock.now = datetime(2027, 1, 22, 7, 59, tzinfo=BERLIN)
+    desk.store.proposals[1].facts["fields"]["start"]["value"] = "2027-01-01T00:00"
+    from dataclasses import replace
+
+    from doc_triage.store import proposal_hash
+
+    p = desk.store.proposals[1]
+    new = proposal_hash(p.document.sha256, p.facts, p.next_step, p.draft)
+    desk.store.proposals[1] = replace(p, hash=new)
+    desk.send(tap(f"a:1:{new[:16]}"))
+    assert len(desk.store.releases) == 1

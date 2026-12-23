@@ -233,3 +233,33 @@ def test_findings_not_checked():
     facts = found(None)
     assert (facts.findings_checked, facts.findings) == (False, [])
     assert facts.cves == ["CVE-2024-5535"]
+
+
+# ---------------------------------------------------------------- a person needs a name (added after review)
+
+
+@pytest.mark.parametrize(
+    "person",
+    [
+        "One of our technicians",
+        "Beispiel",
+        "jana Beispiel",
+        "Jana beispiel",
+        "our Technician",
+        "A 1",
+        " ",
+    ],
+)
+def test_a_role_or_group_is_a_missing_person(person):
+    d = request(person=(person, "q"))
+    assert (d.next_step, d.problems) == (
+        "ask",
+        ["missing: the name of the person who will connect"],
+    )
+
+
+@pytest.mark.parametrize(
+    "person", ["Jana Beispiel", "Jana von Beispiel", "Özlem Ünal", "Jana  B."]
+)
+def test_a_name_is_a_person(person):
+    assert request(person=(person, "q")).next_step == "grant"

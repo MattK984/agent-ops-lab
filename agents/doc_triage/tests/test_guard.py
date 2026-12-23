@@ -226,3 +226,33 @@ def test_german_quote_for_start_and_end():
 def test_parse_local_is_strict():
     assert parse_local("2027-02-30T09:00") is None
     assert parse_local("2027-01-19 09:00") is None
+
+
+# ---------------------------------------------------------------- names (rule added after review)
+
+
+@pytest.mark.parametrize("name", ["person", "company"])
+def test_a_name_must_be_in_its_own_quote(name):
+    invented = access("Fine.", **{name: ("Max Erfunden", "Technician: Jana Beispiel.")})
+    assert reasons(invented) == [f"{name} is not in its quote"]
+
+
+def test_a_sender_must_be_in_its_own_quote():
+    # the name is in the document, but not in the quote given for it
+    assert reasons(
+        advisory("Fine.", sender=("Acme Service", "Technician: Jana Beispiel."))
+    ) == ["sender is not in its quote"]
+    assert (
+        reasons(advisory("Fine.", sender=("Acme Service", "From: Acme Service"))) == []
+    )
+
+
+def test_case_and_whitespace_of_a_name_do_not_matter():
+    answer = access("Fine.", person=("JANA\n beispiel", "Technician: Jana  Beispiel."))
+    assert reasons(answer) == []
+
+
+def test_other_values_are_not_compared():
+    assert (
+        reasons(access("Fine.", purpose=("Repair", "Technician: Jana Beispiel."))) == []
+    )
