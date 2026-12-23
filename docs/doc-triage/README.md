@@ -201,5 +201,4 @@ The Postgres tests need `psql` and two throwaway databases, used as superuser:
 - `TEST_DOCS_DATABASE_URL`: both files in `db/docs/` applied.
 - `TEST_DOCS_ESTATE_DATABASE_URL`: `db/init/`, all migrations and `db/roles/docs_findings_reader.sql` applied.
 
-The exact commands are in the CI file `doc-triage.yml` (job `docs-test-postgres`). It is in `ci/` until the maintainer moves
-it to `.github/workflows/`. The scripts are tested by `bash ops/tests/test_run_job.sh`.
+The exact commands are in the CI file `doc-triage.yml` (job `docs-test-postgres`). The scripts are tested by `bash ops/tests/test_run_job.sh`.

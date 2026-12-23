@@ -1,5 +1,4 @@
 # Checks of the document triage (PROJ-15).
-# Move this file to .github/workflows/ before the merge: the factory bot cannot write there.
 # The shell suite (run-job.sh, create-docs-db.sh, doc-approver.sh) already runs in ci.yml.
 name: Document triage
 
