@@ -11,7 +11,8 @@ A working lab for running LangGraph agents in production on a small, shared serv
 > - **Evals and CI are in place:** 30 labelled test cases on two estates, and automated checks on every pull request.
 > - **New: a [read-only dashboard](#dashboard)** shows what to contain now, where it sits in the plant and how each finding got its priority.
 > - **[Can the model stay on site?](docs/local-ai/README.md)** A 9B model on a laptop, tested on the same cases as the cloud model.
-> - **Next:** a research/news digest, then document triage with a human approval gate ([roadmap](#roadmap)).
+> - **New: [automation #2, a news digest](#automation-2-news-digest)** on OT security and industrial AI: built and tested offline, not yet switched on. Its eval has no results yet.
+> - **Next:** document triage with a human approval gate ([roadmap](#roadmap)).
 >
 > In this repo the systemd timers ship switched off (`AGENT_OPS_SCHEDULE=off`), so a clone sends nothing until you turn them on.
 
@@ -86,6 +87,8 @@ The split matters: **code decides *whether* a machine is affected; the model onl
 | LangSmith (EU endpoint by default) | When tracing is on: the same prompts and outputs, plus the inputs and outputs of each graph step (matches, selected pairs with their host facts, analyses, run digest) and run metadata, including the estate's name and sector. When the eval commands run, whatever the tracing setting: the eval datasets `cve-triage-eval-v1` and `cve-triage-plant-eval-v1` (frozen model inputs and analyst labels) and each eval experiment with its outputs and scores |
 | Telegram | P1 rows and run counts, the run digest and weekly digest files (with the estate's name), failure alerts |
 
+The news digest sends public feed text only: [what leaves the host](docs/news-digest/README.md#what-leaves-the-host).
+
 - Both inventories are synthetic. With a real inventory, the host fields above are what would be sent.
 - Recalled analyses are earlier results for similar cases and can name other hosts.
 - Pairs that never go to the model provider (rule priority only) still appear in the LangSmith trace.
@@ -127,6 +130,19 @@ Try it on the sample data, without a database: `cd dashboard && npm ci --ignore-
 
 Details: [plant estate](docs/cve-triage/plant-estate.md) · [product brief](docs/cve-triage/product-brief.md) · [checkpoint A runbook](docs/cve-triage/checkpoint-a.md) · [checkpoint B runbook](docs/cve-triage/checkpoint-b.md) · [scheduling](docs/cve-triage/scheduling.md) · [evals](docs/cve-triage/evals.md) · [current findings](docs/cve-triage/current-state.md) · [risk decisions and "why is this still open?"](docs/cve-triage/decisions.md) · [trust tiers and prompt injection](docs/cve-triage/trust.md) · [dashboard](docs/cve-triage/dashboard.md).
 
+## Automation #2: news digest
+
+One Telegram message on Monday morning: at most 8 items on OT security and industrial AI, each with one sentence on what it means for a plant and a link to the source. It follows the same rules as the CVE agent:
+
+- **Seven fixed feeds, read every day without a model.** Some hold only a few days of news.
+- **Code decides facts.** An advisory is listed only if one of its CVEs is in CISA KEV; all others are one counting line. At most 3 items per source.
+- **The model rates one news item at a time, the guard checks every answer.** An invented number, CVE id or link means the answer is never shown; the item appears under "Not rated" with its original title.
+- **The message says what is missing:** items not rated, items that did not fit, sources not reached.
+- **Own database, own role, own small container.** It can't touch the CVE data.
+- **A fixed eval** of 22 labelled cases with a pass mark set before the first run. It has not run yet ([evals](docs/news-digest/evals.md)).
+
+What it does, setup and limits: [news digest](docs/news-digest/README.md).
+
 ## Local AI: can the model stay on site?
 
 In a plant, the data often may not leave. So the triage cases also ran with Qwen 3.5 9B on a 16 GB laptop, next to the cloud model:
@@ -147,7 +163,7 @@ The same model also answers questions about private notes, fully offline: 8 of 1
 
 | Path | What it is |
 |---|---|
-| `compose.yaml` | The `agent-ops` Compose project: Postgres 17 + pgvector for state, audit log and agent memory; the `cve-triage` job container (profile `jobs`); own network and volume; memory/CPU limits on every container; no public ports. The `dashboard` container (profile `dashboard`) is started by hand on a private address |
+| `compose.yaml` | The `agent-ops` Compose project: Postgres 17 + pgvector for state, audit log and agent memory; the `cve-triage` and `news-digest` job containers (profile `jobs`); own network and volume; memory/CPU limits on every container; no public ports. The `dashboard` container (profile `dashboard`) is started by hand on a private address |
 | `.env.example` | Every setting the stack reads. Copy to `.env`, which is never committed |
 | `db/init/001_cve_memory.sql` | Schema `cve`: runs, CVE cache, deterministic matches, append-only analyses with embeddings, digests |
 | `db/migrations/002_cve_agent_role.sql` | Least-privilege role `cve_agent`: SELECT/INSERT, UPDATE only on run bookkeeping, no DELETE/TRUNCATE/DDL |
@@ -159,11 +175,14 @@ The same model also answers questions about private notes, fully offline: 8 of 1
 | `db/roles/dashboard_reader.sql` | Read-only role of the dashboard: SELECT on the columns the pages need. Not a migration; applied with `ops/dashboard.sh grant` |
 | `dashboard/` | The read-only dashboard: Next.js app, SQL in `src/db/`, sample data in `seed/`, container files ([dashboard.md](docs/cve-triage/dashboard.md)) |
 | `agents/cve_triage/` | The agent: Python package (uv), Dockerfile, tests. Matcher, rule floor + guard (`priority.py`), assessment (`assess.py`), local embeddings (`memory.py`), digest |
+| `agents/news_digest/` | The news digest: Python package (uv), Dockerfile, tests, the feed list `sources.yaml`, eval cases in `src/news_digest/evals/data/` |
+| `db/news/` | Schema `news` and the role `news_agent`, for their own database. Applied with `ops/create-news-db.sh` |
 | `agents/cve_triage/inventory/plant-estate.yaml` | Synthetic plant (OT) estate of a fictional manufacturer, the lead demo: 15 assets with CPEs, hardware models, Purdue level, security zone, conduit, safety impact, compensating controls and patch window ([plant-estate.md](docs/cve-triage/plant-estate.md)) |
 | `agents/cve_triage/inventory/bank-estate.yaml` | Synthetic IT estate of a fictional bank (8 hosts). It is the frozen estate behind the first eval set |
-| `ops/` | systemd timer + generic job unit, `run-job.sh` (allow-listed jobs, kill switch, host-wide lock), `schedule.sh on/off/status`, `create-estate-db.sh` (one database per estate), `dashboard.sh` (start, stop and check the dashboard), offline tests |
+| `ops/` | systemd timer + generic job unit, `run-job.sh` (allow-listed jobs, kill switch, host-wide lock), `schedule.sh on/off/status`, `create-estate-db.sh` (one database per estate), `create-news-db.sh` (database and role of the news digest), `dashboard.sh` (start, stop and check the dashboard), offline tests |
 | `agents/cve_triage/src/cve_triage/evals/` | Offline eval harness: labelled cases (`data/cases.yaml`, `data/cases-plant.yaml`), `freeze`, `sync`, `run` |
 | `docs/cve-triage/` | Plant estate, product brief, setup, checkpoint A and B runbooks, scheduling, evals, current findings, decisions, trust, dashboard |
+| `docs/news-digest/` | News digest: what it does, setup, limits, evals |
 | `docs/local-ai/` | Case study: a 9B model on a laptop, as the triage model and as an assistant for private notes |
 | `CODING_STANDARDS.md` | Judgement rules for people and coding agents working on this repo |
 | `GLOSSARY.md` | The project's terms (P1 alert, notification, action, pair, open finding …) and the words to avoid |
@@ -174,9 +193,9 @@ The same model also answers questions about private notes, fully offline: 8 of 1
 - **Isolation.** Own Compose project, network, volumes and secrets. It shares a host with other workloads and must never touch them.
 - **No public surface.** Nothing listens on a public address. The dashboard binds to the Tailscale address only, and only while it is started. Admin access via SSH/Tailscale only.
 - **Resource limits on every container.** A looping agent hits its own ceiling, not the host's.
-- **Least privilege.** `.env` is `chmod 600`. Agents connect with their own database role, not the owner; the CVE agent refuses to start without it or when the role could own or change the schema. No exchange, brokerage or payment keys in this stack, ever.
+- **Least privilege.** `.env` is `chmod 600`. Agents connect with their own database role, not the owner; both agents refuse to start without it or when the role could own or change the schema. No exchange, brokerage or payment keys in this stack, ever.
 - **Deterministic before probabilistic.** Code decides facts (is this host affected?); the model only judges, and a guard checks the judgement.
-- **Append-only audit.** Analyses are never updated or deleted; a re-assessment is a new row.
+- **Append-only audit.** Analyses and news ratings are never updated or deleted; a re-assessment is a new row.
 - **Human approval before actions.** An action (writing to another system, contacting a third party) needs a person's approval; the approval gate arrives with inbox triage in cycle 2.5. Notifications to the operator's own chat, in a fixed format and with no effect on other systems, are not actions and need no approval.
 - **Kill switch.** Scheduled jobs run only when `AGENT_OPS_SCHEDULE=on`; one agent container at a time.
 - **Everything traced.** LangSmith tracing on from the first hello-world graph.
@@ -213,17 +232,19 @@ docker compose run --rm cve-triage       # prints the JSON summary, then the dig
 
 `.env.example` selects the plant, so this runs the lead demo on the main database. A normal run reads only the last days; for the known CVEs of all plant products run one baseline scan (it takes longer and uses more model calls): `docker compose run --rm -e TRIAGE_BASELINE=on cve-triage`. To run the bank as well, give it its own database first with `ops/create-estate-db.sh`, then set `CVE_INVENTORY` and `CVE_DB`: [plant estate](docs/cve-triage/plant-estate.md#one-database-per-estate).
 
+The news digest is optional and set up separately: [news digest](docs/news-digest/README.md#setup-on-the-server).
+
 Scheduling on a Linux host with systemd: [docs/cve-triage/scheduling.md](docs/cve-triage/scheduling.md).
 
 ## Development
 
-Run the checks from `agents/cve_triage` before a pull request:
+Run the checks from `agents/cve_triage` and `agents/news_digest` before a pull request:
 
 ```bash
 uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest -q
 ```
 
-- Postgres tests are skipped unless `TEST_DATABASE_URL` points at a throwaway database with the init script and migrations 002–007 applied.
+- Postgres tests are skipped unless `TEST_DATABASE_URL` points at a throwaway database with the init script and migrations 002–007 applied. For the news digest it is `TEST_NEWS_DATABASE_URL`, with the files in `db/news/` applied.
 - `bash ops/tests/test_run_job.sh` runs on Linux only (it needs `flock`); on macOS, run it in a Linux container or on the VPS.
 - CI runs lint, typecheck, the offline tests, the Postgres tests (pgvector service container, all of them, including the `cve_agent` role tests) and the shell suite on every pull request and push to `main`. The dashboard has its own workflow: lint, types, tests, build, its Postgres tests and its script.
 - Dashboard, from `dashboard/`: `npm run lint && npm run typecheck && npm test`; its script: `bash ops/tests/test_dashboard.sh`.
@@ -236,7 +257,7 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pyt
 | 2.1 | Nov 23 – Dec 1, 2026 | Stack, tracing and the CVE triage agent with scheduled Telegram delivery | Done |
 | 2.2 | Dec 1 – 12 | Software factory: spec → agent-built PR → acceptance → human merge | Done |
 | 2.3 | Dec 14 – 27 | Eval set + CI; also risk decisions, trust tiers and prompt-injection checks | Shipped |
-| 2.4 | Dec 28 – Jan 10, 2027 | Research/news digest + local assistant (assistant, [case study](docs/local-ai/README.md) and the [CVE dashboard](#dashboard) done early, Dec 2026) | In progress |
+| 2.4 | Dec 28 – Jan 10, 2027 | [News digest](#automation-2-news-digest) (built early, eval run open) + local assistant (assistant, [case study](docs/local-ai/README.md) and the [CVE dashboard](#dashboard) done early, Dec 2026) | In progress |
 | 2.5 | Jan 11 – Jan 24 | Inbox/document triage with a human approval gate · synthetic plant (OT) estate as the lead demo for CVE triage (plant estate done early, Dec 2026) | In progress |
 | 2.6 | Jan 25 – Feb 7 | Spec + skeleton for an industrial/OT document-intake template | |
 | 2.7 | Feb 8 – Feb 21 | Template v0.1 end to end | |

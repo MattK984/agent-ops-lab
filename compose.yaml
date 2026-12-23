@@ -128,6 +128,56 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # News digest (automation #2, PROJ-14). A batch job like cve-triage; run it with
+  #   docker compose run --rm -T news-digest                                  # dry run: prints the message
+  #   docker compose run --rm -T news-digest python -m news_digest.collect    # daily collection
+  #   docker compose run --rm -T news-digest python -m news_digest.weekly     # weekly digest, sent
+  # No `:?` here: a missing value must not stop the other Compose commands; the job checks its settings.
+  news-digest:
+    build: ./agents/news_digest
+    profiles: ["jobs"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Least privilege: only the variables this job needs, not the whole .env
+    environment:
+      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-true}
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-https://eu.api.smith.langchain.com}
+      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-agent-ops-lab}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # off = the newest titles without a rating, no model call
+      NEWS_LLM: ${NEWS_LLM:-on}
+      # empty = claude-haiku-5-5
+      NEWS_LLM_MODEL: ${NEWS_LLM_MODEL:-}
+      NEWS_LLM_CAP: ${NEWS_LLM_CAP:-60}
+      TRIAGE_PRICE_IN_PER_MTOK: ${TRIAGE_PRICE_IN_PER_MTOK:-}
+      TRIAGE_PRICE_OUT_PER_MTOK: ${TRIAGE_PRICE_OUT_PER_MTOK:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      HOME: /tmp
+      # Own database and role (ops/create-news-db.sh), never the owner; the job checks the role again
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${NEWS_AGENT_USER:-news_agent}
+      PGPASSWORD: ${NEWS_AGENT_PASSWORD:-}
+      PGDATABASE: ${NEWS_DB:-agent_ops_news}
+    networks:
+      - agent-ops
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 384m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   # Read-only dashboard (PROJ-13). Started by hand with ops/dashboard.sh, never by `docker compose up -d`.
   # It has no login: ops/dashboard.sh binds it to the Tailscale address, the default is this host only.
   # No `:?` here: a required variable would stop every other Compose command on a server without it.

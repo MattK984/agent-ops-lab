@@ -1,0 +1,12 @@
+# Daily news collection: read the feeds, store new items. No model call.
+[Unit]
+Description=agent-ops: daily news collection
+
+[Timer]
+OnCalendar=*-*-* 06:45:00 Europe/Berlin
+Persistent=true
+RandomizedDelaySec=3min
+Unit=agent-ops-job@news-collect-daily.service
+
+[Install]
+WantedBy=timers.target

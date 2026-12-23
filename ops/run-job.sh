@@ -63,6 +63,9 @@ case "$job" in
     cmd=(-e TRIAGE_NOTIFY=p1 -e TRIAGE_PRINT_DIGEST=false -e "TRIAGE_DEFERRED_CAP=$dcap" cve-triage) ;;
   # weekly digest: current state + the week's activity, always delivered (cve_triage/weekly.py)
   cve-digest-weekly) cmd=(-e TRIAGE_NOTIFY=always -e TRIAGE_PRINT_DIGEST=false cve-triage python -m cve_triage.weekly) ;;
+  # news digest (PROJ-14, docs/news-digest/README.md): daily collection without a model, Monday message
+  news-collect-daily) cmd=(news-digest python -m news_digest.collect) ;;
+  news-digest-weekly) cmd=(news-digest python -m news_digest.weekly) ;;
   *)
     log "job=$job result=refused reason=unknown-job"
     exit 2
@@ -76,6 +79,12 @@ flag="${flag:-off}"
 
 if [[ "$flag" != "on" && "$force" != "--force" ]]; then
   log "job=$job result=skipped reason=AGENT_OPS_SCHEDULE=$flag"
+  exit 0
+fi
+
+# The news jobs stay quiet until they are set up; --force does not change that
+if [[ "$job" == news-* && -z "$(env_value NEWS_AGENT_PASSWORD)" ]]; then
+  log "job=$job result=skipped reason=not-configured"
   exit 0
 fi
 

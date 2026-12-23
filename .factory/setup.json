@@ -1,10 +1,10 @@
 {
-  "install": "cd agents/cve_triage && uv sync --frozen && cd ../../dashboard && npm ci --ignore-scripts",
+  "install": "cd agents/cve_triage && uv sync --frozen && cd ../news_digest && uv sync --frozen && cd ../../dashboard && npm ci --ignore-scripts",
   "dev": "cd dashboard && DASHBOARD_DATA=sample npm run dev -- -H 0.0.0.0 -p $PORT",
   "preview": "cd dashboard && npm run build && DASHBOARD_DATA=sample npm start -- -H 0.0.0.0 -p $PORT",
   "checks": {
-    "lint": "cd agents/cve_triage && uv run ruff check . && uv run ruff format --check . && cd ../../dashboard && npm run lint",
-    "typecheck": "cd agents/cve_triage && uv run mypy && cd ../../dashboard && npm run typecheck",
-    "test": "cd agents/cve_triage && uv run pytest -q && cd ../../dashboard && npm test"
+    "lint": "cd agents/cve_triage && uv run ruff check . && uv run ruff format --check . && cd ../news_digest && uv run ruff check . && uv run ruff format --check . && cd ../../dashboard && npm run lint",
+    "typecheck": "cd agents/cve_triage && uv run mypy && cd ../news_digest && uv run mypy && cd ../../dashboard && npm run typecheck",
+    "test": "cd agents/cve_triage && uv run pytest -q && cd ../news_digest && uv run pytest -q && cd ../../dashboard && npm test"
   }
 }

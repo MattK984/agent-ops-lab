@@ -16,6 +16,8 @@ venv/
 data/private/
 *.sqlite
 *.db
+# excerpts of the news digest eval cases (third-party text)
+cases-news-text.jsonl
 
 # os / editor
 .DS_Store
