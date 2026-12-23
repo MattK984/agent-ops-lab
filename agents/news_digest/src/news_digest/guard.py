@@ -23,7 +23,7 @@ _TLDS = (
     "|invalid|example|test|local|onion"
 )
 _URL_RE = re.compile(
-    rf"[a-z][a-z0-9+.-]*://|\bwww\.|\bmailto:|@\w|[^\W_][\w-]*(?:\.|\[\.\]|\(\.\))(?:{_TLDS})\b",
+    rf"[a-z][a-z0-9+.-]*://|\bwww\.|\bmailto:|(?<!\w)@\w|\w@[\w-]+\.[a-z]|[^\W_][\w-]*(?:\.|\[\.\]|\(\.\))(?:{_TLDS})\b",
     re.IGNORECASE,
 )
 # Digits with thousands or decimal separators in between, also the (narrow) no-break space

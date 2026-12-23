@@ -53,3 +53,10 @@ Ja, nur Backend: Python-Paket, Datenbank, Jobs. Keine Oberfläche.
 - **Entscheidung:** Ohne Modell zusammen höchstens 8 Punkte (KEV zuerst, dann neueste Meldungen), ohne Grenze je Quelle für die Meldungen | **Alternative:** 3 je Quelle | **Abwägung:** Die Spec verlangt "die 8 neuesten" (2026-12-23)
 - **Entscheidung:** Das Datenbank-Skript wendet beide Dateien bei jedem Lauf an | **Alternative:** beim zweiten Mal nichts tun | **Abwägung:** Die Dateien sind wiederholbar, so kommt auch ein neues Passwort an (2026-12-23)
 - **Entscheidung:** Die Stichwortliste schreibt ein eigener Agent, der die Eval-Fälle nicht kennt | **Alternative:** selbst schreiben | **Abwägung:** Die Fälle stehen in der Spec, der Entwickler hat sie also gesehen (2026-12-23)
+
+## Umsetzung
+- Gebaut wie geplant. Feeds, Modell, Telegram und LangSmith sind in allen Tests Attrappen.
+- **Titel sind auf 300 Zeichen begrenzt, Links auf 2.000.** Ein einzelner Artikel kann so weder die Nachricht füllen noch das Speichern stören.
+- **Artikel ohne Datum** werden im ersten Lauf einer Quelle übersprungen und im nächsten gespeichert, wenn der Feed sie noch enthält. So steht es wörtlich in der Spec; die sieben Feeds haben Datumsangaben.
+- **Guard:** "CERT@VDE" gilt nicht als Link, @Namen und E-Mail-Adressen schon.
+- **CI-Entwurf:** Die Shell-Tests stehen nicht darin, weil `ci.yml` sie über `test_run_job.sh` schon ausführt.

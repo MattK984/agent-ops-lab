@@ -108,7 +108,12 @@ def test_links_in_every_form(text):
 
 @pytest.mark.parametrize(
     "text",
-    ["Version 2.4.1 is safe.", "Patch now. Then restart.", "S7-1200, e.g. in the U.S."],
+    [
+        "Version 2.4.1 is safe.",
+        "Patch now. Then restart.",
+        "S7-1200, e.g. in the U.S.",
+        "CERT@VDE warns.",
+    ],
 )
 def test_no_link(text):
     assert not contains_url(text)

@@ -1,6 +1,7 @@
 """The daily job through its entry point: fetch rules, what is stored, exit code, resend."""
 
 import time
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -143,6 +144,14 @@ def test_http_address_is_never_requested():
     with pytest.raises(FetchError, match="not-https"):
         web.fetcher().get("http://a.test/feed")
     assert web.requests == []
+
+
+def test_http_source_counts_as_failed():
+    store, web = MemoryStore(), Web({"iiot-world": GOOD})
+    sources = [replace(s, url="http://ic.test/") if s.id == IC else s for s in SOURCES]
+    assert run_collect(store, web.fetcher(), sources, None, NOW) == 0
+    assert (row(store).ok, row(store).error_type) == (False, "not-https")
+    assert titles(store) == ["Good"]
 
 
 def test_reading_stops_at_the_limit():

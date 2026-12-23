@@ -1,6 +1,6 @@
 # Coding Standards
 
-Judgement rules for this repo, for people and for coding agents. Formatting, lint and types are enforced by the checks, so they are not repeated here. Run them from `agents/cve_triage`:
+Judgement rules for this repo, for people and for coding agents. Formatting, lint and types are enforced by the checks, so they are not repeated here. Run them from `agents/cve_triage` and from `agents/news_digest` (same versions and rules):
 
 ```bash
 uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest -q
@@ -11,20 +11,20 @@ ruff and mypy versions are pinned in `pyproject.toml` (dev group only; the Docke
 ## How the system decides
 
 1. **Deterministic before probabilistic.** Code decides facts (is this host affected, which rule priority applies). The model only judges, and the guard checks every judgement. Never move a fact decision into a prompt.
-2. **The guard is the policy.** A model answer that fails the guard never reaches operator output (alert, daily or weekly digest): show the rule floor and "model output rejected". New output paths must go through the same check.
-3. **Append-only audit.** `cve.analyses` is never updated or deleted; a re-assessment is a new row. Any new table that records a decision follows the same rule, enforced in the database (trigger + grants), not only in Python.
+2. **The guard is the policy.** A model answer that fails the guard never reaches operator output (alert, daily or weekly digest): show the rule floor and "model output rejected". New output paths must go through the same check. In the news digest a rejected item is listed under "Not rated" with its original title.
+3. **Append-only audit.** `cve.analyses` and `news.assessments` are never updated or deleted; a re-assessment is a new row. Any new table that records a decision follows the same rule, enforced in the database (trigger + grants), not only in Python.
 
 ## Least privilege and side effects
 
-4. **The agent runs as `cve_agent`, never as the owner.** A schema change ships as a numbered migration in `db/migrations/` with the matching grants, and the README apply step is updated in the same change.
-5. **Nothing leaves the system without a stored record.** Outbound messages go through the outbox (`cve.notifications`) first; a failed send stays recoverable and is never reported as "nothing to send".
+4. **The agent runs as `cve_agent`, never as the owner.** A schema change ships as a numbered migration in `db/migrations/` with the matching grants, and the README apply step is updated in the same change. The news digest runs as `news_agent` in its own database; its schema is in `db/news/`, never in `db/migrations/`.
+5. **Nothing leaves the system without a stored record.** Outbound messages go through the outbox (`cve.notifications`, `news.notifications`) first; a failed send stays recoverable and is never reported as "nothing to send".
 6. **The kill switch wins.** Scheduled work runs only through `ops/run-job.sh` and respects `AGENT_OPS_SCHEDULE`. No new timer, cron entry or background loop around it.
 7. **No secrets in code, tests, fixtures, logs or traces.** Settings come from `.env` (see `.env.example`, which lists every setting with a safe placeholder). No exchange, brokerage or payment keys in this repo, ever.
 
 ## Tests
 
 8. **Failing test first** for every bug fix and behaviour change, in its own commit when practical.
-9. **No network in tests.** NVD, Telegram and the model are faked (`httpx.MockTransport`, fake assessors). Postgres tests skip unless `TEST_DATABASE_URL` points at a throwaway database; when a change touches SQL, run them.
+9. **No network in tests.** NVD, the news feeds, Telegram and the model are faked (`httpx.MockTransport`, fake assessors). Postgres tests skip unless `TEST_DATABASE_URL` (news digest: `TEST_NEWS_DATABASE_URL`) points at a throwaway database; when a change touches SQL, run them.
 10. **Exact values.** Assert on concrete priorities, counts and rendered text from the fixtures, not "roughly" or snapshot files nobody reads.
 
 ## TypeScript (dashboard)
@@ -40,5 +40,5 @@ Checks, from `dashboard/`: `npm run lint && npm run typecheck && npm test`.
 ## Data and docs
 
 11. **Synthetic or public data only.** Both estates are fictional: the plant Musterwerk (`inventory/plant-estate.yaml`) and the bank Musterbank (`inventory/bank-estate.yaml`). Nothing from an employer, customer or real host.
-12. **Docs match what runs.** A change to behaviour, settings, schema or scheduling updates the README and the matching file in `docs/cve-triage/` in the same change.
+12. **Docs match what runs.** A change to behaviour, settings, schema or scheduling updates the README and the matching file in `docs/cve-triage/` or `docs/news-digest/` in the same change.
 13. **Small, named functions; plain errors.** No metaprogramming, no new global state. Errors and output in English, one message per line.

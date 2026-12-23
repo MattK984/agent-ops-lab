@@ -16,12 +16,16 @@ _Avoid_: report, daily digest
 The Monday summary of open findings and the week's numbers, sent to the operator with its markdown file.
 _Avoid_: weekly report, weekly alert
 
+**News digest**:
+The Monday message with at most 8 items on OT security and industrial AI, sent with its full markdown file (automation #2). See docs/news-digest/README.md.
+_Avoid_: weekly digest (that is the CVE summary), newsletter
+
 **Failure alert**:
 The plain message the host sends when a scheduled job fails or cannot start.
 _Avoid_: error notification
 
 **Notification**:
-One stored outgoing message (a P1 alert or a weekly digest) that is pending, sent or given up.
+One stored outgoing message (a P1 alert, a weekly digest or a news digest) that is pending, sent or given up.
 _Avoid_: message, outbox entry
 
 **Action**:
@@ -123,6 +127,24 @@ _Avoid_: risk acceptance, sign-off, review (for the event)
 **Recall order**:
 The order of the rows recall returns (`TRIAGE_RECALL_ORDER`): `similarity` (default, most similar first) or `approved_first` (from the top `2 * k` allowed rows, approved ones first, then the rest, each group by similarity). Changes the order only, never which rows the recall rules allow.
 _Avoid_: ranking, priority (for recall)
+
+## News digest
+
+**Source**:
+One feed in `agents/news_digest/sources.yaml`, of kind `news` or `advisory`.
+_Avoid_: site, channel, publisher
+
+**Item**:
+One entry of a feed, stored once by its URL key. Two news items with nearly the same title are one story: the earliest is kept, the others are named under "also".
+_Avoid_: article, post, news (as a countable)
+
+**Advisory line**:
+The line that only counts the advisories per source. An advisory is listed as an item of its own only if one of its CVEs is in CISA KEV.
+_Avoid_: advisory summary
+
+**Not rated**:
+An item without a usable rating: the call failed, the guard rejected the answer, the item was over the cap, or the model is off. Shown with its original title, never with the model's text.
+_Avoid_: rejected item, unknown, skipped
 
 ## Evals
 

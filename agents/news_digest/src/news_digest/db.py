@@ -68,6 +68,7 @@ MAY_UPDATE: dict[str, set[str]] = {
         "reported_at",
     },
 }
+MAX_FLAWS_SHOWN = 8
 TRIGGER_SQL = """
 SELECT EXISTS (SELECT 1 FROM pg_trigger t
                 WHERE t.tgrelid = to_regclass('news.assessments')
@@ -115,6 +116,8 @@ def require_least_privilege(conn: Any) -> str:
         if not cur.fetchone()[0]:
             bad.append("append-only trigger on news.assessments missing or disabled")
     if bad:
+        if len(bad) > MAX_FLAWS_SHOWN:
+            bad = [*bad[:MAX_FLAWS_SHOWN], f"and {len(bad) - MAX_FLAWS_SHOWN} more"]
         raise SystemExit(
             f"refusing to start: role {user!r} breaks least privilege ({'; '.join(bad)}). "
             "Connect as NEWS_AGENT_USER, never as the owner; grants: db/news/002_role.sql"
