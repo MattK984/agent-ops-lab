@@ -61,3 +61,27 @@ uv run python -m doc_triage.evals.run --arm model --git-commit "$(git rev-parse 
 A second sync without changes writes nothing.
 
 ## Results
+
+### First run, 2026-12-23: failed
+
+Commit `f240014`, dataset tag `v1-2026-12-23`, prompt `docs-v1`.
+
+| Arm | Model | Repetitions | Type correct (of 16) | Next step correct (of 16) | Wrong grants | Guard rejections | Cost | Median time |
+|---|---|---|---|---|---|---|---|---|
+| `rules` | – | 1 | 15 | 11 | 0 | 0 | $0 | 0 s |
+| `model` | `claude-haiku-5-5` | 3 | 13.33 | 13.33 | 0 | 2.67 | $0.027 for all 3 | 2.0 s |
+
+Experiments: `doc-triage-rules-1b4afa24`, `doc-triage-model-75ff5565`.
+
+40 of 48 next steps were right; the pass mark needs 42. The other three conditions were met. All 8 misses were rejected
+answers, so those documents went to the operator to handle by hand:
+
+- **d07 (3 times), d03 (once):** the model put its answer into an extra object, `{"answer": {...}}`, and the code could not
+  read it. Now that envelope is removed; nothing inside is changed.
+- **d10 (3 times):** the document gives a start date without a time. The model wrote the date alone or added 00:00. The guard
+  was right to reject that. The prompt now says it more clearly.
+- **d12 (once):** the model answered "no" to permanent access without a quote, although the document does not mention it. The
+  prompt now asks for null.
+
+The prompt is now `docs-v2`. Cases, labels, guard rules and pass mark are unchanged. The fix was made after seeing these
+misses, so a second run on the same cases shows that it works, not how well the triage reads new documents.

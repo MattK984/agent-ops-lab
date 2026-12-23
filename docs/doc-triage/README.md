@@ -4,7 +4,8 @@ A job reads incoming documents every weekday morning and proposes one next step 
 Telegram message per document with the facts, the quotes they come from, the rule and a finished draft, and taps
 **Approve** or **Reject**. Nothing is released before that tap.
 
-**State:** built, not yet set up on the server. The eval has not run yet ([evals](evals.md#results)). All documents
+**State:** built, not yet set up on the server. The first eval run failed, the fix is not measured yet
+([evals](evals.md#results)). All documents
 are made up.
 
 ## What it does
@@ -44,6 +45,9 @@ An answer is rejected if
 
 A rejected or failed answer is never shown. The proposal then says "handle by hand" and "model output rejected"; the raw
 answer is kept in `docs.proposals` for audit only.
+
+One thing is corrected before the check: if the model puts its whole answer into an extra object (`{"answer": {...}}`), only
+that envelope is removed. The content is never changed.
 
 ### Next step
 

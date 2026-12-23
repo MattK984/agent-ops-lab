@@ -7,12 +7,12 @@ import json
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, cast
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from doc_triage.text import storable
 
 DEFAULT_MODEL = "claude-haiku-5-5"
-PROMPT_VERSION = "docs-v1"
+PROMPT_VERSION = "docs-v2"
 TAG = "doc-triage"
 MAX_SUMMARY, MAX_VALUE, MAX_QUOTE = 220, 200, 400
 
@@ -64,7 +64,7 @@ class AccessFacts(BaseModel):
         description="End as YYYY-MM-DDTHH:MM, local time; null without a stated time"
     )
     permanent: Permanent | None = Field(
-        description="yes if access without an end is asked for; null if nothing is said"
+        description="yes if access without an end is asked for; null if the document does not say"
     )
     path: Path | None = Field(
         description="plant_gateway = through the plant's own remote access server; other = any other "
@@ -87,6 +87,15 @@ class Answer(BaseModel):
         description="Facts of an access request, else null"
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def _unwrap(cls, data: Any) -> Any:
+        """The model sometimes puts the whole answer into one extra object, {"answer": {...}}. Only that
+        envelope is removed; the content stays as it is and goes through every check of the guard."""
+        if isinstance(data, dict) and list(data) == ["answer"]:
+            return data["answer"]
+        return data
+
 
 SYSTEM_PROMPT = f"""You read ONE document that a plant received from outside, in German or English, and copy out \
 its facts. You do not decide what happens with it.
@@ -107,8 +116,11 @@ for word, at most {MAX_QUOTE} characters. If the document does not state a fact,
 - sender, company, person: the name exactly as written, not translated, without a title or job. The name must be \
 in its own quote. A role or a group ("one of our technicians") is not a person: person is null.
 - start and end: local time as YYYY-MM-DDTHH:MM. The quote is the whole passage with date and time, for example \
-"on 2027-01-19 from 09:00 to 11:00"; both facts may use the same quote. If the document gives no time, the fact is \
-null. Never add a time, never calculate an end.
+"on 2027-01-19 from 09:00 to 11:00"; both facts may use the same quote. Date and time \
+must both be stated: a date without a time of day is not enough, then the fact is null. Never write a date \
+alone, never add a time such as 00:00, never calculate an end.
+- permanent: yes or no only if the document says so, with its quote. If it says nothing about it, permanent is \
+null, not "no".
 - summary: one English sentence, at most {MAX_SUMMARY} characters, without links, domain names or @names. Every \
 number and every CVE id in it must be in the document, with the same digits. Do not calculate: no "3-hour session" \
 if the document gives start and end. If you are not sure, leave the number out."""

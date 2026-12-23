@@ -12,7 +12,7 @@ A working lab for running LangGraph agents in production on a small, shared serv
 > - **New: a [read-only dashboard](#dashboard)** shows what to contain now, where it sits in the plant and how each finding got its priority.
 > - **[Can the model stay on site?](docs/local-ai/README.md)** A 9B model on a laptop, tested on the same cases as the cloud model.
 > - **New: [automation #2, a news digest](#automation-2-news-digest)** on OT security and industrial AI: collecting daily since Dec 23, 2026, one message every Monday. The model passed its eval, just at the limit ([results](docs/news-digest/evals.md#results)).
-> - **New: [automation #3, document triage with human approval](#automation-3-document-triage-with-human-approval).** Built and tested offline; its first run on the server and the eval are next.
+> - **New: [automation #3, document triage with human approval](#automation-3-document-triage-with-human-approval).** Built and tested offline; the first eval run narrowly missed the pass mark and a fix is being measured.
 >
 > In this repo the systemd timers ship switched off (`AGENT_OPS_SCHEDULE=off`), so a clone sends nothing until you turn them on.
 
@@ -152,7 +152,7 @@ Suppliers send security notices and ask for remote access. A job reads these doc
 - **One decision per proposal,** by one named person, for exactly the text they saw, within 7 days.
 - **Nothing is sent to a supplier.** The operator gets the approved draft and sends it.
 - **The kill switch stops the approver too.**
-- **A fixed eval** of 16 made-up documents, two of them with instructions for the model, and a pass mark set before the first run ([evals](docs/doc-triage/evals.md)). It has not run yet.
+- **A fixed eval** of 16 made-up documents, two of them with instructions for the model, and a pass mark set before the first run ([evals](docs/doc-triage/evals.md)). The first run failed ([results](docs/doc-triage/evals.md#results)).
 
 What it does, rules, setup and limits: [document triage](docs/doc-triage/README.md).
 
