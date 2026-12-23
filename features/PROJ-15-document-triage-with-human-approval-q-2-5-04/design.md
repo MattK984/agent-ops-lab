@@ -54,3 +54,12 @@ Ja, nur Backend: Python-Paket, Datenbank, Jobs, Skripte. Keine Oberfläche.
 - **Entscheidung:** Entwürfe sind reine Textdateien | **Alternative:** Markdown | **Abwägung:** Fremder Text kann keine Formatierung oder Links einschleusen (2026-12-23)
 - **Entscheidung:** Andere Dateitypen und Unterordner im Eingang werden als abgelehnt gemeldet, versteckte Dateien übergangen | **Alternative:** still übergehen | **Abwägung:** Ein PDF, das niemand liest, soll auffallen (2026-12-23)
 - **Entscheidung:** Die Wortliste des Arms "rules" schreibt ein eigener Agent, der die Fälle nicht kennt | **Alternative:** selbst schreiben | **Abwägung:** Die Fälle stehen in der Spec, der Entwickler hat sie also gesehen (2026-12-23)
+
+## Umsetzung
+- Gebaut wie geplant. Modell, Telegram und LangSmith sind in allen Tests Attrappen.
+- **Freigabe:** Ein Vorschlag, dessen Inhalt nicht mehr zu seiner Prüfsumme passt, kann nicht freigegeben werden.
+- **Nachricht nicht mehr änderbar** (z. B. vom Operator gelöscht): Der Approver gibt nur das Ändern auf und hält das als Ereignis fest. Die Freigabe selbst bleibt gültig.
+- **Gleiches Passwort für beide Rollen:** Das Datenbank-Skript warnt, bricht aber nicht ab.
+- **Fehler bei einem Dokument** halten die anderen nicht auf. Der Lauf endet mit 1, das Dokument kommt im nächsten Lauf wieder dran.
+- **`ops/schedule.sh off`** wirkt auch mit unvollständiger `.env`, weil der Approver über den festen Containernamen gestoppt wird.
+- **CI-Entwurf:** Die Shell-Tests stehen nicht darin, weil `ci.yml` sie über `test_run_job.sh` schon ausführt.
