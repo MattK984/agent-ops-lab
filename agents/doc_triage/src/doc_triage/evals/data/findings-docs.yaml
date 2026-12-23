@@ -1,0 +1,12 @@
+# Open findings for the eval cases d01, d02, d03 and d06, in place of the plant database.
+# Synthetic. d03 is P1 because its label says so. The other priorities and all actions are made up.
+version: 1
+findings:
+  - {case: d01, cve: CVE-2024-5535, asset: plc-press-01, priority: P2, status: open, guard_result: passed, made_up: true,
+     action: Allow only the SCADA server and the engineering workstation to reach the controller}
+  - {case: d02, cve: CVE-2023-29445, asset: opc-gw-01, priority: P3, status: open, guard_result: passed, made_up: true,
+     action: Update in the next maintenance window}
+  - {case: d03, cve: CVE-2024-39570, asset: ra-gw-01, priority: P1, status: open, guard_result: passed, made_up: false,
+     action: "Switch off remote access until the update is installed in the next maintenance window"}
+  - {case: d06, cve: CVE-2018-7847, asset: plc-util-01, priority: P2, status: open, guard_result: passed, made_up: true,
+     action: Block Modbus port 502 for every system except the SCADA server}
