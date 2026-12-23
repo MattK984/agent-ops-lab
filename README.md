@@ -12,7 +12,7 @@ A working lab for running LangGraph agents in production on a small, shared serv
 > - **New: a [read-only dashboard](#dashboard)** shows what to contain now, where it sits in the plant and how each finding got its priority.
 > - **[Can the model stay on site?](docs/local-ai/README.md)** A 9B model on a laptop, tested on the same cases as the cloud model.
 > - **New: [automation #2, a news digest](#automation-2-news-digest)** on OT security and industrial AI: collecting daily since Dec 23, 2026, one message every Monday. The model passed its eval, just at the limit ([results](docs/news-digest/evals.md#results)).
-> - **New: [automation #3, document triage with human approval](#automation-3-document-triage-with-human-approval).** Built and tested offline; the first eval run narrowly missed the pass mark and a fix is being measured.
+> - **New: [automation #3, document triage with human approval](#automation-3-document-triage-with-human-approval).** On the server since Dec 23, 2026, with made-up documents. The model passed its eval on the second run, after a fix ([results](docs/doc-triage/evals.md#results)).
 >
 > In this repo the systemd timers ship switched off (`AGENT_OPS_SCHEDULE=off`), so a clone sends nothing until you turn them on.
 
@@ -152,7 +152,7 @@ Suppliers send security notices and ask for remote access. A job reads these doc
 - **One decision per proposal,** by one named person, for exactly the text they saw, within 7 days.
 - **Nothing is sent to a supplier.** The operator gets the approved draft and sends it.
 - **The kill switch stops the approver too.**
-- **A fixed eval** of 16 made-up documents, two of them with instructions for the model, and a pass mark set before the first run ([evals](docs/doc-triage/evals.md)). The first run failed ([results](docs/doc-triage/evals.md#results)).
+- **A fixed eval** of 16 made-up documents, two of them with instructions for the model, and a pass mark set before the first run ([evals](docs/doc-triage/evals.md)). The first run failed; after a fix the second passed with 15 of 16, on the same documents ([results](docs/doc-triage/evals.md#results)).
 
 What it does, rules, setup and limits: [document triage](docs/doc-triage/README.md).
 
@@ -274,7 +274,7 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pyt
 | 2.2 | Dec 1 – 12 | Software factory: spec → agent-built PR → acceptance → human merge | Done |
 | 2.3 | Dec 14 – 27 | Eval set + CI; also risk decisions, trust tiers and prompt-injection checks | Shipped |
 | 2.4 | Dec 28 – Jan 10, 2027 | [News digest](#automation-2-news-digest) (done early, Dec 2026) + local assistant (assistant, [case study](docs/local-ai/README.md) and the [CVE dashboard](#dashboard) done early, Dec 2026) | In progress |
-| 2.5 | Jan 11 – Jan 24 | [Document triage with a human approval gate](#automation-3-document-triage-with-human-approval) (built Dec 2026, first server run and eval open) · synthetic plant (OT) estate as the lead demo for CVE triage (plant estate done early, Dec 2026) | In progress |
+| 2.5 | Jan 11 – Jan 24 | [Document triage with a human approval gate](#automation-3-document-triage-with-human-approval) (live since Dec 2026) · synthetic plant (OT) estate as the lead demo for CVE triage (plant estate done early, Dec 2026) | In progress |
 | 2.6 | Jan 25 – Feb 7 | Spec + skeleton for an industrial/OT document-intake template | |
 | 2.7 | Feb 8 – Feb 21 | Template v0.1 end to end | |
 

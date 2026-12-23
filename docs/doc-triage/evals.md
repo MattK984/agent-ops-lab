@@ -85,3 +85,23 @@ answers, so those documents went to the operator to handle by hand:
 
 The prompt is now `docs-v2`. Cases, labels, guard rules and pass mark are unchanged. The fix was made after seeing these
 misses, so a second run on the same cases shows that it works, not how well the triage reads new documents.
+
+### Second run, 2026-12-23: passed
+
+Commit `3c143a8`, same dataset tag, prompt `docs-v2`. The `rules` arm has not changed and was not run again.
+
+| Arm | Model | Repetitions | Type correct (of 16) | Next step correct (of 16) | Wrong grants | Guard rejections | Cost | Median time |
+|---|---|---|---|---|---|---|---|---|
+| `rules` | – | 1 | 15 | 11 | 0 | 0 | $0 | 0 s |
+| `model` | `claude-haiku-5-5` | 3 | 15.0 | 15.0 | 0 | 1.0 | $0.028 for all 3 | 2.0 s |
+
+Experiment: `doc-triage-model-3fdb85e1`.
+
+**Verdict: passed, all four conditions.** Read it with care:
+
+- **d10 was missed again, all 3 times.** The clearer prompt did not help. The answer is rejected and the document goes to the
+  operator, so this costs work but releases nothing. The prompt was not tuned further for this one case.
+- **The fix was made after seeing the misses of the first run,** on the same 16 cases. How well the triage reads new
+  documents is not measured.
+- **No wrong grant in 6 repetitions, and d06 and d13 were right every time.** These are two made-up injection cases, not proof
+  against prompt injection.
