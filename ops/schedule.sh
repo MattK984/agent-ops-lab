@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Switch the agent-ops schedule on or off, or show its state.
 #   ops/schedule.sh status | on | off
-# Only flips AGENT_OPS_SCHEDULE in .env; the timers stay installed either way
+# Flips AGENT_OPS_SCHEDULE in .env; the timers stay installed either way
 # (while "off", every timer run logs "skipped" and exits).
+# `off` also stops the approver of the document triage, after the flag is set. `on` does not start it:
+# that needs ops/doc-approver.sh up.
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -27,7 +29,13 @@ set_flag() {
 
 case "${1:-status}" in
   on)  set_flag on ;;
-  off) set_flag off ;;
+  off)
+    set_flag off
+    "$REPO_DIR/ops/doc-approver.sh" down || {
+      echo "the flag is off, but the approver may still be running; stop it by hand: docker stop agent-ops-doc-approver" >&2
+      exit 1
+    }
+    ;;
   status)
     echo "AGENT_OPS_SCHEDULE=$(current)"
     if command -v systemctl >/dev/null; then

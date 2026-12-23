@@ -1,0 +1,178 @@
+# Checks of the document triage (PROJ-15).
+# Move this file to .github/workflows/ before the merge: the factory bot cannot write there.
+# The shell suite (run-job.sh, create-docs-db.sh, doc-approver.sh) already runs in ci.yml.
+name: Document triage
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: doc-triage-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  docs-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: agents/doc_triage
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: agents/doc_triage/uv.lock
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+
+  docs-typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: agents/doc_triage
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: agents/doc_triage/uv.lock
+      - run: uv sync --frozen
+      - run: uv run mypy
+
+  docs-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: agents/doc_triage
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: agents/doc_triage/uv.lock
+      - run: uv sync --frozen
+      # No TEST_DOCS_* variables: the Postgres tests skip, as on a laptop.
+      - run: uv run pytest -q
+
+  docs-test-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        # Same image as compose.yaml. Credentials are for this throwaway CI database only.
+        image: pgvector/pgvector:pg17-trixie
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: agent_ops_docs
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: agent_ops_docs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: agents/doc_triage/uv.lock
+      - run: uv sync --frozen
+        working-directory: agents/doc_triage
+      - name: Apply schema and roles
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in db/docs/*.sql; do
+            echo "Applying $f"
+            psql -v ON_ERROR_STOP=1 -v agent_user=docs_agent -v agent_pw=ci-only-throwaway \
+              -v approver_user=docs_approver -v approver_pw=ci-only-throwaway-2 -f "$f"
+          done
+      - name: Create an estate database with the findings reader
+        shell: bash
+        env:
+          PGDATABASE: estate
+        run: |
+          set -euo pipefail
+          psql -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE estate'
+          for f in db/init/*.sql db/migrations/*.sql; do
+            echo "Applying $f"
+            psql -v ON_ERROR_STOP=1 -v agent_user=cve_agent -v agent_pw=ci-only-throwaway -f "$f"
+          done
+          psql -v ON_ERROR_STOP=1 -v reader_user=docs_findings_reader -v reader_pw=ci-only-throwaway \
+            -f db/roles/docs_findings_reader.sql
+      - name: Run the whole suite against Postgres
+        working-directory: agents/doc_triage
+        env:
+          TEST_DOCS_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/agent_ops_docs
+          TEST_DOCS_ESTATE_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/estate
+        run: uv run pytest -q -rs --junitxml=junit.xml
+      - name: Fail if any test was skipped
+        working-directory: agents/doc_triage
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          root = ET.parse("junit.xml").getroot()
+          suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
+          tests = sum(int(s.get("tests", 0)) for s in suites)
+          skipped = sum(int(s.get("skipped", 0)) for s in suites)
+          print(f"tests={tests} skipped={skipped}")
+          if tests == 0 or skipped > 0:
+              sys.exit("docs-test-postgres must run every test: none may be skipped")
+          PY
+
+  docs-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -t doc-triage:ci agents/doc_triage
+      # Read-only and without network, as far as it gets without a database.
+      - name: Both programs start and check their settings
+        shell: bash
+        run: |
+          set -euo pipefail
+          run() { docker run --rm --read-only --network none --cap-drop ALL "$@"; }
+          run --memory 384m -v "$PWD/agents/cve_triage/inventory:/app/inventory:ro" doc-triage:ci python -c \
+            'from doc_triage.evals.cases import load_cases; from doc_triage.inventory import load_inventory; from doc_triage.settings import settings_from_env as s; import doc_triage.run; print(len(load_cases()), len(load_inventory(s().inventory).assets))'
+          code=0
+          out="$(run --memory 384m -e DOCS_LLM=off -v "$PWD/agents/cve_triage/inventory:/app/inventory:ro" doc-triage:ci 2>&1)" || code=$?
+          echo "$out"
+          [[ $code -eq 1 && "$out" == *"no database credentials"* ]]
+          code=0
+          out="$(run --memory 128m doc-triage:ci python -m doc_triage.approver 2>&1)" || code=$?
+          echo "$out"
+          [[ $code -eq 1 && "$out" == *"not set: DOCS_BOT_TOKEN, DOCS_APPROVER_ID, DOCS_APPROVER_CHAT_ID"* ]]

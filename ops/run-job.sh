@@ -66,6 +66,8 @@ case "$job" in
   # news digest (PROJ-14, docs/news-digest/README.md): daily collection without a model, Monday message
   news-collect-daily) cmd=(news-digest python -m news_digest.collect) ;;
   news-digest-weekly) cmd=(news-digest python -m news_digest.weekly) ;;
+  # document triage (PROJ-15, docs/doc-triage/README.md): proposals only, nothing is released here
+  docs-triage-daily) cmd=(doc-triage python -m doc_triage.run) ;;
   *)
     log "job=$job result=refused reason=unknown-job"
     exit 2
@@ -82,11 +84,18 @@ if [[ "$flag" != "on" && "$force" != "--force" ]]; then
   exit 0
 fi
 
-# The news jobs stay quiet until they are set up; --force does not change that
-if [[ "$job" == news-* && -z "$(env_value NEWS_AGENT_PASSWORD)" ]]; then
-  log "job=$job result=skipped reason=not-configured"
-  exit 0
-fi
+# These jobs stay quiet until they are set up; --force does not change that
+case "$job" in
+  news-*) needed=(NEWS_AGENT_PASSWORD) ;;
+  docs-*) needed=(DOCS_AGENT_PASSWORD DOCS_BOT_TOKEN DOCS_APPROVER_CHAT_ID DOCS_INBOX) ;;
+  *) needed=() ;;
+esac
+for key in "${needed[@]}"; do
+  if [[ -z "$(env_value "$key")" ]]; then
+    log "job=$job result=skipped reason=not-configured"
+    exit 0
+  fi
+done
 
 # Wait for a running job (e.g. Monday: weekly digest right after the daily run), then give up
 exec 9>"$LOCK_FILE"

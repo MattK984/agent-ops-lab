@@ -1,0 +1,12 @@
+# Document triage: read the inbox, send one proposal per new document. Nothing is released here.
+[Unit]
+Description=agent-ops: document triage on weekdays
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 07:15:00 Europe/Berlin
+Persistent=true
+RandomizedDelaySec=3min
+Unit=agent-ops-job@docs-triage-daily.service
+
+[Install]
+WantedBy=timers.target
