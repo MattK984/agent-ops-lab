@@ -1,0 +1,12 @@
+# Weekly news digest on OT security and industrial AI, to Telegram.
+[Unit]
+Description=agent-ops: weekly news digest
+
+[Timer]
+OnCalendar=Mon *-*-* 07:30:00 Europe/Berlin
+Persistent=true
+RandomizedDelaySec=3min
+Unit=agent-ops-job@news-digest-weekly.service
+
+[Install]
+WantedBy=timers.target

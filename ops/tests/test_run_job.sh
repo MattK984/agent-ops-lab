@@ -89,9 +89,38 @@ check "schedule.sh off" 'grep -qx "AGENT_OPS_SCHEDULE=off" "$T/.env"'
 printf 'FOO=1\n' > "$T/.env"; "$OPS/schedule.sh" off >/dev/null
 check "schedule.sh appends when missing, keeps other keys" 'grep -qx "FOO=1" "$T/.env" && grep -qx "AGENT_OPS_SCHEDULE=off" "$T/.env"'
 
+# News digest (PROJ-14): two jobs, skipped until NEWS_AGENT_PASSWORD is set
+rm -f "$T/calls"
+printf 'AGENT_OPS_SCHEDULE=on\nNEWS_AGENT_PASSWORD=\n' > "$T/.env"
+for j in news-collect-daily news-digest-weekly; do
+  out="$("$OPS/run-job.sh" "$j")"; rc=$?
+  check "$j without a password -> skipped, exit 0" '[[ $rc -eq 0 && "$out" == *"job=$j result=skipped reason=not-configured" && -z "$(calls)" ]]'
+  out="$("$OPS/run-job.sh" "$j" --force)"; rc=$?
+  check "$j: --force does not override the missing password" '[[ $rc -eq 0 && "$out" == *"reason=not-configured" && -z "$(calls)" ]]'
+done
+printf 'AGENT_OPS_SCHEDULE=off\n' > "$T/.env"
+out="$("$OPS/run-job.sh" news-collect-daily)"
+check "kill switch comes before the missing password" '[[ "$out" == *"reason=AGENT_OPS_SCHEDULE=off" ]]'
+printf 'AGENT_OPS_SCHEDULE=on\nNEWS_AGENT_PASSWORD=S3CRET\nTELEGRAM_BOT_TOKEN=1:T\nTELEGRAM_CHAT_ID=42\n' > "$T/.env"
+out="$("$OPS/run-job.sh" news-collect-daily)"; rc=$?
+check "news-collect-daily runs the collect module" '[[ $rc -eq 0 && "$out" == *"result=ok"* && "$(calls)" == "compose run --rm -T news-digest python -m news_digest.collect" ]]'
+rm -f "$T/calls" "$T/curl_argv"
+out="$(FAKE_RC=3 "$OPS/run-job.sh" news-digest-weekly)"; rc=$?
+check "news-digest-weekly runs the weekly module, a failure alerts" '[[ $rc -eq 3 && "$(calls)" == "compose run --rm -T news-digest python -m news_digest.weekly" && "$out" == *"alert=sent http=200"* && "$out" != *S3CRET* ]]'
+rm -f "$T/calls"
+echo 'NEWS_AGENT_PASSWORD=x' > "$T/.env"
+out="$("$OPS/run-job.sh" news-digest-weekly)"
+check "kill switch stops a configured news job" '[[ "$out" == *"reason=AGENT_OPS_SCHEDULE=off" && -z "$(calls)" ]]'
+for t in "$OPS"/systemd/*.timer; do
+  unit="$(sed -n 's/^Unit=agent-ops-job@\(.*\)\.service$/\1/p' "$t")"
+  check "$(basename "$t") is installed and names a known job" 'grep -q "^  $(basename "$t")$" "$OPS/install-timers.sh" && grep -qE "^  $unit\)" "$OPS/run-job.sh"'
+done
+
 # The CI `shell` job runs only this file, so the other offline shell tests start from here (PROJ-11)
 bash "$HERE/test_create_estate_db.sh"; rc=$?
 check "ops/tests/test_create_estate_db.sh passes" '[[ $rc -eq 0 ]]'
+bash "$HERE/test_create_news_db.sh"; rc=$?
+check "ops/tests/test_create_news_db.sh passes" '[[ $rc -eq 0 ]]'
 
 echo "passed $pass, failed $fail"
 [[ $fail -eq 0 ]]
