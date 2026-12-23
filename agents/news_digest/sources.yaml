@@ -1,0 +1,33 @@
+# The feeds of the news digest (PROJ-14). Only these addresses are fetched, plus the CISA KEV list
+# (news_digest/sources.py). `name` is what the message shows; without it, the id.
+sources:
+  - id: cisa-ics
+    url: https://www.cisa.gov/cybersecurity-advisories/ics-advisories.xml
+    kind: advisory
+    language: en
+    name: CISA
+  - id: cert-vde
+    url: https://certvde.com/en/advisories/feeds/rss/
+    kind: advisory
+    language: en
+    name: CERT@VDE
+  - id: bsi-press
+    url: https://www.bsi.bund.de/SiteGlobals/Functions/RSSFeed/RSSNewsfeed/RSSNewsfeed_Presse_Veranstaltungen.xml?nn=910128
+    kind: news
+    language: de
+  - id: dragos-ai
+    url: https://www.dragos.com/resources/ai-for-ot-security.rss
+    kind: news
+    language: en
+  - id: securityweek-ot
+    url: https://www.securityweek.com/category/ics-ot/feed/
+    kind: news
+    language: en
+  - id: industrial-cyber
+    url: https://industrialcyber.co/feed/
+    kind: news
+    language: en
+  - id: iiot-world
+    url: https://www.iiot-world.com/feed/
+    kind: news
+    language: en
