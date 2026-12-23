@@ -177,7 +177,6 @@ The same model also answers questions about private notes, fully offline: 8 of 1
 | `agents/cve_triage/` | The agent: Python package (uv), Dockerfile, tests. Matcher, rule floor + guard (`priority.py`), assessment (`assess.py`), local embeddings (`memory.py`), digest |
 | `agents/news_digest/` | The news digest: Python package (uv), Dockerfile, tests, the feed list `sources.yaml`, eval cases in `src/news_digest/evals/data/` |
 | `db/news/` | Schema `news` and the role `news_agent`, for their own database. Applied with `ops/create-news-db.sh` |
-| `ci/news-digest.yml` | CI jobs of the news digest, waiting to be moved to `.github/workflows/` |
 | `agents/cve_triage/inventory/plant-estate.yaml` | Synthetic plant (OT) estate of a fictional manufacturer, the lead demo: 15 assets with CPEs, hardware models, Purdue level, security zone, conduit, safety impact, compensating controls and patch window ([plant-estate.md](docs/cve-triage/plant-estate.md)) |
 | `agents/cve_triage/inventory/bank-estate.yaml` | Synthetic IT estate of a fictional bank (8 hosts). It is the frozen estate behind the first eval set |
 | `ops/` | systemd timer + generic job unit, `run-job.sh` (allow-listed jobs, kill switch, host-wide lock), `schedule.sh on/off/status`, `create-estate-db.sh` (one database per estate), `create-news-db.sh` (database and role of the news digest), `dashboard.sh` (start, stop and check the dashboard), offline tests |

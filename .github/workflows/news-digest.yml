@@ -1,5 +1,4 @@
-# Checks of the news digest (PROJ-14). Staged here: the factory's token may not change
-# .github/workflows/. The maintainer moves this file to .github/workflows/news-digest.yml.
+# Checks of the news digest (PROJ-14).
 # The shell suite (run-job.sh, create-news-db.sh) already runs in ci.yml.
 name: News digest
 

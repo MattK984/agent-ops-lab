@@ -179,4 +179,4 @@ for f in ../../db/news/*.sql; do psql -v ON_ERROR_STOP=1 -v agent_user=news_agen
 TEST_NEWS_DATABASE_URL=postgresql://postgres@localhost/agent_ops_news uv run pytest -q -rs
 ```
 
-CI: `ci/news-digest.yml` is a draft until the maintainer moves it to `.github/workflows/`.
+CI: `.github/workflows/news-digest.yml`.
