@@ -4,9 +4,8 @@ A job reads incoming documents every weekday morning and proposes one next step 
 Telegram message per document with the facts, the quotes they come from, the rule and a finished draft, and taps
 **Approve** or **Reject**. Nothing is released before that tap.
 
-**State:** built, not yet set up on the server. The first eval run failed, the fix is not measured yet
-([evals](evals.md#results)). All documents
-are made up.
+**State:** on the server since 2026-12-23. That day one proposal was approved and one rejected from the inbox to the audit.
+The eval passed on the second run ([evals](evals.md#results)). All documents are made up.
 
 ## What it does
 
@@ -180,6 +179,8 @@ The documents and the plant are made up. With real ones, all of this would be se
 
 ## Limits
 
+- **A request that gives a start date without a time** is usually rejected by the guard and handled by hand, also if the rules
+  would decline it (eval case d10).
 - **Only the fields for names, dates and times are compared with their quote.** Product, purpose, versions, fix,
   "permanent" and the way in are only shown next to it: read the quote.
 - **The name check knows capital letters, not people.** German nouns pass, for example "Ein Techniker". So does an invented
