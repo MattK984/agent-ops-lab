@@ -111,6 +111,30 @@ rm -f "$T/calls"
 echo 'NEWS_AGENT_PASSWORD=x' > "$T/.env"
 out="$("$OPS/run-job.sh" news-digest-weekly)"
 check "kill switch stops a configured news job" '[[ "$out" == *"reason=AGENT_OPS_SCHEDULE=off" && -z "$(calls)" ]]'
+
+# Document triage (PROJ-15): skipped until all four settings are there
+rm -f "${T:?}/calls" "${T:?}/curl_argv"
+DOCS='AGENT_OPS_SCHEDULE=on\nDOCS_AGENT_PASSWORD=S3CRET\nDOCS_BOT_TOKEN=2:S3CRET\nDOCS_APPROVER_CHAT_ID=42\nDOCS_INBOX=/srv/inbox\nTELEGRAM_BOT_TOKEN=1:T\nTELEGRAM_CHAT_ID=42\n'
+for key in DOCS_AGENT_PASSWORD DOCS_BOT_TOKEN DOCS_APPROVER_CHAT_ID DOCS_INBOX; do
+  { printf "$DOCS"; echo "$key="; } > "$T/.env"
+  for force in "" --force; do
+    out="$("$OPS/run-job.sh" docs-triage-daily $force)"; rc=$?
+    check "docs-triage-daily $force without $key -> skipped, exit 0" '[[ $rc -eq 0 && "$out" == *"job=docs-triage-daily result=skipped reason=not-configured" && -z "$(calls)" ]]'
+  done
+done
+{ printf "$DOCS"; echo 'AGENT_OPS_SCHEDULE=off'; } > "$T/.env"
+out="$("$OPS/run-job.sh" docs-triage-daily)"
+check "kill switch stops a configured docs job" '[[ "$out" == *"reason=AGENT_OPS_SCHEDULE=off" && -z "$(calls)" ]]'
+printf 'AGENT_OPS_SCHEDULE=off\n' > "$T/.env"
+out="$("$OPS/run-job.sh" docs-triage-daily)"
+check "kill switch comes before the missing docs settings" '[[ "$out" == *"reason=AGENT_OPS_SCHEDULE=off" ]]'
+printf "$DOCS" > "$T/.env"
+out="$("$OPS/run-job.sh" docs-triage-daily)"; rc=$?
+check "docs-triage-daily runs the triage module" '[[ $rc -eq 0 && "$out" == *"result=ok"* && "$(calls)" == "compose run --rm -T doc-triage python -m doc_triage.run" ]]'
+out="$(FAKE_RC=3 "$OPS/run-job.sh" docs-triage-daily)"; rc=$?
+check "an unsent proposal alerts, without a secret in the output" '[[ $rc -eq 3 && "$out" == *"alert=sent http=200"* && "$out" != *S3CRET* ]]'
+check "the docs timer runs on weekdays at 07:15" 'grep -qxF "OnCalendar=Mon..Fri *-*-* 07:15:00 Europe/Berlin" "$OPS/systemd/agent-ops-docs-triage-daily.timer"'
+
 for t in "$OPS"/systemd/*.timer; do
   unit="$(sed -n 's/^Unit=agent-ops-job@\(.*\)\.service$/\1/p' "$t")"
   check "$(basename "$t") is installed and names a known job" 'grep -q "^  $(basename "$t")$" "$OPS/install-timers.sh" && grep -qE "^  $unit\)" "$OPS/run-job.sh"'
@@ -121,6 +145,10 @@ bash "$HERE/test_create_estate_db.sh"; rc=$?
 check "ops/tests/test_create_estate_db.sh passes" '[[ $rc -eq 0 ]]'
 bash "$HERE/test_create_news_db.sh"; rc=$?
 check "ops/tests/test_create_news_db.sh passes" '[[ $rc -eq 0 ]]'
+bash "$HERE/test_create_docs_db.sh"; rc=$?
+check "ops/tests/test_create_docs_db.sh passes" '[[ $rc -eq 0 ]]'
+bash "$HERE/test_doc_approver.sh"; rc=$?
+check "ops/tests/test_doc_approver.sh passes" '[[ $rc -eq 0 ]]'
 
 echo "passed $pass, failed $fail"
 [[ $fail -eq 0 ]]

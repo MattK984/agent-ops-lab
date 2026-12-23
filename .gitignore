@@ -19,6 +19,10 @@ data/private/
 # excerpts of the news digest eval cases (third-party text)
 cases-news-text.jsonl
 
+# documents for the triage; Compose mounts this folder if DOCS_INBOX is empty
+agents/doc_triage/inbox/*
+!agents/doc_triage/inbox/.gitkeep
+
 # os / editor
 .DS_Store
 .idea/

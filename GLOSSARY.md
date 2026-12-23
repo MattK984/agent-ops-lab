@@ -25,7 +25,7 @@ The plain message the host sends when a scheduled job fails or cannot start.
 _Avoid_: error notification
 
 **Notification**:
-One stored outgoing message (a P1 alert, a weekly digest or a news digest) that is pending, sent or given up.
+One stored outgoing message (a P1 alert, a weekly digest, a news digest or a proposal) that is pending, sent or given up.
 _Avoid_: message, outbox entry
 
 **Action**:
@@ -145,6 +145,30 @@ _Avoid_: advisory summary
 **Not rated**:
 An item without a usable rating: the call failed, the guard rejected the answer, the item was over the cap, or the model is off. Shown with its original title, never with the model's text.
 _Avoid_: rejected item, unknown, skipped
+
+## Document triage
+
+These terms belong to automation #3 only. See docs/doc-triage/README.md.
+
+**Document**:
+One text file from the inbox, known by the SHA-256 of its content. It is of type advisory, access request or other.
+_Avoid_: file (for the content), mail, ticket
+
+**Proposal**:
+One next step for one document, stored with its facts, rule, draft and hash before it is sent. It has no effect by itself.
+_Avoid_: decision, recommendation, answer
+
+**Approver**:
+The small service that takes the taps of the one person allowed to decide (`DOCS_APPROVER_ID`) and stores the decision. Not the person, and not the job that writes the proposals.
+_Avoid_: reviewer, bot
+
+**Release**:
+The stored fact that an approved draft may leave the system; the draft then goes to the operator, who sends it. The database refuses it without an approve decision with the same hash.
+_Avoid_: publication, delivery, deployment
+
+**Decision (document triage)**:
+The one stored tap per proposal, approve or reject. Different from a decision event, which a person writes about a finding with `cve_triage.decide`; and approving a proposal releases a draft, while an approval in the CVE triage lets an analysis teach recall.
+_Avoid_: decision event, approval (for the CVE term)
 
 ## Evals
 

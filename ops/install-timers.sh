@@ -13,6 +13,7 @@ TIMERS=(
   agent-ops-cve-digest-weekly.timer
   agent-ops-news-collect-daily.timer
   agent-ops-news-digest-weekly.timer
+  agent-ops-docs-triage-daily.timer
 )
 
 [[ $EUID -eq 0 ]] || { echo "run with sudo" >&2; exit 1; }
@@ -29,11 +30,12 @@ id -nG "$RUN_USER" | grep -qw docker || { echo "$RUN_USER is not in the docker g
 sed -e "s#@REPO_DIR@#$REPO_DIR#g" -e "s#@RUN_USER@#$RUN_USER#g" \
   "$REPO_DIR/ops/systemd/agent-ops-job@.service" > "$UNIT_DIR/agent-ops-job@.service"
 for t in "${TIMERS[@]}"; do install -m 644 "$REPO_DIR/ops/systemd/$t" "$UNIT_DIR/$t"; done
-chmod 755 "$REPO_DIR/ops/run-job.sh" "$REPO_DIR/ops/schedule.sh"
+chmod 755 "$REPO_DIR/ops/run-job.sh" "$REPO_DIR/ops/schedule.sh" "$REPO_DIR/ops/doc-approver.sh"
 
 # Make sure the kill switch exists and defaults to off
 if [[ -f "$REPO_DIR/.env" ]] && ! grep -qE '^[[:space:]]*AGENT_OPS_SCHEDULE=' "$REPO_DIR/.env"; then
-  sudo -u "$RUN_USER" "$REPO_DIR/ops/schedule.sh" off >/dev/null
+  # writes the key; without it the approver could not have been started, so a failed stop does no harm
+  sudo -u "$RUN_USER" "$REPO_DIR/ops/schedule.sh" off >/dev/null || true
 fi
 
 systemd-analyze verify "$UNIT_DIR/agent-ops-job@.service" "${TIMERS[@]/#/$UNIT_DIR/}" || true

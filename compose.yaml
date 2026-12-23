@@ -178,6 +178,106 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # Document triage (automation #3, PROJ-15). A batch job that proposes; it cannot approve. Run it with
+  #   docker compose run --rm -T doc-triage                                # dry run: prints the proposals
+  #   docker compose run --rm -T doc-triage python -m doc_triage.run       # stores and sends proposals
+  #   docker compose run --rm -T doc-triage python -m doc_triage.audit 12  # history of proposal 12
+  # No `:?` here: a missing value must not stop the other Compose commands; the job checks its settings.
+  doc-triage:
+    build: ./agents/doc_triage
+    image: agent-ops-doc-triage:local
+    profiles: ["jobs"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Least privilege: only the variables this job needs. Never the approver's database password.
+    environment:
+      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-true}
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-https://eu.api.smith.langchain.com}
+      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-agent-ops-lab}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # off = no model call, every document is handled by hand
+      DOCS_LLM: ${DOCS_LLM:-on}
+      # empty = claude-haiku-5-5
+      DOCS_LLM_MODEL: ${DOCS_LLM_MODEL:-}
+      # Approval bot: this job sends the proposal, only the approver reads the answers
+      DOCS_BOT_TOKEN: ${DOCS_BOT_TOKEN:-}
+      DOCS_APPROVER_CHAT_ID: ${DOCS_APPROVER_CHAT_ID:-}
+      DOCS_INBOX: /inbox
+      # Always the plant, whatever CVE_INVENTORY says
+      CVE_INVENTORY: /app/inventory/plant-estate.yaml
+      HOME: /tmp
+      # Own database and role (ops/create-docs-db.sh), never the owner; the job checks the role again
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${DOCS_AGENT_USER:-docs_agent}
+      PGPASSWORD: ${DOCS_AGENT_PASSWORD:-}
+      PGDATABASE: ${DOCS_DB:-agent_ops_docs}
+      # Read-only role in the plant database (db/roles/docs_findings_reader.sql)
+      DOCS_FINDINGS_USER: ${DOCS_FINDINGS_USER:-docs_findings_reader}
+      DOCS_FINDINGS_PASSWORD: ${DOCS_FINDINGS_PASSWORD:-}
+      DOCS_FINDINGS_DB: ${CVE_DB:-${POSTGRES_DB:-agent_ops}}
+    volumes:
+      # Without DOCS_INBOX: an empty folder of this repo, so other Compose commands keep working
+      - ${DOCS_INBOX:-./agents/doc_triage/inbox}:/inbox:ro
+      - ./agents/cve_triage/inventory:/app/inventory:ro
+    networks:
+      - agent-ops
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 384m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # The approver (PROJ-15): the only program that can approve a proposal. Started with ops/doc-approver.sh up,
+  # stopped by ops/schedule.sh off, never by `docker compose up -d`. No port: it asks Telegram for taps.
+  # No model key and no LangSmith key.
+  doc-approver:
+    build: ./agents/doc_triage
+    image: agent-ops-doc-triage:local
+    container_name: agent-ops-doc-approver
+    command: ["python", "-m", "doc_triage.approver"]
+    profiles: ["approver"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DOCS_BOT_TOKEN: ${DOCS_BOT_TOKEN:-}
+      DOCS_APPROVER_ID: ${DOCS_APPROVER_ID:-}
+      DOCS_APPROVER_CHAT_ID: ${DOCS_APPROVER_CHAT_ID:-}
+      HOME: /tmp
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${DOCS_APPROVER_USER:-docs_approver}
+      PGPASSWORD: ${DOCS_APPROVER_PASSWORD:-}
+      PGDATABASE: ${DOCS_DB:-agent_ops_docs}
+    # After a crash or reboot, but not after `ops/doc-approver.sh down`
+    restart: unless-stopped
+    networks:
+      - agent-ops
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    cpus: 0.25
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   # Read-only dashboard (PROJ-13). Started by hand with ops/dashboard.sh, never by `docker compose up -d`.
   # It has no login: ops/dashboard.sh binds it to the Tailscale address, the default is this host only.
   # No `:?` here: a required variable would stop every other Compose command on a server without it.
