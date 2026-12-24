@@ -29,14 +29,16 @@ def section(text, title):
     return text.split(f"\n## {title}\n")[1].split("\n## ")[0].strip().splitlines()
 
 
-P1 = "Open P1, newest assessment first"
+P1 = "Open P1, known exploited first"
 
 
 def test_the_sample(memory):
     text = ask(memory, "overview")
     assert text.startswith("Last successful sync: inventory 2027-01-20 12:00 CET, ")
     assert section(text, "Open findings") == [
-        "65 P1, 403 P2, 760 P3, 19 P4 open; 15 assets"
+        "65 P1, 403 P2, 760 P3, 19 P4 open; 15 assets",
+        "",
+        "16 of 65 open P1 are in CISA KEV; 26 were raised to P1 by the model",
     ]
     assets = section(text, "Assets")
     assert len(assets) == 15
@@ -77,15 +79,15 @@ def test_at_most_30_p1_and_all_in_json(memory):
     lines = section(text, P1)
     assert len(lines) == 31
     assert lines[0] == (
-        "- CVE-2026-125570 on scada-01 (rule P1, guard passed) [cve.analyses#1242, unconfirmed]"
+        "- CVE-2026-145705 on bkp-01: CVSS 7.5, in CISA KEV since 2026-12-16 "
+        "[cve.cves#CVE-2026-145705, source]; P1 by the rule, guard passed "
+        "[cve.analyses#1124, unconfirmed]"
     )
     assert lines[-1] == (
         "- and 35 more, not shown here; `about_asset` (or `ask asset`) shows every open P1 of one asset"
     )
     listed = data(memory, "overview")["answer"]["open_p1"]
     assert len(listed) == 65
-    known = [i["known_at"] for i in listed]
-    assert known == sorted(known, reverse=True)
     assert "recommended_action" not in json.dumps(listed)
 
 
@@ -147,9 +149,14 @@ def test_properties_not_known_at_that_time(memory):
 
 def test_properties_hidden_by_the_filter(memory):
     text = ask(memory, "overview --tier approved")
-    assert "\nOnly approved facts. Hidden: 1273.\n" in text
+    assert "\nOnly approved facts. Hidden: 1336.\n" in text
     assert section(text, "Open findings") == [
-        "1 P1, 0 P2, 0 P3, 0 P4 open among the facts shown; 1 asset"
+        "1 P1, 0 P2, 0 P3, 0 P4 open among the facts shown; 1 asset",
+        "",
+        (
+            "KEV date not known or hidden for 1 of 1 open P1; 0 were raised to P1 by the model "
+            "among the facts shown"
+        ),
     ]
     # the other 14 assets have no approved fact here and are not listed
     assert section(text, "Assets") == [

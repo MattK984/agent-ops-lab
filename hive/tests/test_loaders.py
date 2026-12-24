@@ -378,7 +378,7 @@ def test_no_summary_quote_or_excerpt_in_the_memory():
         *inventory.FIELDS,
         "installed",
         *("final_priority", "rule_priority", "route", "guard_result", "needs_review"),
-        *("deferred", "run_id", "recommended_action"),
+        *("deferred", "run_id", "recommended_action", "rule_reason", "guard_reasons"),
         *("decision", "actor", "risk", "options", "note", "synthetic", "valid_until"),
         "analysis_id",
         *("cvss", "severity", "kev_added"),

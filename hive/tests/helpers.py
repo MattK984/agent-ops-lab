@@ -38,6 +38,8 @@ def analysis(id: int, run_id: int, **changed: Any) -> cve.AnalysisRow:
         "created_at": utc(2027, 1, 10, 6, id % 60),
         "route": "llm",
         "deferred": False,
+        "rule_reason": "CVSS 7.5 >= 7.0",
+        "guard_reasons": ["agrees with rule floor"],
     }
     return cve.AnalysisRow(id=id, run_id=run_id, **(row | changed))
 

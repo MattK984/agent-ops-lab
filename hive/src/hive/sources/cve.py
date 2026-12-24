@@ -18,6 +18,7 @@ from hive.facts import (
     HAS_PROPERTIES,
     MODEL,
     PERSON,
+    PRIORITY_REASON,
     RISK_DECISION,
     Entity,
     Fact,
@@ -29,12 +30,25 @@ REJECTED = "rejected"
 APPROVAL = "analysis_approved"
 DECISIONS = {"risk_accepted": "accepted", "acceptance_revoked": "revoked"}
 
-# Three keys of `evidence`; whether a model call failed, never its error text
+# The kinds of guard reason that quote what a model or a parser wrote (cve_triage/priority.py): how they
+# start, and what is stored instead. The quoted text never reaches the memory
+QUOTING = {
+    "no usable model output": "no usable model output",
+    "identity mismatch": "identity mismatch",
+    "invalid priority": "invalid priority",
+    "mentions CVE ids that are not in the evidence": "mentions CVE ids that are not in the evidence",
+    "cited_fields not in the input": "cited_fields not in the input",
+    "cited control ": "cited control is not listed for this asset",
+}
+
+# Five keys of `evidence`, never all of it: it also holds rejected model output. Of `model_error` only
+# whether there is one. The two reasons keep their JSON type, so that a malformed one can be told from a text
 ANALYSES_SQL = """
 SELECT id, run_id, cve_id, host_id, final_priority, rule_priority, guard_result, needs_review,
        recommended_action, model, created_at, evidence->>'route' AS route,
        coalesce((evidence->'fingerprint'->>'deferred')::boolean, false)
-         OR evidence->>'model_error' IS NOT NULL AS deferred
+         OR evidence->>'model_error' IS NOT NULL AS deferred,
+       evidence->'rule_reason' AS rule_reason, evidence->'guard_reasons' AS guard_reasons
   FROM cve.analyses ORDER BY id
 """
 EVENTS_SQL = """
@@ -66,6 +80,8 @@ class AnalysisRow:
     created_at: datetime
     route: str | None
     deferred: bool
+    rule_reason: Any  # these two as stored: any JSON value
+    guard_reasons: Any
 
 
 @dataclass(frozen=True)
@@ -120,6 +136,33 @@ def assessment(row: AnalysisRow) -> Fact:
             "deferred": row.deferred,
             "run_id": row.run_id,
             "recommended_action": _shown_action(row),
+        },
+    )
+
+
+def _guard_reason(text: str) -> str:
+    return next(
+        (kind for start, kind in QUOTING.items() if text.startswith(start)), text
+    )
+
+
+def priority_reason(row: AnalysisRow) -> Fact | None:
+    """Why the rule gave its priority and what the guard did, both written by code. None if no usable
+    reason is stored."""
+    if not isinstance(row.rule_reason, str) or not row.rule_reason.strip():
+        return None
+    reasons = row.guard_reasons if isinstance(row.guard_reasons, list) else []
+    return Fact(
+        Entity(CVE, row.cve_id),
+        PRIORITY_REASON,
+        Entity(ASSET, row.host_id),
+        CODE,
+        row.created_at,
+        CVE,
+        f"cve.analyses#{row.id}",
+        {
+            "rule_reason": row.rule_reason,
+            "guard_reasons": [_guard_reason(r) for r in reasons if isinstance(r, str)],
         },
     )
 

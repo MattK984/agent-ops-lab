@@ -141,6 +141,8 @@ def _analysis(r: dict[str, Any]) -> cve.AnalysisRow:
         route=evidence.get("route"),
         deferred=bool(fingerprint.get("deferred"))
         or evidence.get("model_error") is not None,
+        rule_reason=evidence.get("rule_reason"),
+        guard_reasons=evidence.get("guard_reasons"),
     )
 
 

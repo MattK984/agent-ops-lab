@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from hive import times
@@ -28,6 +28,7 @@ from hive.facts import (
     HAS_PROPERTIES,
     NAMES,
     NEWS_ITEM,
+    PRIORITY_REASON,
     RISK_DECISION,
     SENT_BY,
     SUPPLIER,
@@ -65,14 +66,31 @@ class _View:
     as_of: datetime
     tiers: Collection[str]
     used: dict[int, str] = field(default_factory=dict)  # fact id -> tier
+    # source row -> its reason, also those that the filter hides
+    reasons: dict[str, Known] = field(default_factory=dict)
 
     def about(self, entities: Iterable[Entity]) -> list[Known]:
         found = self.memory.about(set(entities), self.as_of)
+        self.remember_reasons(found)
         return [k for k in found if k.tier in self.tiers]
 
     def item(self, k: Known) -> Answer:
         self.used[k.id] = k.tier
         return _item(k)
+
+    def remember_reasons(self, facts: Iterable[Known]) -> None:
+        self.reasons |= {
+            k.fact.source_ref: k for k in facts if k.fact.predicate == PRIORITY_REASON
+        }
+
+    def reason(self, assessment: Known) -> Answer:
+        """The reason of exactly this assessment, never one of another."""
+        k = self.reasons.get(assessment.fact.source_ref)
+        shown = k is not None and k.tier in self.tiers
+        return {
+            "reason": self.item(k) if k and shown else None,
+            "reason_hidden": k is not None and not shown,
+        }
 
     def supplier_names(self, keys: Iterable[str]) -> dict[str, str]:
         entities = {Entity(SUPPLIER, key) for key in keys}
@@ -125,6 +143,7 @@ def _findings(view: _View, found: Iterable[Finding]) -> Answer:
                 "state": f.status,
                 "retired_by": view.item(f.retired_by) if f.retired_by else None,
             }
+            | view.reason(f.assessment)
             for f in ordered
         ],
     }
@@ -133,6 +152,14 @@ def _findings(view: _View, found: Iterable[Finding]) -> Answer:
 def count_open(found: Iterable[Finding]) -> dict[str, int]:
     counts = Counter(f.priority for f in found if f.status == OPEN)
     return {p: counts[p] for p in PRIORITIES}
+
+
+def moved(value: Answer) -> str | None:
+    """What the model did to the rule priority. One that the guard reset is neither."""
+    final, rule = value["final_priority"], value["rule_priority"]
+    if final == rule:
+        return None
+    return "raised" if final < rule else "lowered"
 
 
 def _risk_decisions(view: _View, facts: Iterable[Known]) -> list[Answer]:
@@ -238,13 +265,56 @@ def _overview(view: _View, facts: list[Known]) -> Answer:
         view.item(f.assessment)
         if f.retired_by:
             view.item(f.retired_by)
-    p1 = [f.assessment for f in states if f.status == OPEN and f.priority == "P1"]
+    p1 = _open_p1(
+        view,
+        facts,
+        [f.assessment for f in states if f.status == OPEN and f.priority == "P1"],
+    )
     return {
         "open": count_open(states),
         "assets": _asset_list(view, facts, shown, states),
-        "open_p1": [_without_action(view.item(k)) for k in reversed(_ordered(p1))],
+        "p1": {
+            "in_kev": sum(_kev(i) is not None for i in p1),
+            "kev_not_known_or_hidden": sum(i["properties"] is None for i in p1),
+            "raised_by_model": sum(moved(i["value"]) == "raised" for i in p1),
+        },
+        "open_p1": p1,
         "suppliers": _supplier_list(view, shown),
     }
+
+
+def _open_p1(view: _View, facts: list[Known], p1: list[Known]) -> list[Answer]:
+    """Known exploited first (newest KEV date), then the higher CVSS, then the newest assessment, then the
+    ids. Those without properties come last: the order never uses a hidden value."""
+    stored = {k.fact.subject: k for k in _of(facts, HAS_PROPERTIES)}
+
+    def entry(k: Known) -> Answer:
+        about = stored.get(k.fact.subject)
+        shown = about is not None and about.tier in view.tiers
+        return _without_action(view.item(k)) | {
+            "properties": view.item(about) if about and shown else None,
+            "properties_hidden": about is not None and not shown,
+        }
+
+    def urgency(both: tuple[Known, Answer]) -> tuple[Any, ...]:
+        k, item = both
+        kev = _kev(item)
+        cvss = item["properties"] and item["properties"]["value"]["cvss"]
+        return (
+            item["properties"] is None,
+            -date.fromisoformat(kev).toordinal() if kev else 0,
+            cvss is None,
+            -(cvss or 0),
+            times.FOREVER - k.fact.known_at,
+            item["subject"]["key"],
+            item["object"]["key"],
+        )
+
+    return [i for _, i in sorted(((k, entry(k)) for k in p1), key=urgency)]
+
+
+def _kev(p1: Answer) -> str | None:
+    return p1["properties"] and p1["properties"]["value"]["kev_added"]
 
 
 def _asset_list(
@@ -411,13 +481,25 @@ class Asker:
         return found
 
     def changes(self, since: datetime) -> Answer:
-        """Every fact recorded after `since`, oldest first, also those that are already replaced."""
+        """Every fact recorded after `since`, oldest first, also those that are already replaced. A reason
+        is part of its assessment."""
         facts = self.memory.between(since, self.as_of or self.now)
         view = _View(self.memory, self.suppliers, self.as_of or self.now, self.tiers)
-        shown = _items(view, [k for k in facts if k.tier in self.tiers])
+        view.remember_reasons(facts)
+        listed = [
+            k
+            for k in facts
+            if k.tier in self.tiers and k.fact.predicate != PRIORITY_REASON
+        ]
+        shown = [
+            i | view.reason(k) if k.fact.predicate == ASSESSED_ON else i
+            for k, i in zip(listed, _items(view, listed))
+        ]
+        missing = [k for k in facts if k.id not in view.used]
+        hidden = sum(k.tier not in self.tiers for k in missing)
         head = self._head("changes", None) | {"found": True}
         head["question"]["since"] = times.iso(since)
-        head["hidden"] = {"facts": len(facts) - len(shown), "depending": 0}
+        head["hidden"] = {"facts": hidden, "depending": len(missing) - hidden}
         return head | {"answer": {"facts": shown}}
 
     def _about(

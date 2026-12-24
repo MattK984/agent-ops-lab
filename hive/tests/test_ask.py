@@ -69,8 +69,10 @@ def test_3_supplier(memory):
         "- mes-01: no open P1 [docs.proposals#12, source]",
         "- ra-gw-01: 10 open P1 [docs.proposals#3, source]",
     ]
-    p1 = section(text, "Open P1 on these assets")
+    lines = section(text, "Open P1 on these assets")
+    p1, why = lines[::2], lines[1::2]
     assert len(p1) == 10 and all(" on ra-gw-01, open " in x for x in p1)
+    assert len(why) == 10 and all(x.startswith("  - why: rule P") for x in why)
 
 
 def test_4_press_controller(memory):
@@ -115,7 +117,8 @@ def test_5_rejected_request(memory):
 )
 def test_6_and_7_before_and_after(memory, number, line, source):
     found = section(ask(memory, QUESTIONS[number - 1]), "Assessed on")
-    assert len(found) == 3 and found[2].startswith(line) and source in found[2]
+    assert len(found) == 4 and found[2].startswith(line) and source in found[2]
+    assert found[3].startswith("  - why: ") and source in found[3]
 
 
 def test_8_accepted_risk(memory):
@@ -132,7 +135,10 @@ def test_8_accepted_risk(memory):
 
 def test_9_only_confirmed_facts(memory):
     text = ask(memory, QUESTIONS[8])
-    assert "Only source and approved facts. Hidden: 29.\n" in text
+    assert (
+        "Only source and approved facts. Hidden: 29, and 29 more that depend on a hidden one.\n"
+        in text
+    )
     assert "\n0 P1, 0 P2, 40 P3, 2 P4 open among the facts shown\n" in text
     assert "unconfirmed" not in text
     assert "\n18 P1, 11 P2, 40 P3, 2 P4 open\n" in ask(memory, "asset fw-ot-01")
@@ -233,7 +239,7 @@ def test_never_synced():
 def test_what_depends_on_a_hidden_fact_is_hidden_too(memory):
     text = ask(memory, "supplier lindtal --tier source,approved")
     assert "d03" not in text and "ra-gw-01" not in text
-    assert "Hidden: 14, and 3 more that depend on a hidden one.\n" in text
+    assert "Hidden: 14, and 13 more that depend on a hidden one.\n" in text
     assert data(memory, "supplier lindtal --tier approved")["documents"] == []
 
 
@@ -246,7 +252,7 @@ def test_the_filter_never_shows_an_older_confirmed_state():
     w.sync()
     text = w.ask("asset asset-1 --tier source")
     assert "none among the facts shown" in text and "- P3" not in text
-    assert "Hidden: 1.\n" in text
+    assert "Hidden: 1, and 1 more that depend on a hidden one.\n" in text
 
 
 # ---------------------------------------------------------------- long lists and changes
@@ -255,7 +261,8 @@ def test_the_filter_never_shows_an_older_confirmed_state():
 def test_long_lists_keep_every_p1(memory):
     lines = section(ask(memory, "asset scada-01"), "Findings")
     assert lines[0] == "10 P1, 307 P2, 184 P3, 8 P4 open"
-    assert [x[2:4] for x in lines[2:-1]] == ["P1"] * 10 + ["P2"] * 10
+    assert [x[2:4] for x in lines[2:-1:2]] == ["P1"] * 10 + ["P2"] * 10
+    assert all(x.startswith("  - why: rule P") for x in lines[3:-1:2])
     assert lines[-1] == "- and 489 more, not shown here"
     assert len(data(memory, "asset scada-01")["findings"]["list"]) == 509
 
