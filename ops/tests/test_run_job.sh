@@ -174,6 +174,8 @@ bash "$HERE/test_create_hive_db.sh"; rc=$?
 check "ops/tests/test_create_hive_db.sh passes" '[[ $rc -eq 0 ]]'
 bash "$HERE/test_doc_approver.sh"; rc=$?
 check "ops/tests/test_doc_approver.sh passes" '[[ $rc -eq 0 ]]'
+bash "$HERE/test_hive_mcp.sh"; rc=$?
+check "ops/tests/test_hive_mcp.sh passes" '[[ $rc -eq 0 ]]'
 
 echo "passed $pass, failed $fail"
 [[ $fail -eq 0 ]]

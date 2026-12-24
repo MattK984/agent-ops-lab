@@ -13,7 +13,7 @@ A working lab for running LangGraph agents in production on a small, shared serv
 > - **[Can the model stay on site?](docs/local-ai/README.md)** A 9B model on a laptop, tested on the same cases as the cloud model.
 > - **New: [automation #2, a news digest](#automation-2-news-digest)** on OT security and industrial AI: collecting daily since Dec 23, 2026, one message every Monday. The model passed its eval, just at the limit ([results](docs/news-digest/evals.md#results)).
 > - **New: [automation #3, document triage with human approval](#automation-3-document-triage-with-human-approval).** On the server since Dec 23, 2026, with made-up documents. The model passed its eval on the second run, after a fix ([results](docs/doc-triage/evals.md#results)).
-> - **New: [one shared memory](#one-shared-memory)** for all three automations. Not on the server yet and not connected to a chat.
+> - **New: [one shared memory](#one-shared-memory)** for all three automations. On the server since Dec 24, 2026. A read-only [MCP server](docs/hive/mcp.md) is ready for a chat; the chat is not connected yet.
 >
 > In this repo the systemd timers ship switched off (`AGENT_OPS_SCHEDULE=off`), so a clone sends nothing until you turn them on.
 
@@ -159,15 +159,16 @@ What it does, rules, setup and limits: [document triage](docs/doc-triage/README.
 
 ## One shared memory
 
-**New, and not yet connected to a chat.** Each automation knows only its own part. A daily job joins them with the plant's inventory, so one question gets one answer: which findings are open on this asset, which supplier wrote about it, who got remote access and when.
+**On the server since Dec 24, 2026, and not yet connected to a chat.** Each automation knows only its own part. A daily job joins them with the plant's inventory, so one question gets one answer: which findings are open on this asset, which supplier wrote about it, who got remote access and when.
 
 - **Every line shows its source and how far to trust it:** from code, from a person or approved by one, or from a model and unconfirmed.
 - **No model and no embeddings.** Plain Postgres; code decides what belongs together.
 - **It can answer for a past point in time:** what did we know when we decided?
 - **It can only add facts,** and it can't write to the agents' databases. After each run, its priorities are compared with the CVE agent's findings; a difference fails the run.
 - **No technician's name, no Telegram id, no rejected model output.**
+- **Ready for a chat:** an [MCP server](docs/hive/mcp.md) offers five read-only questions, with a token per client. It stays private, but questions and answers go to whichever model the client uses.
 
-Try it on the sample data, without a database: `cd hive && uv run python tests/sample_hive.py`. Questions, setup and limits: [shared memory](docs/hive/README.md).
+Try it on the sample data, without a database: `cd hive && uv run python tests/sample_hive.py`, or through the MCP server with `tests/sample_mcp.py`. Questions, setup and limits: [shared memory](docs/hive/README.md).
 
 ## Local AI: can the model stay on site?
 
@@ -189,7 +190,7 @@ The same model also answers questions about private notes, fully offline: 8 of 1
 
 | Path | What it is |
 |---|---|
-| `compose.yaml` | The `agent-ops` Compose project: Postgres 17 + pgvector for state, audit log and agent memory; the `cve-triage`, `news-digest` and `doc-triage` job containers (profile `jobs`); the `hive` and `hive-ask` containers of the shared memory (profile `jobs`); the `doc-approver` service (profile `approver`); own network and volume; memory/CPU limits on every container; no public ports. The `dashboard` container (profile `dashboard`) is started by hand on a private address |
+| `compose.yaml` | The `agent-ops` Compose project: Postgres 17 + pgvector for state, audit log and agent memory; the `cve-triage`, `news-digest` and `doc-triage` job containers (profile `jobs`); the `hive` and `hive-ask` containers of the shared memory (profile `jobs`) and its `hive-mcp` service (profile `mcp`, on `127.0.0.1` only); the `doc-approver` service (profile `approver`); own network and volume; memory/CPU limits on every container; no public ports. The `dashboard` container (profile `dashboard`) is started by hand on a private address |
 | `.env.example` | Every setting the stack reads. Copy to `.env`, which is never committed |
 | `db/init/001_cve_memory.sql` | Schema `cve`: runs, CVE cache, deterministic matches, append-only analyses with embeddings, digests |
 | `db/migrations/002_cve_agent_role.sql` | Least-privilege role `cve_agent`: SELECT/INSERT, UPDATE only on run bookkeeping, no DELETE/TRUNCATE/DDL |
@@ -205,16 +206,16 @@ The same model also answers questions about private notes, fully offline: 8 of 1
 | `db/news/` | Schema `news` and the role `news_agent`, for their own database. Applied with `ops/create-news-db.sh` |
 | `agents/doc_triage/` | The document triage: Python package (uv), Dockerfile, tests, eval cases in `src/doc_triage/evals/data/`. One image for the job and the approver |
 | `db/docs/`, `db/roles/docs_findings_reader.sql` | Schema `docs` with its two roles, for their own database, and a read-only role for the plant's findings. Applied with `ops/create-docs-db.sh` |
-| `hive/` | The shared memory: Python package (uv), Dockerfile, tests, the supplier list `suppliers.yaml`. One image for the sync and the questions |
+| `hive/` | The shared memory: Python package (uv), Dockerfile, tests, the supplier list `suppliers.yaml`. One image for the sync, the questions and the MCP server |
 | `db/hive/`, `db/roles/hive_source_reader_*.sql` | Schema `hive` with its two roles, for their own database, and a read-only role for the three source databases. Applied with `ops/create-hive-db.sh` |
 | `agents/cve_triage/inventory/plant-estate.yaml` | Synthetic plant (OT) estate of a fictional manufacturer, the lead demo: 15 assets with CPEs, hardware models, Purdue level, security zone, conduit, safety impact, compensating controls and patch window ([plant-estate.md](docs/cve-triage/plant-estate.md)) |
 | `agents/cve_triage/inventory/bank-estate.yaml` | Synthetic IT estate of a fictional bank (8 hosts). It is the frozen estate behind the first eval set |
-| `ops/` | systemd timer + generic job unit, `run-job.sh` (allow-listed jobs, kill switch, host-wide lock), `schedule.sh on/off/status`, `create-estate-db.sh` (one database per estate), `create-news-db.sh` (database and role of the news digest), `create-docs-db.sh` (database and roles of the document triage), `create-hive-db.sh` (database and roles of the shared memory), `doc-approver.sh` (start, stop and check its approver), `dashboard.sh` (start, stop and check the dashboard), offline tests |
+| `ops/` | systemd timer + generic job unit, `run-job.sh` (allow-listed jobs, kill switch, host-wide lock), `schedule.sh on/off/status`, `create-estate-db.sh` (one database per estate), `create-news-db.sh` (database and role of the news digest), `create-docs-db.sh` (database and roles of the document triage), `create-hive-db.sh` (database and roles of the shared memory), `doc-approver.sh` (start, stop and check its approver), `hive-mcp.sh` (the same for the MCP server of the shared memory), `dashboard.sh` (start, stop and check the dashboard), offline tests |
 | `agents/cve_triage/src/cve_triage/evals/` | Offline eval harness: labelled cases (`data/cases.yaml`, `data/cases-plant.yaml`), `freeze`, `sync`, `run` |
 | `docs/cve-triage/` | Plant estate, product brief, setup, checkpoint A and B runbooks, scheduling, evals, current findings, decisions, trust, dashboard |
 | `docs/news-digest/` | News digest: what it does, setup, limits, evals |
 | `docs/doc-triage/` | Document triage: what it does, rules, roles, setup, limits, evals |
-| `docs/hive/` | Shared memory: what it stores, questions, roles, setup, limits |
+| `docs/hive/` | Shared memory: what it stores, questions, roles, setup, limits; the MCP server |
 | `docs/local-ai/` | Case study: a 9B model on a laptop, as the triage model and as an assistant for private notes |
 | `CODING_STANDARDS.md` | Judgement rules for people and coding agents working on this repo |
 | `GLOSSARY.md` | The project's terms (P1 alert, notification, action, pair, open finding …) and the words to avoid |
@@ -223,13 +224,13 @@ The same model also answers questions about private notes, fully offline: 8 of 1
 ## Guardrails (the rules this stack keeps)
 
 - **Isolation.** Own Compose project, network, volumes and secrets. It shares a host with other workloads and must never touch them.
-- **No public surface.** Nothing listens on a public address. The dashboard binds to the Tailscale address only, and only while it is started. Admin access via SSH/Tailscale only.
+- **No public surface.** Nothing listens on a public address. The dashboard binds to the Tailscale address only, and only while it is started; the MCP server listens on `127.0.0.1` of the server and wants a token. Admin access via SSH/Tailscale only.
 - **Resource limits on every container.** A looping agent hits its own ceiling, not the host's.
 - **Least privilege.** `.env` is `chmod 600`. Agents connect with their own database role, not the owner; all agents refuse to start without it or when the role could own or change the schema. No exchange, brokerage or payment keys in this stack, ever.
 - **Deterministic before probabilistic.** Code decides facts (is this host affected?); the model only judges, and a guard checks the judgement.
 - **Append-only audit.** Analyses, news ratings, proposals, decisions, releases and the facts of the shared memory are never updated or deleted; a re-assessment is a new row.
 - **Human approval before actions.** An action (writing to another system, contacting a third party) needs a person's approval. In the document triage a draft is released only after a named person's tap, and that person sends it. Notifications to the operator's own chat, in a fixed format and with no effect on other systems, are not actions and need no approval.
-- **Kill switch.** Scheduled jobs run only when `AGENT_OPS_SCHEDULE=on`, one at a time. `ops/schedule.sh off` also stops the approver of the document triage.
+- **Kill switch.** Scheduled jobs run only when `AGENT_OPS_SCHEDULE=on`, one at a time. `ops/schedule.sh off` also stops the approver of the document triage and the MCP server of the shared memory.
 - **Everything traced.** LangSmith tracing on from the first hello-world graph.
 - **Synthetic or public data only** in this repo. Personal config and real data stay private.
 

@@ -1,5 +1,5 @@
-"""The four questions as data. No model, no printing: the command line (ask.py) and later the MCP server
-use the same functions.
+"""The five questions as data. No model, no printing: the command line (ask.py) and the MCP server
+(mcp_server.py) use the same functions.
 
 Every fact in an answer has the same shape (`_item`): statement, value, tier, source, times. Text that comes
 from outside or from a model is kept apart under `untrusted_text`.
@@ -19,10 +19,12 @@ from hive import times
 from hive.facts import (
     ACCESS_GRANTED,
     ANALYSIS_APPROVED,
+    ASSESSED_ON,
     ASSET,
     CVE,
     DECIDED,
     DOCUMENT,
+    FINDING_STATE,
     HAS_PROPERTIES,
     NAMES,
     NEWS_ITEM,
@@ -223,7 +225,94 @@ def _naming(facts: Iterable[Known], kind: str) -> set[Entity]:
     return {k.fact.subject for k in _of(facts, NAMES) if k.fact.subject.kind == kind}
 
 
-# ---------------------------------------------------------------- the four questions
+# ---------------------------------------------------------------- the five questions
+
+OVERVIEW = (HAS_PROPERTIES, ASSESSED_ON, FINDING_STATE, SENT_BY, ACCESS_GRANTED)
+
+
+def _overview(view: _View, facts: list[Known]) -> Answer:
+    """`facts`: the newest of every kind in OVERVIEW, before the filter on tiers."""
+    shown = [k for k in facts if k.tier in view.tiers]
+    states = list(findings(shown).values())
+    for f in states:  # also those that only count
+        view.item(f.assessment)
+        if f.retired_by:
+            view.item(f.retired_by)
+    p1 = [f.assessment for f in states if f.status == OPEN and f.priority == "P1"]
+    return {
+        "open": count_open(states),
+        "assets": _asset_list(view, facts, shown, states),
+        "open_p1": [_without_action(view.item(k)) for k in reversed(_ordered(p1))],
+        "suppliers": _supplier_list(view, shown),
+    }
+
+
+def _asset_list(
+    view: _View, facts: list[Known], shown: list[Known], states: list[Finding]
+) -> list[Answer]:
+    """Every asset with properties or a finding, most open P1 first, then P2, then id."""
+    stored, visible = (
+        {
+            k.fact.subject.key: k
+            for k in _of(known, HAS_PROPERTIES)
+            if k.fact.subject.kind == ASSET
+        }
+        for known in (facts, shown)
+    )
+    found: dict[str, list[Finding]] = {asset: [] for asset in visible}
+    for f in states:
+        found.setdefault(f.pair[1], []).append(f)
+    assets = [
+        {
+            "asset": asset,
+            "properties": view.item(visible[asset]) if asset in visible else None,
+            "properties_hidden": asset in stored and asset not in visible,
+            "open": count_open(of_asset),
+        }
+        for asset, of_asset in found.items()
+    ]
+    return sorted(
+        assets, key=lambda a: (-a["open"]["P1"], -a["open"]["P2"], a["asset"])
+    )
+
+
+def _supplier_list(view: _View, shown: Iterable[Known]) -> list[Answer]:
+    """From the facts that name a supplier, so the time and the tiers apply; oldest fact first."""
+    named: dict[str, list[Known]] = {}
+    for k in _ordered(
+        k for k in shown if k.fact.predicate in (SENT_BY, ACCESS_GRANTED)
+    ):
+        for e in (k.fact.subject, k.fact.object):
+            if e and e.kind == SUPPLIER:
+                named.setdefault(e.key, []).append(k)
+    names = view.supplier_names(named)
+    return [
+        {
+            "supplier": key,
+            "untrusted_text": {"supplier_name": names.get(key, key)},
+            "named_by": [view.item(k) for k in named[key]],
+        }
+        for key in sorted(named)
+    ]
+
+
+def _ordered(facts: Iterable[Known]) -> list[Known]:
+    """Oldest first. Never by the id of the memory: it depends on the order of loading."""
+    return sorted(
+        facts,
+        key=lambda k: (
+            *_order(k),
+            k.fact.subject.key,
+            k.fact.object and k.fact.object.key or "",
+        ),
+    )
+
+
+def _without_action(item: Answer) -> Answer:
+    text = {
+        n: v for n, v in item["untrusted_text"].items() if n != "recommended_action"
+    }
+    return item | {"untrusted_text": text}
 
 
 def _asset(view: _View, entity: Entity) -> Answer:
@@ -297,6 +386,13 @@ class Asker:
     as_of: datetime | None = None
     tiers: Collection[str] = TIERS
 
+    def overview(self) -> Answer:
+        head = self._head("overview", None)
+        facts = self.memory.newest_of(OVERVIEW, self.as_of or self.now)
+        if not facts:
+            return head | {"found": False, "answer": None}
+        return self._found(head, lambda view: _overview(view, facts))
+
     def asset(self, asset_id: str) -> Answer:
         return self._about(Entity(ASSET, asset_id), _asset)
 
@@ -331,12 +427,17 @@ class Asker:
         head = self._head(entity.kind, entity.key)
         if not self.memory.about([entity], as_of):
             return head | {"found": False, "answer": None}
+        return self._found(head, lambda view: build(view, entity))
+
+    def _found(self, head: Answer, build: Callable[[_View], Answer]) -> Answer:
+        """The answer, and how many facts the filter on tiers hides."""
+        as_of = self.as_of or self.now
         shown = _View(self.memory, self.suppliers, as_of, self.tiers)
-        answer = build(shown, entity)
+        answer = build(shown)
         hidden = depending = 0
         if set(self.tiers) != set(TIERS):
             full = _View(self.memory, self.suppliers, as_of, TIERS)
-            build(full, entity)
+            build(full)
             missing = [t for i, t in full.used.items() if i not in shown.used]
             hidden = sum(t not in self.tiers for t in missing)
             depending = len(missing) - hidden

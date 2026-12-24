@@ -192,6 +192,22 @@ _Avoid_: created, timestamp, loaded at (that is when the memory read it)
 Since when a fact is true in the plant, if the source states it; `valid until` is its end.
 _Avoid_: known at, start date
 
+**Overview**:
+The question to start with: open findings per priority, all assets with their counts, the newest open P1 and the suppliers. In `ask` and as the tool `memory_overview`.
+_Avoid_: dashboard (that is the web page), summary, report
+
+**MCP server**:
+The small read-only service that answers the questions of the shared memory over MCP, the open protocol for tools. It contains no model. See docs/hive/mcp.md.
+_Avoid_: chat, agent, API
+
+**Client (MCP)**:
+A program that may ask the MCP server, known by its name and its own token in `HIVE_MCP_TOKENS`. The model sits in the client. Not a person.
+_Avoid_: user, account
+
+**Tool**:
+One fixed question that the MCP server offers. It can only read.
+_Avoid_: function, command, action (that needs approval)
+
 ## Evals
 
 **Eval case**:

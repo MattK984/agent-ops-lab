@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Shared memory for agent-ops-lab: facts from all automations with source, trust tier and time"
 requires-python = ">=3.12"
 dependencies = [
+    "mcp>=2.4,<3",
     "psycopg[binary]>=3.2",
     "pyyaml>=6.0",
     "tzdata>=2025.1",

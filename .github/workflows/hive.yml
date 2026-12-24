@@ -1,5 +1,5 @@
-# Checks of the shared memory (PROJ-16). Draft: the maintainer moves this file to .github/workflows/.
-# The shell suite (run-job.sh, create-hive-db.sh) already runs in ci.yml.
+# Checks of the shared memory (PROJ-16) and its MCP server (PROJ-17). Draft in ci/: the maintainer moves this
+# file to .github/workflows/. The shell suite (run-job.sh, create-hive-db.sh, hive-mcp.sh) already runs in ci.yml.
 name: Shared memory
 
 on:
@@ -155,6 +155,63 @@ jobs:
           if tests == 0 or skipped > 0:
               sys.exit("hive-test-postgres must run every test: none may be skipped")
           PY
+      # The server checks its role in the database at the start, so the image starts here and not in hive-image.
+      # The tests have emptied the databases and changed the passwords: load the inventory again.
+      - run: docker build -t hive:ci hive
+      - name: Start the MCP server from the image as hive_reader
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 \
+            -c "ALTER ROLE hive_writer PASSWORD 'ci-only-5'" \
+            -c "ALTER ROLE hive_reader PASSWORD 'ci-only-6'" \
+            -c "ALTER ROLE hive_source_reader PASSWORD 'ci-only-7'"
+          docker run --rm --read-only --network host --cap-drop ALL --memory 256m \
+            -v "$PWD/agents/cve_triage/inventory:/app/inventory:ro" \
+            -e PGHOST -e PGPORT -e PGDATABASE=agent_ops_hive -e PGUSER=hive_writer -e PGPASSWORD=ci-only-5 \
+            -e HIVE_SOURCE_USER=hive_source_reader -e HIVE_SOURCE_PASSWORD=ci-only-7 -e HIVE_CVE_DB=estate \
+            -e HIVE_DOCS_DB=agent_ops_docs -e HIVE_NEWS_DB=agent_ops_news hive:ci python -m hive.sync
+          docker run -d --name hive-mcp --read-only --tmpfs /tmp --network host --cap-drop ALL \
+            --security-opt no-new-privileges:true --memory 192m --cpus 0.5 \
+            -e PGHOST -e PGPORT -e PGDATABASE=agent_ops_hive -e PGUSER=hive_reader -e PGPASSWORD=ci-only-6 \
+            -e HIVE_MCP_TOKENS=ci:00112233445566778899aabbccddeeff hive:ci python -m hive.mcp_server
+          for _ in {1..30}; do
+            curl -fs http://127.0.0.1:8000/healthz && exit 0
+            sleep 1
+          done
+          docker logs hive-mcp
+          exit 1
+      - name: One question over HTTP, and none without a token
+        working-directory: hive
+        shell: bash
+        run: |
+          set -euo pipefail
+          status="$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8000/mcp)"
+          [[ "$status" == 401 ]]
+          uv run python - <<'PY'
+          import asyncio
+
+          import httpx2
+          from mcp import Client
+          from mcp.client.streamable_http import streamable_http_client
+
+
+          async def ask():
+              headers = {"Authorization": "Bearer 00112233445566778899aabbccddeeff"}
+              async with (
+                  httpx2.AsyncClient(headers=headers, timeout=30) as http,
+                  Client(streamable_http_client("http://127.0.0.1:8000/mcp", http_client=http)) as client,
+              ):
+                  return await client.call_tool("memory_overview", {})
+
+
+          result = asyncio.run(ask())
+          print(result.content[0].text)
+          assert not result.is_error and "; 15 assets" in result.content[0].text
+          PY
+          docker logs hive-mcp 2>&1 | tee mcp.log
+          grep -q "client=ci tool=memory_overview arguments={} result=ok" mcp.log
+          ! grep -q 00112233445566778899aabbccddeeff mcp.log
 
   hive-image:
     runs-on: ubuntu-latest

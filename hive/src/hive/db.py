@@ -292,6 +292,14 @@ class PostgresMemory:
             ).fetchall()
         )
 
+    def newest_of(self, predicates: Iterable[str], as_of: datetime) -> list[Known]:
+        return _known(
+            self.conn.execute(
+                f"SELECT {COLUMNS}, tier FROM hive.facts_as_of(%s) WHERE predicate = ANY(%s) ORDER BY id",
+                (as_of, list(predicates)),
+            ).fetchall()
+        )
+
     def between(self, since: datetime, until: datetime) -> list[Known]:
         return _known(
             self.conn.execute(
