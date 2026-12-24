@@ -138,7 +138,7 @@ withdrawn token gets no answer from then on. The other clients keep theirs.
 `docker logs agent-ops-hive-mcp` shows one line per question:
 
 ```text
-2027-01-20T12:00:00.000000+01:00 client=chat tool=about_asset arguments={"asset_id": "ra-gw-01"} result=ok size=8581 ms=24
+2027-01-20T12:00:00.000000+01:00 client=chat tool=about_asset arguments={"asset_id": "ra-gw-01"} result=ok size=11987 ms=57
 ```
 
 `result` is `ok`, `not-found`, `refused` (wrong arguments) or `error`. The answer and the tokens are never written; a token sent
