@@ -17,5 +17,6 @@
 | PROJ-13 | Read-only dashboard for the CVE triage agent (Q-2.4-03) | Approved | features/PROJ-13-read-only-dashboard-for-the-cve-triage-agent-q-2-4-03/ |
 | PROJ-14 | Weekly digest on OT security and industrial AI (Q-2.4-14) | Approved | features/PROJ-14-weekly-digest-on-ot-security-and-industrial-ai-q-2-4-14/ |
 | PROJ-15 | Document triage with human approval (Q-2.5-04) | Approved | features/PROJ-15-document-triage-with-human-approval-q-2-5-04/ |
+| PROJ-16 | One shared memory for all agents (Hive Mind 1) | Planned | features/PROJ-16-one-shared-memory-for-all-agents-hive-mind-1/ |
 
-Next free ID: PROJ-16
+Next free ID: PROJ-17
