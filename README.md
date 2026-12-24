@@ -166,7 +166,6 @@ What it does, rules, setup and limits: [document triage](docs/doc-triage/README.
 - **It can answer for a past point in time:** what did we know when we decided?
 - **It can only add facts,** and it can't write to the agents' databases. After each run, its priorities are compared with the CVE agent's findings; a difference fails the run.
 - **No technician's name, no Telegram id, no rejected model output.**
-
 - **Ready for a chat:** an [MCP server](docs/hive/mcp.md) offers five read-only questions, with a token per client. It stays private, but questions and answers go to whichever model the client uses.
 
 Try it on the sample data, without a database: `cd hive && uv run python tests/sample_hive.py`, or through the MCP server with `tests/sample_mcp.py`. Questions, setup and limits: [shared memory](docs/hive/README.md).
