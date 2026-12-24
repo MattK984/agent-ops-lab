@@ -1,4 +1,4 @@
-# Shared memory image. Built and run by compose.yaml (services `hive` and `hive-ask`).
+# Shared memory image. Built and run by compose.yaml (services `hive`, `hive-ask` and `hive-mcp`).
 FROM python:3.12-slim
 
 COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /usr/local/bin/uv

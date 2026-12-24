@@ -7,7 +7,8 @@ import yaml
 from sample_hive import HERE, REPO
 
 ACTIVE = REPO / ".github" / "workflows" / "hive.yml"
-WORKFLOW = ACTIVE if ACTIVE.exists() else REPO / "ci" / "hive.yml"
+DRAFT = REPO / "ci" / "hive.yml"  # until the maintainer has moved it
+WORKFLOW = DRAFT if DRAFT.exists() else ACTIVE
 SERVICES = yaml.safe_load((REPO / "compose.yaml").read_text())["services"]
 PINNED = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[0-9a-f]{40}$")
 SPEC = REPO / "features/PROJ-16-one-shared-memory-for-all-agents-hive-mind-1/spec.md"
@@ -69,8 +70,46 @@ def test_compose_services(name):
     assert s["image"] == SERVICES["hive"]["image"]
 
 
-def test_ask_gets_no_other_password():
-    environment = SERVICES["hive-ask"]["environment"]
+def test_the_mcp_service():
+    s = SERVICES["hive-mcp"]
+    assert (s["profiles"], s["container_name"]) == (["mcp"], "agent-ops-hive-mcp")
+    assert s["image"] == SERVICES["hive"]["image"]
+    assert s["command"] == ["python", "-m", "hive.mcp_server"]
+    assert s["ports"] == ["127.0.0.1:4020:8000"]
+    assert (s["restart"], s["read_only"]) == ("unless-stopped", True)
+    assert (s["cap_drop"], s["security_opt"]) == (
+        ["ALL"],
+        ["no-new-privileges:true"],
+    )
+    assert (s["mem_limit"], s["cpus"]) == ("192m", 0.5)
+    assert "/healthz" in s["healthcheck"]["test"][-1]
+    assert "env_file" not in s and "volumes" not in s
+    assert set(s["environment"]) == {
+        *("HOME", "HIVE_MCP_TOKENS", "HIVE_MCP_HOSTS"),
+        *("PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE"),
+    }
+    assert ":?" not in str(s["environment"])
+
+
+def test_no_other_service_gets_a_token():
+    assert [n for n, s in SERVICES.items() if "HIVE_MCP" in str(s)] == ["hive-mcp"]
+
+
+def test_ci_starts_the_image_and_asks_over_http(workflow):
+    job = workflow["jobs"]["hive-test-postgres"]
+    steps = "\n".join(s.get("run", "") for s in job["steps"])
+    for part in (
+        "docker build -t hive:ci hive",
+        "python -m hive.mcp_server",
+        "PGUSER=hive_reader",
+        "memory_overview",
+    ):
+        assert part in steps
+
+
+@pytest.mark.parametrize("name", ["hive-ask", "hive-mcp"])
+def test_the_readers_get_no_other_password(name):
+    environment = SERVICES[name]["environment"]
     assert environment["PGPASSWORD"] == "${HIVE_READER_PASSWORD:-}"
     assert not re.search("WRITER|SOURCE", str(environment))
     assert "READER" not in str(SERVICES["hive"]["environment"])
@@ -85,13 +124,15 @@ def test_settings_are_in_the_example():
     example = (REPO / ".env.example").read_text()
     names = set(re.findall(r"\$\{(HIVE_\w+)", str(SERVICES)))
     assert names == {
-        "HIVE_DB",
+        *("HIVE_DB", "HIVE_MCP_TOKENS", "HIVE_MCP_HOSTS"),
         *(
             f"HIVE_{r}_{w}"
             for r in ("WRITER", "READER", "SOURCE")
             for w in ("USER", "PASSWORD")
         ),
     }
+    for name in ("HIVE_MCP_TOKENS", "HIVE_MCP_HOSTS"):
+        assert f"\n{name}=\n" in example
     for name in names:
         assert re.search(rf"^{name}=", example, re.MULTILINE), name
 
@@ -109,6 +150,7 @@ def test_no_model_call_and_no_embeddings():
         (HERE.parent / "pyproject.toml").read_text().split("[dependency-groups]")[0]
     )
     assert re.findall(r'^    "([a-z]+)', runtime, re.MULTILINE) == [
+        "mcp",
         "psycopg",
         "pyyaml",
         "tzdata",

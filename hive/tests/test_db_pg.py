@@ -12,12 +12,24 @@ The fixture `server` applies db/hive and the three source roles itself, twice, a
 import json
 import os
 import subprocess
+import threading
+from contextlib import contextmanager
 from datetime import timedelta
 
 import psycopg
 import pytest
 from doc_triage.db import PostgresAgentStore, PostgresApproverStore
 from helpers import run_ask, utc
+from mcp_helpers import (
+    CHAT,
+    TOKENS,
+    Lines,
+    in_memory,
+    over_http,
+    running,
+    text_of,
+    tools,
+)
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.types.json import Jsonb
 from sample_hive import (
@@ -36,9 +48,11 @@ from sample_hive import (
     triaged,
 )
 
-from hive import ask, sync
+from hive import ask, mcp_server, sync
 from hive.db import PostgresMemory, PostgresStore, SourceReader
 from hive.facts import Entity
+from hive.mcp_tools import NO_ANSWER, RULES
+from hive.questions import OVERVIEW
 from hive.sources import docs, inventory, news
 from hive.times import FOREVER
 
@@ -249,18 +263,41 @@ def test_postgres_and_memory_agree(loaded):
             assert _shown(PostgresMemory(conn).between(utc(2026, 1, 1), at)) == _shown(
                 memory.between(utc(2026, 1, 1), at)
             )
+            for kinds in (OVERVIEW, ["has_properties"], []):
+                assert _shown(PostgresMemory(conn).newest_of(kinds, at)) == _shown(
+                    memory.newest_of(kinds, at)
+                )
 
 
 def _shown(known):
     return sorted((k.fact.source_ref, k.fact.content_hash, k.tier) for k in known)
 
 
-@pytest.mark.parametrize("question", QUESTIONS)
+OVERVIEWS = (
+    "overview",
+    "overview --as-of 2026-12-22T13:00Z",
+    "overview --tier source,approved",
+    "overview --tier approved",
+)
+
+
+@pytest.mark.parametrize("question", [*QUESTIONS, *OVERVIEWS])
 def test_every_answer_is_the_same_as_in_the_sample(loaded, question):
     with login(READER, HIVE) as conn:
         assert run_ask(PostgresMemory(conn), question) == run_ask(
             sample_memory(), question
         )
+
+
+@pytest.mark.parametrize("question", OVERVIEWS)
+def test_the_overview_as_json_is_the_same(loaded, question):
+    """As data: Postgres does not keep the order of the keys in a value."""
+    with login(READER, HIVE) as conn:
+        code, text = run_ask(PostgresMemory(conn), question + " --json")
+    assert code == 0
+    assert json.loads(text) == json.loads(
+        run_ask(sample_memory(), question + " --json")[1]
+    )
 
 
 def test_tiers_equal_analysis_tiers(loaded):
@@ -622,3 +659,154 @@ def test_last_sync_counts_only_runs_that_loaded_the_source(writer):
         "cve": NOW - timedelta(days=2),
         "news": None,
     }
+
+
+# ---------------------------------------------------------------- the MCP server (PROJ-17)
+
+
+@pytest.fixture
+def reader(loaded, monkeypatch):
+    """The settings of the MCP server."""
+    settings(monkeypatch, READER)
+    monkeypatch.setenv("HIVE_MCP_TOKENS", TOKENS)
+
+
+def reader_connections():
+    ((count,),) = rows(
+        HIVE, "SELECT count(*) FROM pg_stat_activity WHERE usename = %s", READER
+    )
+    return count
+
+
+@pytest.mark.parametrize(
+    ("tool", "given", "question"),
+    [
+        ("memory_overview", {}, "overview"),
+        ("about_asset", {"asset_id": "ra-gw-01"}, "asset ra-gw-01"),
+        ("about_cve", {"cve_id": "CVE-2025-22226"}, "cve CVE-2025-22226"),
+        ("about_supplier", {"id_or_name": "lindtal"}, "supplier lindtal"),
+        (
+            "what_changed",
+            {"since": "2027-01-18T07:30Z", "tiers": ["source"]},
+            "changes --since 2027-01-18T07:30Z --tier source",
+        ),
+    ],
+)
+def test_the_tools_answer_the_same_from_postgres(reader, tool, given, question):
+    server = tools(mcp_server.open_memory, Lines()).server()
+    expected = run_ask(sample_memory(), question)[1]
+    assert text_of(in_memory(server, tool, given)) == f"{RULES}\n{expected}"
+
+
+def test_the_mcp_server_refuses_the_owner_and_the_writer(reader, monkeypatch):
+    superuser = conninfo_to_dict(HIVE)
+    for user, password, reason in (
+        (superuser["user"], superuser["password"], r"privilege \(superuser"),
+        (WRITER, PASSWORDS[WRITER], "INSERT on hive.entities"),
+    ):
+        monkeypatch.setenv("PGUSER", str(user))
+        monkeypatch.setenv("PGPASSWORD", str(password))
+        with pytest.raises(SystemExit, match=reason):
+            mcp_server.main()
+
+
+def test_the_mcp_server_does_not_start_without_the_database(reader, monkeypatch):
+    monkeypatch.setenv("PGDATABASE", "no_such_database")
+    with pytest.raises(
+        SystemExit, match=f"refusing to start: {NO_ANSWER}: OperationalError"
+    ):
+        mcp_server.main()
+
+
+def test_no_connection_stays_open(reader):
+    """20 questions in a row: answered, not found, refused and failing in the middle of the question."""
+    lines = Lines()
+    server = tools(mcp_server.open_memory, lines).server()
+
+    @contextmanager
+    def failing():
+        with mcp_server.open_memory() as memory:
+            memory.conn.execute("SELECT 1 / 0")
+            yield memory
+
+    broken_server = tools(failing, lines).server()
+    for _ in range(5):
+        in_memory(server, "memory_overview")
+        in_memory(server, "about_asset", {"asset_id": "pump-99"})
+        in_memory(server, "about_cve", {"cve_id": "drop table"})
+        assert in_memory(broken_server, "memory_overview").is_error
+    assert [x.split(" result=")[1].split(" ")[0] for x in lines] == [
+        *("ok", "not-found", "refused", "error")
+    ] * 5
+    assert reader_connections() == 0
+
+
+def test_a_stopped_database_and_the_next_question(reader, monkeypatch, capsys):
+    lines = Lines()
+    call = ("about_asset", {"asset_id": "ra-gw-01"})
+    port = os.environ["PGPORT"]
+    with running(tools(mcp_server.open_memory, lines)) as url:
+        monkeypatch.setenv("PGPORT", "1")  # nothing listens there
+        (down,) = over_http(url, [call])[1]
+        monkeypatch.setenv("PGPORT", port)
+        (up,) = over_http(url, [call])[1]
+    assert down.is_error and text_of(down) == "the memory did not answer"
+    assert not up.is_error and "10 P1, 1 P2, 6 P3, 1 P4 open" in text_of(up)
+    assert (
+        "hive: the memory did not answer: OperationalError" in capsys.readouterr().err
+    )
+
+
+def test_a_connection_lost_during_a_question(reader):
+    """The database is stopped after the question has started."""
+
+    @contextmanager
+    def lost():
+        with mcp_server.open_memory() as memory:
+            rows(
+                HIVE,
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = %s",
+                READER,
+            )
+            yield memory
+
+    result = in_memory(tools(lost, Lines()).server(), "memory_overview")
+    assert result.is_error and text_of(result) == NO_ANSWER
+    assert reader_connections() == 0
+
+
+def test_a_role_broken_while_the_server_runs(reader, capsys):
+    lines = Lines()
+    call = ("memory_overview", {})
+    with running(tools(mcp_server.open_memory, lines)) as url:
+        assert not over_http(url, [call])[1][0].is_error
+        with owner(HIVE) as conn:
+            conn.execute(f"GRANT INSERT ON hive.facts TO {READER}")
+            try:
+                (broken,) = over_http(url, [call])[1]
+            finally:
+                conn.execute(f"REVOKE INSERT ON hive.facts FROM {READER}")
+        (repaired,) = over_http(url, [call])[1]
+    assert broken.is_error and text_of(broken) == NO_ANSWER
+    assert not repaired.is_error and "15 assets" in text_of(repaired)
+    said = capsys.readouterr().err
+    assert "breaks least privilege (INSERT on hive.facts)" in said
+    assert CHAT not in said and CHAT not in "".join(lines)
+    assert reader_connections() == 0
+
+
+def test_eight_clients_at_once_stay_below_the_limit_of_the_role(reader):
+    """The role allows 5 connections; the server asks at most 4 questions at a time."""
+    lines, results = Lines(), []
+    with running(tools(mcp_server.open_memory, lines)) as url:
+
+        def one():
+            results.extend(over_http(url, [("about_asset", {"asset_id": "mes-01"})])[1])
+
+        threads = [threading.Thread(target=one) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(30)
+    assert len(results) == 8 and not any(r.is_error for r in results)
+    assert reader_connections() == 0

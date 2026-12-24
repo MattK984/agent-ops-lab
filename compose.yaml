@@ -4,7 +4,8 @@
 #   - own Compose project, network and volumes; nothing shared with other stacks
 #   - no public ports: Postgres is reachable only inside the `agent-ops` network
 #     (or via Tailscale/SSH tunnel for admin work); the dashboard listens on a
-#     private address, and only while it is started by hand
+#     private address, and only while it is started by hand; the MCP server of the
+#     shared memory listens on 127.0.0.1 of this host
 #   - hard memory/CPU limits on every container, so a runaway agent cannot
 #     starve neighbouring workloads on the host
 #   - secrets come from .env (chmod 600, never committed)
@@ -351,6 +352,54 @@ services:
     security_opt:
       - no-new-privileges:true
     mem_limit: 256m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Questions over MCP (PROJ-17): same image, the reader's password and one token per client, nothing else.
+  # Started with ops/hive-mcp.sh up, stopped by ops/schedule.sh off, never by `docker compose up -d`.
+  # The port is on this host only; other devices need a private forward (docs/hive/mcp.md).
+  hive-mcp:
+    build: ./hive
+    image: agent-ops-hive:local
+    container_name: agent-ops-hive-mcp
+    command: ["python", "-m", "hive.mcp_server"]
+    profiles: ["mcp"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      HOME: /tmp
+      HIVE_MCP_TOKENS: ${HIVE_MCP_TOKENS:-}
+      HIVE_MCP_HOSTS: ${HIVE_MCP_HOSTS:-}
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${HIVE_READER_USER:-hive_reader}
+      PGPASSWORD: ${HIVE_READER_PASSWORD:-}
+      PGDATABASE: ${HIVE_DB:-agent_ops_hive}
+    ports:
+      - "127.0.0.1:4020:8000"
+    # After a crash or reboot, but not after `ops/hive-mcp.sh down`
+    restart: unless-stopped
+    # Answers without the database, so a stopped Postgres does not look like a broken server
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks:
+      - agent-ops
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 192m
     cpus: 0.5
     logging:
       driver: json-file

@@ -41,14 +41,14 @@ check "no secret in arguments or output" '! grep -q S3CRET "$T/argv" && [[ "$out
 run doc-approver.sh status
 check "status of a running approver" '[[ $rc -eq 0 && "$out" == "approver: running since "*"approver started" ]]'
 run schedule.sh off
-check "schedule.sh off stops the approver" '[[ $rc -eq 0 && ! -e "$T/running" && "$out" == *"AGENT_OPS_SCHEDULE=off"*"approver stopped" ]] && grep -qx "stop agent-ops-doc-approver" "$T/argv"'
+check "schedule.sh off stops the approver" '[[ $rc -eq 0 && ! -e "$T/running" && "$out" == *"AGENT_OPS_SCHEDULE=off"*"approver stopped"* ]] && grep -qx "stop agent-ops-doc-approver" "$T/argv"'
 check "the flag is off before the approver is stopped" 'grep -qx "AGENT_OPS_SCHEDULE=off" "$T/flag_at_stop"'
 forget; run doc-approver.sh up
 check "up refuses while the switch is off" '[[ $rc -eq 1 && "$out" == *"AGENT_OPS_SCHEDULE=off"* && ! -e "$T/argv" ]]'
 run schedule.sh on
 check "schedule.sh on does not start the approver" '[[ $rc -eq 0 && ! -e "$T/argv" ]]'
 run schedule.sh off
-check "off without an approver is fine" '[[ $rc -eq 0 && "$out" == *"approver not running" ]]'
+check "off without an approver is fine" '[[ $rc -eq 0 && "$out" == *"approver not running"* ]]'
 run doc-approver.sh status
 check "status without an approver" '[[ $rc -eq 0 && "$out" == "approver: not running" ]]'
 

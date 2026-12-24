@@ -3,8 +3,9 @@
 #   ops/schedule.sh status | on | off
 # Flips AGENT_OPS_SCHEDULE in .env; the timers stay installed either way
 # (while "off", every timer run logs "skipped" and exits).
-# `off` also stops the approver of the document triage, after the flag is set. `on` does not start it:
-# that needs ops/doc-approver.sh up.
+# `off` also stops the two services that wait for a person, after the flag is set: the approver of the
+# document triage and the MCP server of the shared memory. If one can't be stopped, it still tries the
+# other and exits with 1. `on` starts neither: that needs ops/doc-approver.sh up and ops/hive-mcp.sh up.
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -31,10 +32,16 @@ case "${1:-status}" in
   on)  set_flag on ;;
   off)
     set_flag off
+    failed=0
     "$REPO_DIR/ops/doc-approver.sh" down || {
       echo "the flag is off, but the approver may still be running; stop it by hand: docker stop agent-ops-doc-approver" >&2
-      exit 1
+      failed=1
     }
+    "$REPO_DIR/ops/hive-mcp.sh" down || {
+      echo "the flag is off, but the MCP server may still be running; stop it by hand: docker stop agent-ops-hive-mcp" >&2
+      failed=1
+    }
+    exit "$failed"
     ;;
   status)
     echo "AGENT_OPS_SCHEDULE=$(current)"

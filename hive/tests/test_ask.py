@@ -333,6 +333,7 @@ def hostile():
         "cve CVE-2026-1001",
         f"supplier '{EVIL}'",
         "changes --since 2027-01-01T00:00Z",
+        "overview",
     ],
 )
 def test_text_from_outside_is_printed_inert(hostile, question):
