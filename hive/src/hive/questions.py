@@ -1,0 +1,363 @@
+"""The four questions as data. No model, no printing: the command line (ask.py) and later the MCP server
+use the same functions.
+
+Every fact in an answer has the same shape (`_item`): statement, value, tier, source, times. Text that comes
+from outside or from a model is kept apart under `untrusted_text`.
+
+Order matters: first the newest facts, then the filter on trust tiers. The other way round, an old confirmed
+state would look like the current one. A fact that is only reached through a hidden one is hidden as well."""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Callable, Collection, Iterable
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Any
+
+from hive import times
+from hive.facts import (
+    ACCESS_GRANTED,
+    ANALYSIS_APPROVED,
+    ASSET,
+    CVE,
+    DECIDED,
+    DOCUMENT,
+    HAS_PROPERTIES,
+    NAMES,
+    NEWS_ITEM,
+    RISK_DECISION,
+    SENT_BY,
+    SUPPLIER,
+    TIERS,
+    Entity,
+    Known,
+)
+from hive.memory import OPEN, Finding, Memory, findings
+from hive.suppliers import Suppliers
+
+Answer = dict[str, Any]
+PRIORITIES = ("P1", "P2", "P3", "P4")
+STALE_AFTER = timedelta(hours=26)
+# Third-party text, names, and what a model or a person has written
+UNTRUSTED = (
+    "recommended_action",
+    "actor",
+    "risk",
+    "options",
+    "note",
+    "file_name",
+    "title",
+    "url",
+    "name",
+)
+EXPLAIN = "python -m cve_triage.explain {} {}"
+
+
+@dataclass
+class _View:
+    """The memory at one time, for one set of trust tiers. Remembers which facts the answer uses."""
+
+    memory: Memory
+    suppliers: Suppliers
+    as_of: datetime
+    tiers: Collection[str]
+    used: dict[int, str] = field(default_factory=dict)  # fact id -> tier
+
+    def about(self, entities: Iterable[Entity]) -> list[Known]:
+        found = self.memory.about(set(entities), self.as_of)
+        return [k for k in found if k.tier in self.tiers]
+
+    def item(self, k: Known) -> Answer:
+        self.used[k.id] = k.tier
+        return _item(k)
+
+    def supplier_names(self, keys: Iterable[str]) -> dict[str, str]:
+        entities = {Entity(SUPPLIER, key) for key in keys}
+        stored = {e.key: name for e, name in self.memory.names(entities).items()}
+        return stored | {
+            e.key: self.suppliers.names[e.key]
+            for e in entities
+            if e.key in self.suppliers.names
+        }
+
+
+def _item(k: Known) -> Answer:
+    f = k.fact
+    return {
+        "predicate": f.predicate,
+        "subject": {"kind": f.subject.kind, "key": f.subject.key},
+        "object": {"kind": f.object.kind, "key": f.object.key} if f.object else None,
+        "value": {n: v for n, v in f.value.items() if n not in UNTRUSTED},
+        "untrusted_text": {n: v for n, v in f.value.items() if n in UNTRUSTED},
+        "origin": f.origin,
+        "tier": k.tier,
+        "source": f.source_ref,
+        "known_at": times.iso(f.known_at),
+        "valid_from": times.iso(f.valid_from),
+        "valid_until": times.iso(f.valid_until),
+    }
+
+
+def _of(facts: Iterable[Known], predicate: str) -> list[Known]:
+    found = [k for k in facts if k.fact.predicate == predicate]
+    return sorted(found, key=lambda k: (k.fact.known_at, k.fact.ref_number, k.id))
+
+
+# ---------------------------------------------------------------- parts of an answer
+
+
+def _properties(view: _View, facts: Iterable[Known], of: Entity) -> Answer | None:
+    found = [k for k in _of(facts, HAS_PROPERTIES) if k.fact.subject == of]
+    return view.item(found[-1]) if found else None
+
+
+def _findings(view: _View, found: Iterable[Finding]) -> Answer:
+    """All of them, most urgent first; `open` counts the open ones per priority."""
+    ordered = sorted(found, key=lambda f: (f.status != OPEN, f.priority, f.pair))
+    return {
+        "open": count_open(ordered),
+        "list": [
+            view.item(f.assessment)
+            | {
+                "state": f.status,
+                "retired_by": view.item(f.retired_by) if f.retired_by else None,
+            }
+            for f in ordered
+        ],
+    }
+
+
+def count_open(found: Iterable[Finding]) -> dict[str, int]:
+    counts = Counter(f.priority for f in found if f.status == OPEN)
+    return {p: counts[p] for p in PRIORITIES}
+
+
+def _risk_decisions(view: _View, facts: Iterable[Known]) -> list[Answer]:
+    """The decision and its end date. Whether it still holds is decided in one place only, so the answer
+    names that command."""
+    out = []
+    for k in _of(facts, RISK_DECISION):
+        assert k.fact.object is not None
+        command = EXPLAIN.format(k.fact.subject.key, k.fact.object.key)
+        out.append(view.item(k) | {"still_valid_check": command})
+    return out
+
+
+def _documents(view: _View, documents: Collection[Entity]) -> list[Answer]:
+    facts = [k for k in view.about(documents) if k.fact.subject in documents]
+    out = []
+    first = {d: min(_order(k) for k in facts if k.fact.subject == d) for d in documents}
+    for document in sorted(documents, key=lambda d: (first[d], d.key)):
+        own = [k for k in facts if k.fact.subject == document]
+        sent_by, decided = _of(own, SENT_BY), _of(own, DECIDED)
+        out.append(
+            {
+                "document": document.key,
+                "properties": _properties(view, own, document),
+                "sent_by": _items(view, sent_by)[0] if sent_by else None,
+                "names": [view.item(k) for k in _of(own, NAMES)],
+                "decision": view.item(decided[-1]) | {"by": "operator"}
+                if decided
+                else None,
+            }
+        )
+    return out
+
+
+def _order(k: Known) -> tuple[datetime, int]:
+    return k.fact.known_at, k.fact.ref_number
+
+
+def _items(view: _View, facts: list[Known]) -> list[Answer]:
+    """As `item`, with the name of the supplier where a fact points to one."""
+
+    def supplier(k: Known) -> str | None:
+        both = (k.fact.subject, k.fact.object)
+        return next((e.key for e in both if e and e.kind == SUPPLIER), None)
+
+    names = view.supplier_names({key for k in facts if (key := supplier(k))})
+    out = []
+    for k in facts:
+        item = view.item(k)
+        if key := supplier(k):
+            item["untrusted_text"]["supplier_name"] = names.get(key, key)
+        out.append(item)
+    return out
+
+
+def _access(view: _View, facts: Iterable[Known]) -> list[Answer]:
+    granted = sorted(
+        _of(facts, ACCESS_GRANTED),
+        key=lambda k: (k.fact.valid_from or k.fact.known_at, k.id),
+    )
+    out = []
+    for k, item in zip(granted, _items(view, granted)):
+        start, end = k.fact.valid_from, k.fact.valid_until
+        session = "current"
+        if end and end <= view.as_of:
+            session = "past"
+        elif start and start > view.as_of:
+            session = "upcoming"
+        out.append(item | {"session": session})
+    return out
+
+
+def _news(view: _View, cve_facts: Iterable[Known]) -> list[Answer]:
+    """The news items that name one of these CVEs."""
+    items = {k.fact.subject for k in cve_facts if k.fact.subject.kind == NEWS_ITEM}
+    facts = view.about(items)
+    return [
+        {
+            "news_item": item.key,
+            "properties": _properties(view, facts, item),
+            "names": [
+                view.item(k) for k in _of(facts, NAMES) if k.fact.subject == item
+            ],
+        }
+        for item in sorted(items, key=lambda e: int(e.key))
+    ]
+
+
+def _naming(facts: Iterable[Known], kind: str) -> set[Entity]:
+    return {k.fact.subject for k in _of(facts, NAMES) if k.fact.subject.kind == kind}
+
+
+# ---------------------------------------------------------------- the four questions
+
+
+def _asset(view: _View, entity: Entity) -> Answer:
+    facts = view.about([entity])
+    states = list(findings(facts).values())
+    open_cves = [Entity(CVE, f.pair[0]) for f in states if f.status == OPEN]
+    return {
+        "properties": _properties(view, facts, entity),
+        "findings": _findings(view, states),
+        "risk_decisions": _risk_decisions(view, facts),
+        "documents": _documents(view, _naming(facts, DOCUMENT)),
+        "access_granted": _access(view, facts),
+        "news": _news(view, view.about(open_cves)),
+    }
+
+
+def _cve(view: _View, entity: Entity) -> Answer:
+    facts = view.about([entity])
+    return {
+        "properties": _properties(view, facts, entity),
+        "findings": _findings(view, findings(facts).values()),
+        "risk_decisions": _risk_decisions(view, facts),
+        "approvals": [view.item(k) for k in _of(facts, ANALYSIS_APPROVED)],
+        "documents": _documents(view, _naming(facts, DOCUMENT)),
+        "news": _news(view, facts),
+    }
+
+
+def _supplier(view: _View, entity: Entity) -> Answer:
+    facts = view.about([entity])
+    documents = _documents(view, {k.fact.subject for k in _of(facts, SENT_BY)})
+    access = _access(view, facts)
+    links: dict[str, list[Answer]] = {}  # asset -> the facts that connect it
+    for item in [n for d in documents for n in d["names"]] + access:
+        if item["object"]["kind"] == ASSET:
+            links.setdefault(item["object"]["key"], []).append(item)
+    states = findings(view.about(Entity(ASSET, a) for a in links)).values()
+    return {
+        "untrusted_text": {
+            "supplier_name": view.supplier_names([entity.key]).get(entity.key)
+        },
+        "documents": documents,
+        "assets": [
+            {
+                "asset": asset,
+                "linked_by": links[asset],
+                "open_p1": _findings(
+                    view,
+                    [
+                        f
+                        for f in states
+                        if f.pair[1] == asset
+                        and f.status == OPEN
+                        and f.priority == "P1"
+                    ],
+                )["list"],
+            }
+            for asset in sorted(links)
+        ],
+        "access_granted": access,
+    }
+
+
+@dataclass(frozen=True)
+class Asker:
+    """Asks the memory. `as_of`: only what was known at that time. `tiers`: hide every other fact."""
+
+    memory: Memory
+    suppliers: Suppliers
+    now: datetime
+    as_of: datetime | None = None
+    tiers: Collection[str] = TIERS
+
+    def asset(self, asset_id: str) -> Answer:
+        return self._about(Entity(ASSET, asset_id), _asset)
+
+    def cve(self, cve_id: str) -> Answer:
+        return self._about(Entity(CVE, cve_id.upper()), _cve)
+
+    def supplier(self, id_or_name: str) -> Answer:
+        key = self.suppliers.lookup(id_or_name)
+        found = self._about(Entity(SUPPLIER, key), _supplier)
+        if not found["found"]:  # a name that is not in the list, but in the memory
+            found = self._about(
+                Entity(SUPPLIER, self.suppliers.key(id_or_name)), _supplier
+            )
+        if not found["found"]:
+            found["question"]["id"] = id_or_name
+        return found
+
+    def changes(self, since: datetime) -> Answer:
+        """Every fact recorded after `since`, oldest first, also those that are already replaced."""
+        facts = self.memory.between(since, self.as_of or self.now)
+        view = _View(self.memory, self.suppliers, self.as_of or self.now, self.tiers)
+        shown = _items(view, [k for k in facts if k.tier in self.tiers])
+        head = self._head("changes", None) | {"found": True}
+        head["question"]["since"] = times.iso(since)
+        head["hidden"] = {"facts": len(facts) - len(shown), "depending": 0}
+        return head | {"answer": {"facts": shown}}
+
+    def _about(
+        self, entity: Entity, build: Callable[[_View, Entity], Answer]
+    ) -> Answer:
+        as_of = self.as_of or self.now
+        head = self._head(entity.kind, entity.key)
+        if not self.memory.about([entity], as_of):
+            return head | {"found": False, "answer": None}
+        shown = _View(self.memory, self.suppliers, as_of, self.tiers)
+        answer = build(shown, entity)
+        hidden = depending = 0
+        if set(self.tiers) != set(TIERS):
+            full = _View(self.memory, self.suppliers, as_of, TIERS)
+            build(full, entity)
+            missing = [t for i, t in full.used.items() if i not in shown.used]
+            hidden = sum(t not in self.tiers for t in missing)
+            depending = len(missing) - hidden
+        head["hidden"] = {"facts": hidden, "depending": depending}
+        return head | {"found": True, "answer": answer}
+
+    def _head(self, kind: str, key: str | None) -> Answer:
+        synced = self.memory.last_syncs()
+        return {
+            "question": {
+                "kind": kind,
+                "id": key,
+                "as_of": times.iso(self.as_of),
+                "tiers": [t for t in TIERS if t in self.tiers],
+            },
+            "synced": {
+                system: {
+                    "last_success": times.iso(at),
+                    "old": at is None or self.now - at > STALE_AFTER,
+                }
+                for system, at in synced.items()
+            },
+            "hidden": {"facts": 0, "depending": 0},
+        }

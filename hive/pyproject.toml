@@ -1,0 +1,37 @@
+[project]
+name = "hive"
+version = "0.1.0"
+description = "Shared memory for agent-ops-lab: facts from all automations with source, trust tier and time"
+requires-python = ">=3.12"
+dependencies = [
+    "psycopg[binary]>=3.2",
+    "pyyaml>=6.0",
+    "tzdata>=2025.1",
+]
+
+[dependency-groups]
+dev = [
+    # the sample builds its proposals with the real document triage; the image installs without it
+    "doc-triage",
+    "mypy==2.4.1",
+    "pytest>=8",
+    "ruff==0.17.6",
+    "types-pyyaml>=6.0.12.20261206",
+]
+
+[tool.uv.sources]
+doc-triage = { path = "../agents/doc_triage", editable = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/hive"]
+
+# Checks: same versions and rules as agents/doc_triage. Run from hive:
+#   uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest -q
+[tool.mypy]
+python_version = "3.12"
+files = ["src", "tests"]
+mypy_path = ["../agents/doc_triage/src", "../agents/doc_triage/tests"]
