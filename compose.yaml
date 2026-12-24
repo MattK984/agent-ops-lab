@@ -278,6 +278,86 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # Shared memory (PROJ-16): the daily sync. It reads the three databases and the inventory, without a model.
+  #   docker compose run --rm -T hive                          # dry run: counts, writes nothing
+  #   docker compose run --rm -T hive python -m hive.sync      # the sync
+  # No `:?` here: a missing value must not stop the other Compose commands; the job checks its settings.
+  hive:
+    build: ./hive
+    image: agent-ops-hive:local
+    profiles: ["jobs"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Least privilege: no model key, no LangSmith key, no Telegram token, not the reader's password
+    environment:
+      HOME: /tmp
+      # Own database and role (ops/create-hive-db.sh), never the owner; the job checks both roles again
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${HIVE_WRITER_USER:-hive_writer}
+      PGPASSWORD: ${HIVE_WRITER_PASSWORD:-}
+      PGDATABASE: ${HIVE_DB:-agent_ops_hive}
+      # Read-only role in the three source databases (db/roles/hive_source_reader_*.sql)
+      HIVE_SOURCE_USER: ${HIVE_SOURCE_USER:-hive_source_reader}
+      HIVE_SOURCE_PASSWORD: ${HIVE_SOURCE_PASSWORD:-}
+      HIVE_CVE_DB: ${CVE_DB:-${POSTGRES_DB:-agent_ops}}
+      HIVE_DOCS_DB: ${DOCS_DB:-agent_ops_docs}
+      HIVE_NEWS_DB: ${NEWS_DB:-agent_ops_news}
+      # Always the plant, whatever CVE_INVENTORY says
+      CVE_INVENTORY: /app/inventory/plant-estate.yaml
+    volumes:
+      - ./agents/cve_triage/inventory:/app/inventory:ro
+    networks:
+      - agent-ops
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Questions to the shared memory (PROJ-16): same image, but only the reader's password.
+  #   docker compose run --rm -T hive-ask asset ra-gw-01
+  hive-ask:
+    build: ./hive
+    image: agent-ops-hive:local
+    entrypoint: ["python", "-m", "hive.ask"]
+    command: ["--help"]
+    profiles: ["jobs"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      HOME: /tmp
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${HIVE_READER_USER:-hive_reader}
+      PGPASSWORD: ${HIVE_READER_PASSWORD:-}
+      PGDATABASE: ${HIVE_DB:-agent_ops_hive}
+    networks:
+      - agent-ops
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   # Read-only dashboard (PROJ-13). Started by hand with ops/dashboard.sh, never by `docker compose up -d`.
   # It has no login: ops/dashboard.sh binds it to the Tailscale address, the default is this host only.
   # No `:?` here: a required variable would stop every other Compose command on a server without it.

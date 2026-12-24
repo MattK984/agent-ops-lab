@@ -35,6 +35,8 @@ out="$("$SCRIPT" 2>&1)"; rc=$?
 check "no name -> usage" '[[ $rc -eq 2 && "$out" == usage:* && ! -e "$T/argv" ]]'
 out="$("$SCRIPT" main_db 2>&1)"; rc=$?
 check "main database refused before docker" '[[ $rc -eq 2 && "$out" == "refused: main_db is the main database"* && ! -e "$T/argv" ]]'
+out="$("$SCRIPT" agent_ops_hive 2>&1)"; rc=$?
+check "the shared memory's database refused before docker" '[[ $rc -eq 2 && "$out" == *"shared memory"* && ! -e "$T/argv" ]]'
 out="$("$SCRIPT" postgres 2>&1)"; rc=$?
 check "system database refused" '[[ $rc -eq 2 && "$out" == refused:* && ! -e "$T/argv" ]]'
 

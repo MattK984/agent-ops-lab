@@ -1,0 +1,10 @@
+# Suppliers of the fictional plant (Musterwerk GmbH, synthetic). Every company here is made up.
+# A name matches if it equals `name` or an alias, ignoring case and repeated spaces.
+version: 1
+suppliers:
+  - {id: nordhang, name: Nordhang Press Systems, aliases: []}
+  - {id: auental, name: Auental Automation, aliases: []}
+  - {id: lindtal, name: Lindtal Remote Services, aliases: []}
+  - {id: kelvaro, name: Kelvaro Instruments, aliases: [Kelvaro Messtechnik]}
+  - {id: brunnfeld, name: Brunnfeld Energy Service, aliases: []}
+  - {id: tannau, name: Tannau Packaging Machines, aliases: [Tannau Verpackungsmaschinen]}

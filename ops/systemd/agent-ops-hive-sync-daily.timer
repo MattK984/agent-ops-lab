@@ -1,0 +1,12 @@
+# Shared memory: read the three databases and the inventory, after the other morning jobs. No model.
+[Unit]
+Description=agent-ops: daily sync of the shared memory
+
+[Timer]
+OnCalendar=*-*-* 08:00:00 Europe/Berlin
+Persistent=true
+RandomizedDelaySec=3min
+Unit=agent-ops-job@hive-sync-daily.service
+
+[Install]
+WantedBy=timers.target

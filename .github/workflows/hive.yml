@@ -1,0 +1,182 @@
+# Checks of the shared memory (PROJ-16). Draft: the maintainer moves this file to .github/workflows/.
+# The shell suite (run-job.sh, create-hive-db.sh) already runs in ci.yml.
+name: Shared memory
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hive-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  hive-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: hive
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: hive/uv.lock
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+
+  hive-typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: hive
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: hive/uv.lock
+      - run: uv sync --frozen
+      - run: uv run mypy
+
+  hive-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: hive
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: hive/uv.lock
+      - run: uv sync --frozen
+      # No TEST_HIVE_* variables: the Postgres tests skip, as on a laptop.
+      - run: uv run pytest -q
+
+  hive-test-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        # Same image as compose.yaml. Credentials are for this throwaway CI database only.
+        image: pgvector/pgvector:pg17-trixie
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: hive/uv.lock
+      - run: uv sync --frozen
+        working-directory: hive
+      - name: Create the memory and its three source databases
+        shell: bash
+        run: |
+          set -euo pipefail
+          apply() { # database, psql variables ..., files after --
+            local db="$1" vars=() f; shift
+            while [[ "$1" != -- ]]; do vars+=(-v "$1"); shift; done; shift
+            for f in "$@"; do
+              echo "Applying $f to $db"
+              psql -d "$db" -v ON_ERROR_STOP=1 "${vars[@]}" -f "$f"
+            done
+          }
+          for db in estate agent_ops_docs agent_ops_news agent_ops_hive; do
+            psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE $db"
+          done
+          apply estate agent_user=cve_agent agent_pw=ci-only-1 -- db/init/*.sql db/migrations/*.sql
+          apply agent_ops_docs agent_user=docs_agent agent_pw=ci-only-2 approver_user=docs_approver \
+            approver_pw=ci-only-3 -- db/docs/*.sql
+          apply agent_ops_news agent_user=news_agent agent_pw=ci-only-4 -- db/news/*.sql
+          apply agent_ops_hive writer_user=hive_writer writer_pw=ci-only-5 reader_user=hive_reader \
+            reader_pw=ci-only-6 -- db/hive/*.sql
+          apply estate reader_user=hive_source_reader reader_pw=ci-only-7 -- db/roles/hive_source_reader_cve.sql
+          apply agent_ops_docs reader_user=hive_source_reader reader_pw=ci-only-7 -- db/roles/hive_source_reader_docs.sql
+          apply agent_ops_news reader_user=hive_source_reader reader_pw=ci-only-7 -- db/roles/hive_source_reader_news.sql
+      # The tests apply the files in db/hive/ and db/roles/hive_source_reader_*.sql a second time.
+      - name: Run the whole suite against Postgres
+        working-directory: hive
+        env:
+          TEST_HIVE_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/agent_ops_hive
+          TEST_HIVE_CVE_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/estate
+          TEST_HIVE_DOCS_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/agent_ops_docs
+          TEST_HIVE_NEWS_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/agent_ops_news
+        run: uv run pytest -q -rs --junitxml=junit.xml
+      - name: Fail if any test was skipped
+        working-directory: hive
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          root = ET.parse("junit.xml").getroot()
+          suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
+          tests = sum(int(s.get("tests", 0)) for s in suites)
+          skipped = sum(int(s.get("skipped", 0)) for s in suites)
+          print(f"tests={tests} skipped={skipped}")
+          if tests == 0 or skipped > 0:
+              sys.exit("hive-test-postgres must run every test: none may be skipped")
+          PY
+
+  hive-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -t hive:ci hive
+      # Read-only and without network, as far as it gets without a database.
+      - name: Both programs start and check their settings
+        shell: bash
+        run: |
+          set -euo pipefail
+          run() { docker run --rm --read-only --network none --cap-drop ALL --memory 256m "$@"; }
+          run -v "$PWD/agents/cve_triage/inventory:/app/inventory:ro" hive:ci python -c \
+            'from pathlib import Path; from hive.sources import inventory; from hive.suppliers import Suppliers; from hive.sync import DEFAULT_INVENTORY; print(len(Suppliers.from_env().names), len(inventory.read(Path(DEFAULT_INVENTORY))))'
+          code=0
+          out="$(run hive:ci 2>&1)" || code=$?
+          echo "$out"
+          [[ $code -eq 1 && "$out" == *"no database credentials. Set HIVE_WRITER_USER"* ]]
+          code=0
+          out="$(run hive:ci python -m hive.ask asset ra-gw-01 2>&1)" || code=$?
+          echo "$out"
+          [[ $code -eq 1 && "$out" == *"no database credentials. Set HIVE_READER_USER"* ]]

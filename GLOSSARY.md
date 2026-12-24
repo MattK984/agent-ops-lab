@@ -117,7 +117,7 @@ An analysis with `needs_review = true`: the guard or the cap asks a person to lo
 _Avoid_: suspicious row, quarantined
 
 **Trust tier**:
-How far recall may trust an analysis, derived and never stored: `source` (written without a model, `model = 'rule-only'`), `approved` (a model analysis named by an approval) or `unconfirmed` (any other model analysis). Recall uses `source` and `approved` by default (`TRIAGE_RECALL_TIERS`).
+How far a stored statement may be trusted, derived and never stored. For an analysis: `source` (written without a model, `model = 'rule-only'`), `approved` (a model analysis named by an approval) or `unconfirmed` (any other model analysis). The shared memory uses the same three for every fact: `source` (from code), `approved` (from a person, or from a model and a person approved that analysis or proposal), `unconfirmed` (from a model, not approved). Recall uses `source` and `approved` by default (`TRIAGE_RECALL_TIERS`).
 _Avoid_: trust level, confidence, verified
 
 **Approval**:
@@ -169,6 +169,28 @@ _Avoid_: publication, delivery, deployment
 **Decision (document triage)**:
 The one stored tap per proposal, approve or reject. Different from a decision event, which a person writes about a finding with `cve_triage.decide`; and approving a proposal releases a draft, while an approval in the CVE triage lets an analysis teach recall.
 _Avoid_: decision event, approval (for the CVE term)
+
+## Shared memory
+
+**Shared memory**:
+The database that joins what the agents and the inventory know (`hive`), filled by a daily sync without a model. The source databases stay right in case of doubt. See docs/hive/README.md.
+_Avoid_: knowledge graph, vector memory, recall (that is the CVE agent's lookup of similar analyses)
+
+**Entity**:
+A thing facts are about: an asset, a CVE, a supplier, a document or a news item. Never a person.
+_Avoid_: node, object, record
+
+**Fact**:
+One stored statement about an entity, with its details, its source row and its times. "The source says so", not "it is true".
+_Avoid_: truth, edge, triple
+
+**Known at**:
+When the source system recorded a fact. `--as-of` goes by this time.
+_Avoid_: created, timestamp, loaded at (that is when the memory read it)
+
+**Valid from**:
+Since when a fact is true in the plant, if the source states it; `valid until` is its end.
+_Avoid_: known at, start date
 
 ## Evals
 

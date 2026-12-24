@@ -4,7 +4,7 @@
 # Then set CVE_DB=<database> and CVE_INVENTORY in .env.
 #
 # Guardrails:
-#   - refuses the main database (POSTGRES_DB) and the Postgres system databases.
+#   - refuses the main database (POSTGRES_DB), the shared memory's (HIVE_DB) and the Postgres system databases.
 #   - schema and migrations run in one transaction: the database ends up fully migrated or unchanged.
 #   - safe to run twice: a database that already has the schema is left alone. Re-applying migration
 #     006 would fail on stored approvals, so later migrations are applied by hand, as on the main one.
@@ -42,6 +42,9 @@ main_db="$(env_value POSTGRES_DB)"
 main_db="${main_db:-agent_ops}"
 [[ "$db" != "$main_db" ]] ||
   die "refused: $db is the main database (POSTGRES_DB); choose another name for the estate" 2
+hive_db="$(env_value HIVE_DB)"
+[[ "$db" != "${hive_db:-agent_ops_hive}" ]] ||
+  die "refused: $db is the database of the shared memory (HIVE_DB)" 2
 case "$db" in
   postgres | template0 | template1) die "refused: $db is a Postgres system database" 2 ;;
 esac

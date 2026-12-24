@@ -39,7 +39,7 @@ rm -f "$T/sql"
 out="$(FAKE_ESTATE=1 "$SCRIPT" 2>&1)"; rc=$?
 check "database with the cve schema refused" '[[ $rc -eq 2 && "$out" == *"CVE agent"* ]] && ! grep -q "CREATE SCHEMA" "$T/sql"'
 
-for line in NEWS_DB=main_db NEWS_DB=plant_db NEWS_DB=postgres 'NEWS_DB=x;drop' NEWS_AGENT_USER=owner NEWS_AGENT_USER=cve_agent NEWS_AGENT_USER=Bad-Name; do
+for line in NEWS_DB=main_db NEWS_DB=plant_db NEWS_DB=agent_ops_hive NEWS_DB=postgres 'NEWS_DB=x;drop' NEWS_AGENT_USER=owner NEWS_AGENT_USER=cve_agent NEWS_AGENT_USER=hive_reader NEWS_AGENT_USER=Bad-Name; do
   reset; { printf "$BASE"; echo "$line"; } > "$T/.env"
   out="$("$SCRIPT" 2>&1)"; rc=$?
   check "$line refused before docker" '[[ $rc -eq 2 && ! -e "$T/argv" ]]'
