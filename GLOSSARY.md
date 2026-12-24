@@ -192,8 +192,12 @@ _Avoid_: created, timestamp, loaded at (that is when the memory read it)
 Since when a fact is true in the plant, if the source states it; `valid until` is its end.
 _Avoid_: known at, start date
 
+**Priority reason**:
+Why an assessment has its priority, as far as code wrote it: the reason of the rule and what the guard did. A fact of its own (`priority_reason`) with the source row of its assessment, always of tier `source`; shown as the `why` line. Text that the guard quotes from a model is left out.
+_Avoid_: rationale (that is the model's text, which is not in the memory), explanation
+
 **Overview**:
-The question to start with: open findings per priority, all assets with their counts, the newest open P1 and the suppliers. In `ask` and as the tool `memory_overview`.
+The question to start with: open findings per priority, all assets with their counts, the open P1 with the known exploited ones first, and the suppliers. In `ask` and as the tool `memory_overview`.
 _Avoid_: dashboard (that is the web page), summary, report
 
 **MCP server**:

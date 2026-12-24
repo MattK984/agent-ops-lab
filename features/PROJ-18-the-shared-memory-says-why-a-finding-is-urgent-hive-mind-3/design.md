@@ -47,3 +47,9 @@ Ja, aber nur Änderungen am vorhandenen Python-Paket `hive`. Keine Änderung an 
 - **Eigener Fakt:** neuer Fakt statt erweiterter Bewertung | **Alternative:** Begründung in die Bewertung schreiben | **Abwägung:** Sonst würden alle Bewertungen ein zweites Mal gespeichert (2026-12-24)
 - **Kennzeichen "verborgen" im JSON:** eigenes Feld | **Alternative:** nur "nichts" | **Abwägung:** Ein Feld mehr, dafür verwechselt niemand einen Filter mit einer Lücke (2026-12-24)
 - **Obere Zeile ohne bekanntes KEV-Datum:** Sie nennt die Zahl der unklaren P1 und behauptet nicht "0 in KEV", wenn alle unklar sind | **Alternative:** immer beide Zahlen | **Abwägung:** Der Satz sieht im Filterfall etwas anders aus (2026-12-24)
+
+## Umsetzung
+Gebaut wie geplant, ohne neue Pakete und ohne SQL. Ergänzungen:
+- Im JSON steht neben `reason` das Kennzeichen `reason_hidden`. In `overview` hat jeder P1 `properties` und `properties_hidden` (wie die Assets), die Zahlen der oberen Zeile stehen unter `p1`.
+- Die Kürzung der Guard-Begründungen richtet sich nach dem Anfang des Textes, unabhängig vom Ergebnis des Guards. Das ist strenger als die Regel des Dashboards und ändert an den Beispieldaten nur eine Zeile (`cited_fields`).
+- Ist bei allen gezeigten P1 das KEV-Datum unbekannt oder verborgen, entfällt der Teil "… are in CISA KEV". Ohne offene P1 entfällt die Zeile.
