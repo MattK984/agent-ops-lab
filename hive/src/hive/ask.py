@@ -1,5 +1,6 @@
 """Ask the shared memory (PROJ-16). Read-only, no model.
 
+    python -m hive.ask overview
     python -m hive.ask asset ra-gw-01
     python -m hive.ask cve CVE-2024-39570 --as-of 2026-12-22T13:00Z
     python -m hive.ask supplier lindtal --tier source,approved
@@ -44,6 +45,7 @@ from hive.text import address, inert
 
 EXIT_ERROR, EXIT_USAGE, EXIT_NOT_FOUND = 1, 2, 3
 OTHERS_SHOWN = 10
+P1_SHOWN = 30  # in the overview only: every other list keeps every P1
 NOT_FOUND = "not found in the memory"
 CLAIM = "the supplier's claim, not a checked fact"
 SHOWN_ONLY = " among the facts shown"
@@ -68,12 +70,6 @@ def _text(item: Answer, name: str) -> str:
 
 def _assessment(item: Answer) -> str:
     v = item["value"]
-    notes = [f"rule {v['rule_priority']}"]
-    if v["guard_result"] == "rejected":
-        notes.append("model output rejected, rule priority shown")
-    else:
-        notes.append(f"guard {v['guard_result']}")
-    notes += [n.replace("_", " ") for n in ("needs_review", "deferred") if v[n]]
     state = ""
     if item.get("state"):
         state = f", {item['state']}"
@@ -81,10 +77,24 @@ def _assessment(item: Answer) -> str:
         reason = gone["value"]["reason"].replace("_", " ")
         state += f" since {_when(gone['known_at'])} ({reason}, {gone['source']})"
     action = _text(item, "recommended_action")
-    return (
-        f"{v['final_priority']} {item['subject']['key']} on {inert(item['object']['key'])}"
-        f"{state} ({', '.join(notes)})" + (f": {action}" if action else "")
+    return f"{v['final_priority']} {_pair(item)}{state} ({_priority_notes(v)})" + (
+        f": {action}" if action else ""
     )
+
+
+def _pair(item: Answer) -> str:
+    return f"{item['subject']['key']} on {inert(item['object']['key'])}"
+
+
+def _priority_notes(v: Answer) -> str:
+    """Where the priority comes from."""
+    notes = [f"rule {v['rule_priority']}"]
+    if v["guard_result"] == "rejected":
+        notes.append("model output rejected, rule priority shown")
+    else:
+        notes.append(f"guard {v['guard_result']}")
+    notes += [n.replace("_", " ") for n in ("needs_review", "deferred") if v[n]]
+    return ", ".join(notes)
 
 
 def _finding_state(item: Answer) -> str:
@@ -207,7 +217,7 @@ def _shortened(items: list[Answer], lines: Callable[[Answer], list[str]]) -> lis
     others = [i for i in items if i not in p1]
     out = [text for i in p1 + others[:OTHERS_SHOWN] for text in lines(i)]
     if (more := len(others) - OTHERS_SHOWN) > 0:
-        out.append(f"- and {more} more (all of them with --json)")
+        out.append(f"- and {more} more, not shown here")
     return out
 
 
@@ -269,7 +279,7 @@ def _shortened_groups(
     shown = groups[-OTHERS_SHOWN:]
     out = [text for g in shown for text in lines(g)]
     if more := len(groups) - len(shown):
-        out.append(f"- and {more} older ones (all of them with --json)")
+        out.append(f"- and {more} older ones, not shown here")
     return out
 
 
@@ -294,7 +304,43 @@ def _property_lines(item: Answer | None, texts: list[str]) -> list[str]:
     return _section("Properties", [line(item, text) for text in texts])
 
 
-# ---------------------------------------------------------------- the four answers
+# ---------------------------------------------------------------- the five answers
+
+
+def _overview_answer(a: Answer, filtered: bool) -> list[str]:
+    head = f"{_counts(a['open'])} open{SHOWN_ONLY if filtered else ''}; "
+    head += "1 asset" if len(a["assets"]) == 1 else f"{len(a['assets'])} assets"
+    nothing = ["none" + (SHOWN_ONLY if filtered else "")]
+    p1 = [
+        line(i, f"{_pair(i)} ({_priority_notes(i['value'])})")
+        for i in a["open_p1"][:P1_SHOWN]
+    ]
+    if (more := len(a["open_p1"]) - P1_SHOWN) > 0:
+        p1.append(
+            f"- and {more} more, not shown here; `about_asset` (or `ask asset`) shows every open P1 "
+            "of one asset"
+        )
+    suppliers = [
+        line(s["named_by"][-1], f"{s['supplier']}: {_text(s, 'supplier_name')}")
+        for s in a["suppliers"]
+    ]
+    return [
+        *_section("Open findings", [head]),
+        *_section("Assets", [_asset_line(x, filtered) for x in a["assets"]]),
+        *_section("Open P1, newest assessment first", p1 or nothing),
+        *_section("Suppliers", suppliers or nothing),
+    ]
+
+
+def _asset_line(a: Answer, filtered: bool) -> str:
+    """The reference is the one of the properties. The counts come from many rows and have none."""
+    counts = f"{_counts(a['open'])} open" + (SHOWN_ONLY if filtered else "")
+    if p := a["properties"]:
+        known = dict(asset_properties(p))
+        about = f"{known['role']}, criticality {known['criticality']}"
+        return line(p, f"{inert(a['asset'])}: {about}: {counts}")
+    unknown = "hidden" if a["properties_hidden"] else "not known at that time"
+    return f"- {inert(a['asset'])}: properties {unknown}: {counts}"
 
 
 def _asset_answer(a: Answer, filtered: bool) -> list[str]:
@@ -362,6 +408,7 @@ def sentence(item: Answer) -> str:
 
 
 ANSWERS: dict[str, Callable[[Answer, bool], list[str]]] = {
+    "overview": _overview_answer,
     "asset": _asset_answer,
     "cve": _cve_answer,
     "supplier": _supplier_answer,
@@ -371,6 +418,8 @@ ANSWERS: dict[str, Callable[[Answer, bool], list[str]]] = {
 
 def _title(r: Answer) -> str:
     q = r["question"]
+    if q["kind"] == "overview":
+        return "# Overview"
     if q["kind"] == "changes":
         return f"# New since {_when(q['since'])}"
     title = f"# {q['kind'].upper() if q['kind'] == 'cve' else q['kind'].title()} {inert(q['id'])}"
@@ -447,6 +496,7 @@ def _parser() -> argparse.ArgumentParser:
         prog="python -m hive.ask", description="Ask the shared memory. Read-only."
     )
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("overview", parents=[common], help="where to start")
     for name, what in (
         ("asset", "asset id"),
         ("cve", "CVE id"),
@@ -463,6 +513,8 @@ def answer(
     args: argparse.Namespace, memory: Memory, suppliers: Suppliers, now: datetime
 ) -> Answer:
     asker = Asker(memory, suppliers, now, args.as_of, args.tier)
+    if args.command == "overview":
+        return asker.overview()
     if args.command == "changes":
         return asker.changes(args.since)
     if args.command == "supplier":

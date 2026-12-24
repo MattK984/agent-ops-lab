@@ -40,6 +40,10 @@ class Memory(Protocol):
         """The newest facts known at that time that name one of the entities."""
         ...
 
+    def newest_of(self, predicates: Iterable[str], as_of: datetime) -> list[Known]:
+        """The newest facts of these kinds known at that time, whatever they are about."""
+        ...
+
     def between(self, since: datetime, until: datetime) -> list[Known]:
         """Every fact recorded after `since`, up to `until`, oldest first."""
         ...
@@ -193,6 +197,10 @@ class MemoryStore:
         return [
             k for k in self.newest(as_of) if {k.fact.subject, k.fact.object} & wanted
         ]
+
+    def newest_of(self, predicates: Iterable[str], as_of: datetime) -> list[Known]:
+        wanted = set(predicates)
+        return [k for k in self.newest(as_of) if k.fact.predicate in wanted]
 
     def between(self, since: datetime, until: datetime) -> list[Known]:
         rows = [k for k in self._known(until) if k.fact.known_at > since]

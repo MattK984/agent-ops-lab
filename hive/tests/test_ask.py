@@ -256,7 +256,7 @@ def test_long_lists_keep_every_p1(memory):
     lines = section(ask(memory, "asset scada-01"), "Findings")
     assert lines[0] == "10 P1, 307 P2, 184 P3, 8 P4 open"
     assert [x[2:4] for x in lines[2:-1]] == ["P1"] * 10 + ["P2"] * 10
-    assert lines[-1] == "- and 489 more (all of them with --json)"
+    assert lines[-1] == "- and 489 more, not shown here"
     assert len(data(memory, "asset scada-01")["findings"]["list"]) == 509
 
 
@@ -270,7 +270,7 @@ def test_changes_oldest_first(memory):
     found = data(memory, "changes --since 2027-01-18T07:30Z")["facts"]
     assert len(found) == 20
     assert [f["known_at"] for f in found] == sorted(f["known_at"] for f in found)
-    assert f"- and {20 - 10} more (all of them with --json)" in text
+    assert f"- and {20 - 10} more, not shown here" in text
 
 
 def test_changes_include_what_is_already_replaced(memory):
