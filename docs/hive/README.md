@@ -1,0 +1,197 @@
+# One shared memory (Hive Mind 1, PROJ-16)
+
+The CVE triage, the document triage, the news digest and the plant's inventory each know a part. The shared memory puts
+those parts together: one place that answers "what do we know about this asset?", with the source and the trust tier on
+every line.
+
+**State:** new. It has not run on the server yet, and no chat or agent reads it: for now it has a command line only.
+
+```mermaid
+flowchart LR
+  I[inventory file] --> S
+  D[(document triage)] --> S
+  C[(CVE triage)] --> S
+  N[(news digest)] --> S
+  S[sync, daily<br/>no model] -->|append only| H[(hive.facts)]
+  H --> A[ask<br/>asset · cve · supplier · changes]
+  C -.->|consistency check| S
+```
+
+- **The three databases stay the systems of record.** The memory only reads them. It stores facts with a pointer back to the
+  source row, not copies of documents.
+- **No model call and no embeddings.** Code decides what belongs together and how far to trust it.
+- **Plant estate only.**
+
+| Program | Runs | What |
+|---|---|---|
+| `python -m hive.sync` | Job `hive-sync-daily`, every day 08:00 Europe/Berlin | Loads new facts, then runs the consistency check |
+| `python -m hive.ask` | By hand | Answers four questions. It can only read |
+
+## Ask
+
+```bash
+docker compose run --rm -T hive-ask asset ra-gw-01
+docker compose run --rm -T hive-ask cve CVE-2024-39570 --as-of 2026-12-22T13:00Z
+docker compose run --rm -T hive-ask supplier lindtal --tier source,approved
+docker compose run --rm -T hive-ask changes --since 2027-01-18T00:00+01:00 --json
+```
+
+| Question | Answer |
+|---|---|
+| `asset <id>` | Properties, findings, risk decisions, documents that name it, remote access granted, news on its open CVEs |
+| `cve <id>` | Score and KEV date, findings per asset, risk decisions, approved analyses, documents, news |
+| `supplier <id or name>` | Its documents, remote access granted, the assets it touches with their open P1 |
+| `changes --since <time>` | What the sources recorded since then |
+
+- **`--as-of <time>`** answers with what was known at that time. Times need a time zone (`Z` or an offset).
+- **`--tier <list>`** shows only facts of these trust tiers. The newest facts are chosen first and filtered second, so an old
+  confirmed state never looks like the current one. The answer says how many facts it hides. A fact that is only reached
+  through a hidden one is hidden as well.
+- **`--json`** gives everything; the Markdown shortens long lists to every P1 and 10 others. Text from outside is kept apart
+  there under `untrusted_text`.
+- **Text from outside is printed inert:** no links, no formatting.
+- Every answer starts with the last successful sync per source, and warns if one is older than 26 hours.
+
+| Exit code of `ask` | Meaning |
+|---|---|
+| 0 | Answered |
+| 1 | Settings or role refused, or no database |
+| 2 | Wrong arguments, such as a time without a time zone |
+| 3 | Not in the memory |
+
+## What it stores
+
+| Source | Facts |
+|---|---|
+| Inventory file | asset `has_properties` (role, zone, security zone, Purdue level, criticality, owner, safety impact, compensating controls, patch window, vendor approval, installed products) |
+| `cve.analyses` | cve `assessed_on` asset (final and rule priority, route, guard result, needs review, deferred, run id, recommended action) |
+| `cve.finding_events` | cve `finding_state` asset (retired or reopened), cve `risk_decision` asset (accepted or revoked, with end date), cve `analysis_approved` asset |
+| `cve.cves` | cve `has_properties` (CVSS, severity, KEV date), only for CVEs that another fact names |
+| `docs.documents`, `docs.proposals` | document `has_properties` (type, file name, hash, next step, rule), `sent_by` supplier, `names` asset, `names` cve |
+| `docs.decisions` | document `decided` (approve or reject) |
+| `docs.releases` | supplier `access_granted` asset, with start and end of the session |
+| `news.items` | news item `has_properties` (source, title, address, published), `names` cve if the memory knows it |
+
+Every fact has two kinds of time: **valid from / until** (when it is true in the plant, if stated) and **known at** (when the
+source recorded it). `--as-of` uses known at.
+
+### Trust tiers
+
+The tier is worked out when a question is asked, never stored:
+
+| Tier | When |
+|---|---|
+| `source` | Written by code or a person |
+| `approved` | Written by a model, and a person approved that analysis or proposal |
+| `unconfirmed` | Written by a model, not approved (or rejected) |
+
+`source` means "the source says so", not "true". For analyses the tiers are those of `cve.analysis_tiers`.
+
+### Left out on purpose
+
+- **Text:** full documents, quotes, NVD descriptions, news excerpts, prompts and raw model answers. Also the one-sentence
+  summaries, because a summary can name a technician.
+- **Rejected model answers.** The fact shows the rule priority and "guard rejected".
+- **Recommended actions with a web address,** as in the CVE triage.
+- **People from documents.** No technician's name and no Telegram id; a decision on a document says "operator". If the company
+  field of an approved access request also contains the technician's name, the access is listed under the supplier
+  `withheld`. The person who signed a risk decision is shown.
+
+### Suppliers
+
+`hive/suppliers.yaml` is a list kept by hand. A name matches exactly (case and repeated spaces don't matter) or not at all:
+no similar names, no model. An unknown name is stored under a key of its own and marked "unmatched"; the sync log lists it.
+To join it, add an alias, build the image again and let the sync run: the document then moves to the right supplier.
+
+## The sync
+
+1. Inventory, documents, CVE, news, in this order. Each database is read in one read-only snapshot, and each source is stored
+   in one step. If one source fails, the others still load.
+2. Only new content is added. A second run adds nothing.
+3. **Consistency check:** priority and open or retired of every (CVE, asset) pair must equal `cve.current_findings`. A difference
+   fails the run and names the first ten pairs. The facts stay, since they can't be deleted.
+
+| Exit code of the job | Meaning |
+|---|---|
+| 0 | All sources loaded, check passed |
+| 1 | Settings or role refused, a source failed, or the check found a difference |
+
+1 triggers the failure alert. `hive.runs` keeps the counts and the error per run.
+
+**If the check fails:** compare the named pairs with `python -m cve_triage.explain`. The CVE database is right, the memory is
+wrong. Find the cause before you use the answers; the memory can be built again from its sources at any time (new
+`HIVE_DB`, script, sync), but then loses the older states of CVSS, KEV and asset properties.
+
+## Setup on the server
+
+The databases of the plant, the document triage and the news digest must exist.
+
+```bash
+cd /opt/agent-ops && git pull
+# In .env: the HIVE_* values; three different passwords from: openssl rand -hex 24
+ops/create-hive-db.sh                              # database, schema, three roles; safe to run twice
+docker compose build hive                          # one image for both services
+docker compose run --rm -T hive                    # dry run: counts per source, writes nothing
+docker compose run --rm -T hive python -m hive.sync
+sudo ops/install-timers.sh                         # adds the timer
+ops/schedule.sh on                                 # switches on all scheduled jobs of this repo
+```
+
+- **While `HIVE_WRITER_PASSWORD` or `HIVE_SOURCE_PASSWORD` is empty,** the job skips with `reason=not-configured`.
+- **To change a password,** edit `.env` and run `ops/create-hive-db.sh` again.
+- **The inventory is always the plant,** whatever `CVE_INVENTORY` says.
+
+| Setting | Default |
+|---|---|
+| `HIVE_DB` | `agent_ops_hive` |
+| `HIVE_WRITER_USER`, `HIVE_READER_USER`, `HIVE_SOURCE_USER` | `hive_writer`, `hive_reader`, `hive_source_reader` |
+| `HIVE_WRITER_PASSWORD`, `HIVE_READER_PASSWORD`, `HIVE_SOURCE_PASSWORD` | empty |
+
+### Roles
+
+| Role | May | May not |
+|---|---|---|
+| `hive_writer` | Read the memory; insert runs, entities and facts; update the bookkeeping of a run | Change or delete a fact |
+| `hive_reader` | Read the memory, in read-only transactions of at most 5 seconds | Write anything |
+| `hive_source_reader` | Read the needed columns in the three source databases | Write anything, open the memory, read document text, raw model answers or Telegram ids |
+
+- Facts are append-only twice: by grants and by triggers, which also stop the owner.
+- Both programs check their role at the start and refuse the owner or a role with other rights. `ask` does not get the other
+  two passwords.
+- `docs.proposals.facts` and `cve.analyses.evidence` are single JSON columns, so the source role can read all of them, also the
+  technician's name. The sync picks single keys.
+
+## Limits
+
+- **Up to a day behind.** It is a daily copy. For what holds right now, ask the source; whether a risk acceptance still
+  holds is only decided by `cve_triage.explain`, and the answer names that command.
+- **The source can be wrong.** A document that names an asset is a claim of its sender. Nobody checks who wrote it.
+- **The supplier list is kept by hand.** Removing an alias later doesn't move documents back.
+- **`--as-of` can't show older CVSS, KEV or asset properties** than the first sync that saw them: those sources keep no
+  history.
+- **An asset that leaves the inventory** keeps its last known properties.
+- **File names can contain a person's name.** They are stored as they are.
+- **Documents of type "other", with a rejected answer or with the model off** give only the document and the next step
+  `manual`: the document triage stores no assets, CVE ids or sender for them.
+
+## Development
+
+From `hive/`:
+
+```bash
+uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest -q
+uv run python tests/sample_hive.py       # both programs on the sample data in this repo, without a database
+```
+
+Postgres tests are skipped unless all four variables are set. They need a superuser, `psql` and four **throwaway** databases
+on one server, which they empty:
+
+| Variable | Applied before |
+|---|---|
+| `TEST_HIVE_DATABASE_URL` | `db/hive/` |
+| `TEST_HIVE_CVE_DATABASE_URL` | `db/init/`, `db/migrations/` |
+| `TEST_HIVE_DOCS_DATABASE_URL` | `db/docs/` |
+| `TEST_HIVE_NEWS_DATABASE_URL` | `db/news/` |
+
+The exact commands are in the CI job `hive-test-postgres`. The tests also apply `db/hive/` and
+`db/roles/hive_source_reader_*.sql` themselves, twice.

@@ -3,13 +3,14 @@
 - **Agent:** Python 3.12 in `agents/cve_triage/` (uv with committed `uv.lock`, code in `src/cve_triage/`, tests in `tests/`). LangGraph, Anthropic or OpenAI as model provider, local embeddings, Postgres with pgvector.
 - **News digest:** Python 3.12 in `agents/news_digest/`, built the same way. LangGraph, Anthropic, `defusedxml` for the feeds, no embeddings. Own database (`db/news/`) and role.
 - **Document triage:** Python 3.12 in `agents/doc_triage/`, built the same way. LangGraph, Anthropic, no embeddings. Two programs from one image: the job that proposes and the approver. Own database (`db/docs/`) and a role for each.
-- **Runtime:** `compose.yaml` at the repo root (Postgres + agents), systemd timers and scripts in `ops/`, migrations in `db/`.
+- **Shared memory:** Python 3.12 in `hive/` (not an agent), built the same way. Plain Postgres and `psycopg`, no model, no LangGraph, no embeddings. Own database (`db/hive/`) and three roles.
+- **Runtime:** `compose.yaml` at the repo root (Postgres, agents, shared memory), systemd timers and scripts in `ops/`, migrations in `db/`.
 - **Dashboard:** Next.js (App Router, TypeScript strict) in `dashboard/`, rendered on the server, own `package.json` and lockfile, Node 26 in the image. Live data through `pg`, sample data through PGlite (dev dependency). Plain CSS, no UI library, no client-side code of our own.
 - **Conventions:** follow `CODING_STANDARDS.md` and use the terms in `GLOSSARY.md`.
 
 ## Checks
 
-Run from `agents/cve_triage/`, `agents/news_digest/` and `agents/doc_triage/`:
+Run from `agents/cve_triage/`, `agents/news_digest/`, `agents/doc_triage/` and `hive/`:
 
 ```bash
 uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest -q
@@ -21,7 +22,7 @@ From `dashboard/`:
 npm run lint && npm run typecheck && npm test
 ```
 
-The Python checks stay out of `dashboard/`, and the dashboard's checks stay out of `agents/`.
+The Python checks stay out of `dashboard/`, and the dashboard's checks stay out of `agents/` and `hive/`.
 
 Postgres tests skip unless `TEST_DATABASE_URL` points at a throwaway database. The Postgres tests of the news digest use `TEST_NEWS_DATABASE_URL` (superuser, `db/news/` applied, `psql` on the path); its CI jobs are lint, types, tests, Postgres and the image build. The document triage has the same five jobs and uses `TEST_DOCS_DATABASE_URL` and `TEST_DOCS_ESTATE_DATABASE_URL` ([development](doc-triage/README.md#development)). The shell suite `bash ops/tests/test_run_job.sh` needs `flock` (Linux). CI runs both on every pull request and push to `main`: the Postgres tests against a pgvector service container with the schema and all migrations applied, and the shell suite on Linux. The dashboard has its own workflow: lint, types, tests and build, the query and role tests on Postgres, and `ops/tests/test_dashboard.sh`. An offline regression test pins the eval's `rules` arm to its v1 numbers using only the committed eval data.
 
