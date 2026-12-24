@@ -68,6 +68,8 @@ case "$job" in
   news-digest-weekly) cmd=(news-digest python -m news_digest.weekly) ;;
   # document triage (PROJ-15, docs/doc-triage/README.md): proposals only, nothing is released here
   docs-triage-daily) cmd=(doc-triage python -m doc_triage.run) ;;
+  # shared memory (PROJ-16, docs/hive/README.md): reads the three databases, no model
+  hive-sync-daily) cmd=(hive python -m hive.sync) ;;
   *)
     log "job=$job result=refused reason=unknown-job"
     exit 2
@@ -88,6 +90,7 @@ fi
 case "$job" in
   news-*) needed=(NEWS_AGENT_PASSWORD) ;;
   docs-*) needed=(DOCS_AGENT_PASSWORD DOCS_BOT_TOKEN DOCS_APPROVER_CHAT_ID DOCS_INBOX) ;;
+  hive-*) needed=(HIVE_WRITER_PASSWORD HIVE_SOURCE_PASSWORD) ;;
   *) needed=() ;;
 esac
 for key in "${needed[@]}"; do

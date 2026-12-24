@@ -54,13 +54,15 @@ db="$(setting DOCS_DB agent_ops_docs)"
 name='^[a-z][a-z0-9_]{0,30}$'
 [[ "$db" =~ $name ]] || die "DOCS_DB: use a-z, 0-9 and _, starting with a letter, at most 31 characters" 2
 case "$db" in
-  "$main_db" | "$plant_db" | "$(setting NEWS_DB agent_ops_news)" | postgres | template0 | template1)
+  "$main_db" | "$plant_db" | "$(setting NEWS_DB agent_ops_news)" | \
+    "$(setting HIVE_DB agent_ops_hive)" | postgres | template0 | template1)
     die "refused: $db belongs to another part of this stack; choose another DOCS_DB" 2 ;;
 esac
 
 declare -A role_of=([postgres]="the Postgres superuser")
 for entry in POSTGRES_USER: CVE_AGENT_USER: DASHBOARD_DB_USER: NEWS_AGENT_USER:news_agent \
-  DOCS_AGENT_USER:docs_agent DOCS_APPROVER_USER:docs_approver DOCS_FINDINGS_USER:docs_findings_reader; do
+  DOCS_AGENT_USER:docs_agent DOCS_APPROVER_USER:docs_approver DOCS_FINDINGS_USER:docs_findings_reader \
+  HIVE_WRITER_USER:hive_writer HIVE_READER_USER:hive_reader HIVE_SOURCE_USER:hive_source_reader; do
   key="${entry%%:*}"
   role="$(setting "$key" "${entry#*:}")"
   if [[ "$key" == DOCS_* && ! "$role" =~ $name ]]; then
@@ -92,7 +94,7 @@ cd "$REPO_DIR"
 exists="$(owner_psql "$main_db" -At <<<"SELECT 1 FROM pg_database WHERE datname = '$db';")"
 if [[ "$exists" == 1 ]]; then
   echo "database $db exists"
-  foreign="$(owner_psql "$db" -At <<<"SELECT 1 WHERE to_regnamespace('cve') IS NOT NULL OR to_regnamespace('news') IS NOT NULL;")"
+  foreign="$(owner_psql "$db" -At <<<"SELECT 1 WHERE to_regnamespace('cve') IS NOT NULL OR to_regnamespace('news') IS NOT NULL OR to_regnamespace('hive') IS NOT NULL;")"
   [[ "$foreign" != 1 ]] || die "refused: $db holds the data of another agent; choose another DOCS_DB" 2
 else
   owner_psql "$main_db" <<<"CREATE DATABASE $db;"

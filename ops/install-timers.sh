@@ -14,6 +14,7 @@ TIMERS=(
   agent-ops-news-collect-daily.timer
   agent-ops-news-digest-weekly.timer
   agent-ops-docs-triage-daily.timer
+  agent-ops-hive-sync-daily.timer
 )
 
 [[ $EUID -eq 0 ]] || { echo "run with sudo" >&2; exit 1; }

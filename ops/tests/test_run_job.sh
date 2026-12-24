@@ -135,6 +135,29 @@ out="$(FAKE_RC=3 "$OPS/run-job.sh" docs-triage-daily)"; rc=$?
 check "an unsent proposal alerts, without a secret in the output" '[[ $rc -eq 3 && "$out" == *"alert=sent http=200"* && "$out" != *S3CRET* ]]'
 check "the docs timer runs on weekdays at 07:15" 'grep -qxF "OnCalendar=Mon..Fri *-*-* 07:15:00 Europe/Berlin" "$OPS/systemd/agent-ops-docs-triage-daily.timer"'
 
+# Shared memory (PROJ-16): skipped until both passwords are there
+rm -f "${T:?}/calls" "${T:?}/curl_argv"
+HIVE='AGENT_OPS_SCHEDULE=on\nHIVE_WRITER_PASSWORD=S3CRET\nHIVE_SOURCE_PASSWORD=S3CRET\nTELEGRAM_BOT_TOKEN=1:T\nTELEGRAM_CHAT_ID=42\n'
+for key in HIVE_WRITER_PASSWORD HIVE_SOURCE_PASSWORD; do
+  { printf "$HIVE"; echo "$key="; } > "$T/.env"
+  for force in "" --force; do
+    out="$("$OPS/run-job.sh" hive-sync-daily $force)"; rc=$?
+    check "hive-sync-daily $force without $key -> skipped, exit 0" '[[ $rc -eq 0 && "$out" == *"job=hive-sync-daily result=skipped reason=not-configured" && -z "$(calls)" ]]'
+  done
+done
+printf 'AGENT_OPS_SCHEDULE=off\n' > "$T/.env"
+out="$("$OPS/run-job.sh" hive-sync-daily)"
+check "kill switch comes before the missing hive settings" '[[ "$out" == *"reason=AGENT_OPS_SCHEDULE=off" ]]'
+{ printf "$HIVE"; echo 'AGENT_OPS_SCHEDULE=off'; } > "$T/.env"
+out="$("$OPS/run-job.sh" hive-sync-daily)"
+check "kill switch stops a configured hive job" '[[ "$out" == *"reason=AGENT_OPS_SCHEDULE=off" && -z "$(calls)" ]]'
+printf "$HIVE" > "$T/.env"
+out="$("$OPS/run-job.sh" hive-sync-daily)"; rc=$?
+check "hive-sync-daily runs the sync module" '[[ $rc -eq 0 && "$out" == *"result=ok"* && "$(calls)" == "compose run --rm -T hive python -m hive.sync" ]]'
+out="$(FAKE_RC=1 "$OPS/run-job.sh" hive-sync-daily)"; rc=$?
+check "a failed sync alerts, without a secret in the output" '[[ $rc -eq 1 && "$out" == *"alert=sent http=200"* && "$out" != *S3CRET* ]]'
+check "the hive timer runs every day at 08:00" 'grep -qxF "OnCalendar=*-*-* 08:00:00 Europe/Berlin" "$OPS/systemd/agent-ops-hive-sync-daily.timer"'
+
 for t in "$OPS"/systemd/*.timer; do
   unit="$(sed -n 's/^Unit=agent-ops-job@\(.*\)\.service$/\1/p' "$t")"
   check "$(basename "$t") is installed and names a known job" 'grep -q "^  $(basename "$t")$" "$OPS/install-timers.sh" && grep -qE "^  $unit\)" "$OPS/run-job.sh"'
@@ -147,6 +170,8 @@ bash "$HERE/test_create_news_db.sh"; rc=$?
 check "ops/tests/test_create_news_db.sh passes" '[[ $rc -eq 0 ]]'
 bash "$HERE/test_create_docs_db.sh"; rc=$?
 check "ops/tests/test_create_docs_db.sh passes" '[[ $rc -eq 0 ]]'
+bash "$HERE/test_create_hive_db.sh"; rc=$?
+check "ops/tests/test_create_hive_db.sh passes" '[[ $rc -eq 0 ]]'
 bash "$HERE/test_doc_approver.sh"; rc=$?
 check "ops/tests/test_doc_approver.sh passes" '[[ $rc -eq 0 ]]'
 

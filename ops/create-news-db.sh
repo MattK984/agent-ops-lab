@@ -4,7 +4,7 @@
 # Reads NEWS_DB, NEWS_AGENT_USER and NEWS_AGENT_PASSWORD from .env.
 #
 # Guardrails:
-#   - refuses the main database, an estate's database and the Postgres system databases: the role file
+#   - refuses the main database, an estate's database, the shared memory's and the Postgres system databases: the role file
 #     takes CONNECT from PUBLIC, which would lock the CVE agent out.
 #   - refuses the owner and the other roles of this stack: the role file sets password and attributes.
 #   - schema and role run in one transaction: fully applied or unchanged.
@@ -43,16 +43,21 @@ user="${user:-news_agent}"
 pw="$(env_value NEWS_AGENT_PASSWORD)"
 main_db="$(env_value POSTGRES_DB)"
 main_db="${main_db:-agent_ops}"
+hive_db="$(env_value HIVE_DB)"
 
 name='^[a-z][a-z0-9_]{0,30}$'
 [[ "$db" =~ $name ]] || die "NEWS_DB: use a-z, 0-9 and _, starting with a letter, at most 31 characters" 2
 [[ "$user" =~ $name ]] || die "NEWS_AGENT_USER: use a-z, 0-9 and _, starting with a letter, at most 31 characters" 2
 case "$db" in
-  "$main_db" | "$(env_value CVE_DB)" | postgres | template0 | template1)
+  "$main_db" | "$(env_value CVE_DB)" | "${hive_db:-agent_ops_hive}" | postgres | template0 | template1)
     die "refused: $db belongs to another part of this stack; choose another NEWS_DB" 2 ;;
 esac
 for key in POSTGRES_USER CVE_AGENT_USER DASHBOARD_DB_USER; do
   [[ "$user" != "$(env_value "$key")" ]] || die "refused: NEWS_AGENT_USER is the same role as $key" 2
+done
+for entry in HIVE_WRITER_USER:hive_writer HIVE_READER_USER:hive_reader HIVE_SOURCE_USER:hive_source_reader; do
+  role="$(env_value "${entry%%:*}")"
+  [[ "$user" != "${role:-${entry#*:}}" ]] || die "refused: NEWS_AGENT_USER is the same role as ${entry%%:*}" 2
 done
 [[ -n "$pw" ]] || die "set NEWS_AGENT_PASSWORD in .env first (openssl rand -hex 24)"
 # Compose would read these characters differently from this script
@@ -63,8 +68,8 @@ cd "$REPO_DIR"
 exists="$(owner_psql "$main_db" -At <<<"SELECT 1 FROM pg_database WHERE datname = '$db';")"
 if [[ "$exists" == 1 ]]; then
   echo "database $db exists"
-  estate="$(owner_psql "$db" -At <<<"SELECT 1 WHERE to_regnamespace('cve') IS NOT NULL;")"
-  [[ "$estate" != 1 ]] || die "refused: $db holds the CVE agent's data; choose another NEWS_DB" 2
+  estate="$(owner_psql "$db" -At <<<"SELECT 1 WHERE to_regnamespace('cve') IS NOT NULL OR to_regnamespace('hive') IS NOT NULL;")"
+  [[ "$estate" != 1 ]] || die "refused: $db holds the CVE agent's data or the shared memory; choose another NEWS_DB" 2
 else
   owner_psql "$main_db" <<<"CREATE DATABASE $db;"
   echo "database $db created"
