@@ -19,6 +19,6 @@
 | PROJ-15 | Document triage with human approval (Q-2.5-04) | Approved | features/PROJ-15-document-triage-with-human-approval-q-2-5-04/ |
 | PROJ-16 | One shared memory for all agents (Hive Mind 1) | Approved | features/PROJ-16-one-shared-memory-for-all-agents-hive-mind-1/ |
 | PROJ-17 | Read-only MCP server for the shared memory (Hive Mind 2) | Approved | features/PROJ-17-read-only-mcp-server-for-the-shared-memory-hive-mind-2/ |
-| PROJ-18 | The shared memory says why a finding is urgent (Hive Mind 3) | Planned | features/PROJ-18-the-shared-memory-says-why-a-finding-is-urgent-hive-mind-3/ |
+| PROJ-18 | The shared memory says why a finding is urgent (Hive Mind 3) | Architected | features/PROJ-18-the-shared-memory-says-why-a-finding-is-urgent-hive-mind-3/ |
 
 Next free ID: PROJ-19
