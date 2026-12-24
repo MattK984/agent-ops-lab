@@ -81,8 +81,8 @@ The tier is worked out when a question is asked, never stored:
 
 | Tier | When |
 |---|---|
-| `source` | Written by code or a person |
-| `approved` | Written by a model, and a person approved that analysis or proposal |
+| `source` | Written by code: rule-only analysis, inventory, CVE and KEV data, an id found by code in a text |
+| `approved` | Written by a person, e.g. a risk decision; or written by a model, and a person approved that analysis or proposal |
 | `unconfirmed` | Written by a model, not approved (or rejected) |
 
 `source` means "the source says so", not "true". For analyses the tiers are those of `cve.analysis_tiers`.

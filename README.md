@@ -161,7 +161,7 @@ What it does, rules, setup and limits: [document triage](docs/doc-triage/README.
 
 **New, and not yet connected to a chat.** Each automation knows only its own part. A daily job joins them with the plant's inventory, so one question gets one answer: which findings are open on this asset, which supplier wrote about it, who got remote access and when.
 
-- **Every line shows its source and how far to trust it:** from code or a person, from a model and approved, or from a model and unconfirmed.
+- **Every line shows its source and how far to trust it:** from code, from a person or approved by one, or from a model and unconfirmed.
 - **No model and no embeddings.** Plain Postgres; code decides what belongs together.
 - **It can answer for a past point in time:** what did we know when we decided?
 - **It can only add facts,** and it can't write to the agents' databases. After each run, its priorities are compared with the CVE agent's findings; a difference fails the run.

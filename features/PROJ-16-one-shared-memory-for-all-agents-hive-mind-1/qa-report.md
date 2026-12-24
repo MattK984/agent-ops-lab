@@ -30,6 +30,7 @@
 
 ## Gefunden und behoben
 - Die Eigenschaften eines Assets kamen aus Postgres in anderer Reihenfolge als im Probelauf. Die Reihenfolge steht jetzt fest. Ein Test vergleicht alle zehn Antworten aus Datenbank und Probelauf.
+- Aus der Abnahme, Runde 1: `docs/hive/README.md`, `GLOSSARY.md` und `README.md` nannten Fakten von einer Person `source`. Jetzt steht dort wie in der Spec `approved`. Nur Text geändert. Nachgestellt mit `cve CVE-2026-144371`: `--tier source` zeigt keine Risikoentscheidung, `--tier approved` zeigt sie.
 
 ## Nicht geprüft
 - Image-Build, `docker compose config`, systemd-Timer, Postgres 17.

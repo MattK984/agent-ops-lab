@@ -117,7 +117,7 @@ An analysis with `needs_review = true`: the guard or the cap asks a person to lo
 _Avoid_: suspicious row, quarantined
 
 **Trust tier**:
-How far a stored statement may be trusted, derived and never stored. For an analysis: `source` (written without a model, `model = 'rule-only'`), `approved` (a model analysis named by an approval) or `unconfirmed` (any other model analysis). The shared memory uses the same three for every fact: `source` (from code or a person), `approved` (from a model, and a person approved that analysis or proposal), `unconfirmed` (from a model, not approved). Recall uses `source` and `approved` by default (`TRIAGE_RECALL_TIERS`).
+How far a stored statement may be trusted, derived and never stored. For an analysis: `source` (written without a model, `model = 'rule-only'`), `approved` (a model analysis named by an approval) or `unconfirmed` (any other model analysis). The shared memory uses the same three for every fact: `source` (from code), `approved` (from a person, or from a model and a person approved that analysis or proposal), `unconfirmed` (from a model, not approved). Recall uses `source` and `approved` by default (`TRIAGE_RECALL_TIERS`).
 _Avoid_: trust level, confidence, verified
 
 **Approval**:
