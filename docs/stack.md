@@ -3,7 +3,7 @@
 - **Agent:** Python 3.12 in `agents/cve_triage/` (uv with committed `uv.lock`, code in `src/cve_triage/`, tests in `tests/`). LangGraph, Anthropic or OpenAI as model provider, local embeddings, Postgres with pgvector.
 - **News digest:** Python 3.12 in `agents/news_digest/`, built the same way. LangGraph, Anthropic, `defusedxml` for the feeds, no embeddings. Own database (`db/news/`) and role.
 - **Document triage:** Python 3.12 in `agents/doc_triage/`, built the same way. LangGraph, Anthropic, no embeddings. Two programs from one image: the job that proposes and the approver. Own database (`db/docs/`) and a role for each.
-- **Shared memory:** Python 3.12 in `hive/` (not an agent), built the same way. Plain Postgres and `psycopg`, no model, no LangGraph, no embeddings. Own database (`db/hive/`) and three roles.
+- **Shared memory:** Python 3.12 in `hive/` (not an agent), built the same way. Plain Postgres and `psycopg`, no model, no LangGraph, no embeddings. Own database (`db/hive/`) and three roles. A second program of the same image, `python -m hive.mcp_server`, answers the same questions over MCP (official Python SDK `mcp`, version 2, Streamable HTTP), read-only and with a token per client.
 - **Runtime:** `compose.yaml` at the repo root (Postgres, agents, shared memory), systemd timers and scripts in `ops/`, migrations in `db/`.
 - **Dashboard:** Next.js (App Router, TypeScript strict) in `dashboard/`, rendered on the server, own `package.json` and lockfile, Node 26 in the image. Live data through `pg`, sample data through PGlite (dev dependency). Plain CSS, no UI library, no client-side code of our own.
 - **Conventions:** follow `CODING_STANDARDS.md` and use the terms in `GLOSSARY.md`.
@@ -31,6 +31,7 @@ Postgres tests skip unless `TEST_DATABASE_URL` points at a throwaway database. T
 - **Dashboard:** `dev` in `.factory/setup.json` starts it on the committed sample data, `preview` builds it and runs the production server on the same data. Neither needs a database or credentials. Verify pages in a browser at 1440 px and 390 px ([dashboard.md](cve-triage/dashboard.md)). Judge headers and the console on the production build: `next dev` uses a looser policy.
 - **News digest:** `uv run python tests/sample_week.py` in `agents/news_digest/` prints the dry-run message for made-up feeds, without network, database or model.
 - **Document triage:** `uv run python tests/sample_documents.py --full` in `agents/doc_triage/` prints the proposals for the 16 eval documents, without network, database or model.
+- **Shared memory:** in `hive/`, `uv run python tests/sample_hive.py` prints the answers of the command line and `uv run python tests/sample_mcp.py` those of the MCP server, both on sample data without a database.
 - **Everything else** has no UI: acceptance and QA verify behaviour in a shell, with the commands, file contents and grep/listing checks named in the spec, compared with the expected output. For docs-only features, every claim must trace to a file in the repo.
 
 ## Boundaries

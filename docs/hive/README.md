@@ -4,7 +4,8 @@ The CVE triage, the document triage, the news digest and the plant's inventory e
 those parts together: one place that answers "what do we know about this asset?", with the source and the trust tier on
 every line.
 
-**State:** new. It has not run on the server yet, and no chat or agent reads it: for now it has a command line only.
+**State:** on the server since Dec 24, 2026. It has a command line and an [MCP server](mcp.md) for a chat or another agent. The
+chat is not connected yet.
 
 ```mermaid
 flowchart LR
@@ -13,7 +14,8 @@ flowchart LR
   C[(CVE triage)] --> S
   N[(news digest)] --> S
   S[sync, daily<br/>no model] -->|append only| H[(hive.facts)]
-  H --> A[ask<br/>asset · cve · supplier · changes]
+  H --> A[ask<br/>overview · asset · cve · supplier · changes]
+  H --> M[MCP server<br/>the same questions, read-only]
   C -.->|consistency check| S
 ```
 
@@ -25,11 +27,13 @@ flowchart LR
 | Program | Runs | What |
 |---|---|---|
 | `python -m hive.sync` | Job `hive-sync-daily`, every day 08:00 Europe/Berlin | Loads new facts, then runs the consistency check |
-| `python -m hive.ask` | By hand | Answers four questions. It can only read |
+| `python -m hive.ask` | By hand | Answers five questions. It can only read |
+| `python -m hive.mcp_server` | While it is switched on (`ops/hive-mcp.sh up`) | Answers the same questions over MCP: [mcp.md](mcp.md) |
 
 ## Ask
 
 ```bash
+docker compose run --rm -T hive-ask overview
 docker compose run --rm -T hive-ask asset ra-gw-01
 docker compose run --rm -T hive-ask cve CVE-2024-39570 --as-of 2026-12-22T13:00Z
 docker compose run --rm -T hive-ask supplier lindtal --tier source,approved
@@ -38,6 +42,7 @@ docker compose run --rm -T hive-ask changes --since 2027-01-18T00:00+01:00 --jso
 
 | Question | Answer |
 |---|---|
+| `overview` | Where to start: open findings per priority, every asset with its counts (most open P1 first), the 30 newest open P1, the suppliers with their ids |
 | `asset <id>` | Properties, findings, risk decisions, documents that name it, remote access granted, news on its open CVEs |
 | `cve <id>` | Score and KEV date, findings per asset, risk decisions, approved analyses, documents, news |
 | `supplier <id or name>` | Its documents, remote access granted, the assets it touches with their open P1 |
@@ -47,7 +52,7 @@ docker compose run --rm -T hive-ask changes --since 2027-01-18T00:00+01:00 --jso
 - **`--tier <list>`** shows only facts of these trust tiers. The newest facts are chosen first and filtered second, so an old
   confirmed state never looks like the current one. The answer says how many facts it hides. A fact that is only reached
   through a hidden one is hidden as well.
-- **`--json`** gives everything; the Markdown shortens long lists to every P1 and 10 others. Text from outside is kept apart
+- **`--json`** gives everything; the Markdown shortens long lists to every P1 and 10 others, and `overview` to 30 P1. Text from outside is kept apart
   there under `untrusted_text`.
 - **Text from outside is printed inert:** no links, no formatting.
 - Every answer starts with the last successful sync per source, and warns if one is older than 26 hours.
@@ -130,7 +135,7 @@ The databases of the plant, the document triage and the news digest must exist.
 cd /opt/agent-ops && git pull
 # In .env: the HIVE_* values; three different passwords from: openssl rand -hex 24
 ops/create-hive-db.sh                              # database, schema, three roles; safe to run twice
-docker compose build hive                          # one image for both services
+docker compose build hive                          # one image for all three services
 docker compose run --rm -T hive                    # dry run: counts per source, writes nothing
 docker compose run --rm -T hive python -m hive.sync
 sudo ops/install-timers.sh                         # adds the timer
@@ -156,8 +161,8 @@ ops/schedule.sh on                                 # switches on all scheduled j
 | `hive_source_reader` | Read the needed columns in the three source databases | Write anything, open the memory, read document text, raw model answers or Telegram ids |
 
 - Facts are append-only twice: by grants and by triggers, which also stop the owner.
-- Both programs check their role at the start and refuse the owner or a role with other rights. `ask` does not get the other
-  two passwords.
+- All programs check their role at the start and refuse the owner or a role with other rights. `ask` and the MCP server do not
+  get the other two passwords.
 - `docs.proposals.facts` and `cve.analyses.evidence` are single JSON columns, so the source role can read all of them, also the
   technician's name. The sync picks single keys.
 
@@ -169,7 +174,7 @@ ops/schedule.sh on                                 # switches on all scheduled j
 - **The supplier list is kept by hand.** Removing an alias later doesn't move documents back.
 - **`--as-of` can't show older CVSS, KEV or asset properties** than the first sync that saw them: those sources keep no
   history.
-- **An asset that leaves the inventory** keeps its last known properties.
+- **An asset that leaves the inventory** keeps its last known properties, and `overview` still lists it.
 - **File names can contain a person's name.** They are stored as they are.
 - **Documents of type "other", with a rejected answer or with the model off** give only the document and the next step
   `manual`: the document triage stores no assets, CVE ids or sender for them.
@@ -180,7 +185,8 @@ From `hive/`:
 
 ```bash
 uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest -q
-uv run python tests/sample_hive.py       # both programs on the sample data in this repo, without a database
+uv run python tests/sample_hive.py       # sync and questions on the sample data in this repo, without a database
+uv run python tests/sample_mcp.py        # the same data through the MCP server and a client
 ```
 
 Postgres tests are skipped unless all four variables are set. They need a superuser, `psql` and four **throwaway** databases

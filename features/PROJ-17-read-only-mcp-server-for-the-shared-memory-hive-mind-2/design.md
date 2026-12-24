@@ -42,3 +42,9 @@ Ja, nur Backend: ein Programm, ein Dienst, ein Skript. Keine Oberfläche; der Ch
 - **Entscheidung:** `overview` auf einem leeren Speicher sagt "not found in the memory" | **Alternative:** Nullen | **Abwägung:** Nullen sähen aus wie "nichts offen" (2026-12-24)
 - **Entscheidung:** Eine als Argument geschickte Zugangskennung wird im Protokoll unkenntlich gemacht | **Alternative:** Argumente unverändert schreiben | **Abwägung:** Die Regel "nie ein Token im Protokoll" soll auch bei Fehlern des Clients gelten (2026-12-24)
 - **Entscheidung:** Start des Images und Frage über HTTP laufen im bestehenden CI-Job mit Postgres | **Alternative:** eigener Job | **Abwägung:** Der Job hat alle Datenbanken schon angelegt (2026-12-24)
+
+## Umsetzung
+Gebaut wie geplant. Der Server besteht aus vier kleinen Modulen in `hive/src/hive/`: Programm (`mcp_server`), Werkzeuge (`mcp_tools`), Eingang (`mcp_http`) und Protokoll (`mcp_log`). Ergänzungen zum Plan:
+- **Hostname und Origin werden doppelt geprüft:** im eigenen Eingang für alle Pfade und noch einmal im SDK. Ein leerer `Origin`-Kopf ginge sonst durch.
+- **Ob eine Anfrage der Gesundheitscheck ist, entscheidet nur der Pfad.** Die vollständige Adresse wird aus dem Host-Kopf gebaut, und den bestimmt der Aufrufer.
+- **`ops/schedule.sh off` stoppt erst den Approver, dann den MCP-Server.** Zwei Prüfungen in `ops/tests/test_doc_approver.sh` erwarten deshalb nicht mehr, dass die Meldung des Approvers am Ende steht.
