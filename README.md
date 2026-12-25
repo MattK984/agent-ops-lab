@@ -4,11 +4,40 @@
 
 **AI automations for settings where mistakes are expensive.**
 
-A working lab for running LangGraph agents in production on a small, shared server: human approval before actions, an audit trail, evals and tracing in LangSmith, and a known cost per completed task. Built in the open, on synthetic or public data only.
+When an AI assistant gets an email wrong, someone rewrites the email. When an AI agent gets it wrong in a power grid, a waterworks or a factory, a production line can stop, the lights can go out, or people can get hurt. In critical infrastructure, a mistake is not acceptable.
+
+But every AI model makes mistakes, and it sounds just as sure when it does. No vendor can promise one that is always right. **So the safety has to come from the system around the model: it must catch a mistake before it does harm.** That is the step from an impressive demo to something you can run in production, and it is what this repo is about:
+
+- **A person decides.** An agent proposes, a named person approves. Without that approval, no action is taken.
+- **Fixed rules check the model.** An answer that breaks one is corrected or thrown out.
+- **Everything is on record:** what the agent saw, what it answered, and who approved it.
+- **It is tested, and it can be stopped.** Every agent has a fixed set of test cases, and one switch stops all scheduled jobs.
+
+The human in the loop is not only good practice. For high-risk AI, which includes safety components in the supply of power, water, gas and heating, the EU AI Act [requires human oversight](https://ai-act-service-desk.ec.europa.eu/en/ai-act/article-14): people must be able to understand the system, overrule it and stop it. These rules apply [from December 2, 2027](https://ai-act-service-desk.ec.europa.eu/en/ai-act/eu-ai-act-implementation-timeline). The agents in this lab only advise and control no machine, but I build them with the same idea in mind.
+
+## What this is
+
+This is my working lab: AI agents that run on a schedule on a small server, built with LangGraph, LangSmith and Postgres, with a known cost per case.
+
+The example is a fictional manufacturer, Musterwerk GmbH. Three agents work for it: one rates security flaws in its machines, one reads documents from its suppliers, one follows the security news. A shared memory joins what they know. All data is synthetic or public.
+
+**What you will find here**
+
+1. [The hive mind](#the-hive-mind-one-memory-for-all-agents): the idea behind the shared memory, and [how it works here](#one-shared-memory)
+2. [Why this matters](#why-this-matters-for-operators-of-critical-systems): four questions every security review asks
+3. The three agents: [CVE triage](#automation-1-cve-triage-agent), [news digest](#automation-2-news-digest) and [document triage with human approval](#automation-3-document-triage-with-human-approval)
+4. [Local AI](#local-ai-can-the-model-stay-on-site): can the model stay on site?
+5. For builders: [what's in the repo](#whats-here), [the guardrails](#guardrails-the-rules-this-stack-keeps) and [how to run it](#run-it)
 
 ## The hive mind: one memory for all agents
 
-Three automations work for a fictional plant: one rates vulnerabilities, one reads supplier documents, one follows the news. Each knows only its own part. **A shared memory joins them, so one question gets one answer, and every line says where it comes from and how far to trust it.**
+In a bee colony, no single bee knows everything, but the colony does. What one bee finds, the others can use.
+
+AI agents in a company usually work the other way round. Each one has its own task and its own data, and what it finds out stays there. Ask about one machine, and you have to ask every agent and put the answer together yourself.
+
+**A hive mind gives all agents one shared memory.** It holds what they found out, and for every fact also where it comes from, when it was known, and whether a person has confirmed it. That last part matters most: without it, one agent's mistake would spread to everyone who asks.
+
+For the plant, this means that one question is enough. "What do we know about the press line controller?" returns its open security flaws, the supplier who asked for access, and who approved it. Today people ask the memory, through a chat or a coding assistant. The next step is that the agents ask it too, before they judge.
 
 [![The loop: agents work in their own systems, code copies their facts into the shared memory, people and a coding assistant ask it, a named person decides, and the decision becomes a fact too](docs/hive/images/concept-loop.svg)](docs/hive/concept.md)
 
