@@ -2,7 +2,7 @@
 
 The CVE triage, the document triage, the news digest and the plant's inventory each know a part. The shared memory puts
 those parts together: one place that answers "what do we know about this asset?", with the source and the trust tier on
-every line.
+every line. New here? Start with [the main ideas](concept.md) or the [case study](case-study.md).
 
 **State:** on the server since Dec 24, 2026. It has a command line and an [MCP server](mcp.md), which also runs
 since that day. Two clients use it: a coding assistant and a chat (Open WebUI with Claude Haiku 5.5). Their questions and the
