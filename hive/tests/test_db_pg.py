@@ -19,6 +19,7 @@ from datetime import timedelta
 import psycopg
 import pytest
 from doc_triage.db import PostgresAgentStore, PostgresApproverStore
+from doc_triage.store import proposal_hash
 from helpers import run_ask, utc
 from mcp_helpers import (
     CHAT,
@@ -47,6 +48,7 @@ from sample_hive import (
     tap,
     triaged,
 )
+from whole_way import whole_way
 
 from hive import ask, mcp_server, sync
 from hive.db import PostgresMemory, PostgresStore, SourceReader
@@ -289,7 +291,19 @@ CHANGES_ASKED = (
 )
 
 
-@pytest.mark.parametrize("question", [*QUESTIONS, *OVERVIEWS, *CHANGES_ASKED])
+PRESS = "briefing --asset plc-press-01 --supplier auental --cve CVE-2024-5535"
+BRIEFINGS = (
+    f"{PRESS} --from 2027-01-19T10:00+01:00 --to 2027-01-19T12:00+01:00",
+    f"{PRESS} --as-of 2027-01-18T07:00Z",
+    "briefing --asset scada-01 --asset srv-virt-01 --asset pump-99 --supplier kelvaro",
+    "briefing --asset eng-ws-01 --supplier tannau --tier source,approved",
+    "briefing --asset ra-gw-01",
+)
+
+
+@pytest.mark.parametrize(
+    "question", [*QUESTIONS, *OVERVIEWS, *CHANGES_ASKED, *BRIEFINGS]
+)
 def test_every_answer_is_the_same_as_in_the_sample(loaded, question):
     with login(READER, HIVE) as conn:
         assert run_ask(PostgresMemory(conn), question) == run_ask(
@@ -297,7 +311,9 @@ def test_every_answer_is_the_same_as_in_the_sample(loaded, question):
         )
 
 
-@pytest.mark.parametrize("question", [*QUESTIONS[:-1], *OVERVIEWS, *CHANGES_ASKED])
+@pytest.mark.parametrize(
+    "question", [*QUESTIONS[:-1], *OVERVIEWS, *CHANGES_ASKED, *BRIEFINGS]
+)
 def test_the_answer_as_json_is_the_same(loaded, question):
     """As data: Postgres does not keep the order of the keys in a value."""
     with login(READER, HIVE) as conn:
@@ -789,6 +805,11 @@ def reader_connections():
             {"since": "2027-01-18T07:30Z", "tiers": ["source"]},
             "changes --since 2027-01-18T07:30Z --tier source",
         ),
+        (
+            "before_you_decide",
+            {"asset_ids": ["bkp-01"], "supplier": "lindtal"},
+            "briefing --asset bkp-01 --supplier lindtal",
+        ),
     ],
 )
 def test_the_tools_answer_the_same_from_postgres(reader, tool, given, question):
@@ -909,3 +930,56 @@ def test_eight_clients_at_once_stay_below_the_limit_of_the_role(reader):
             t.join(30)
     assert len(results) == 8 and not any(r.is_error for r in results)
     assert reader_connections() == 0
+
+
+# ---------------------------------------------------------------- the document triage asks (PROJ-19)
+
+
+def test_the_whole_way(writer, monkeypatch, tmp_path):
+    """The same way as in test_whole_way.py, with every store in Postgres."""
+
+    def sync_memory(now):
+        settings(monkeypatch, WRITER)
+        with login(WRITER, HIVE) as conn, SourceReader() as read:
+            result = sync.run_sync(
+                PostgresStore(conn),
+                sync.Sources(
+                    lambda: inventory.read(INVENTORY_FILE),
+                    lambda: read.rows("docs", docs.read),
+                    read.plant,
+                    lambda: read.rows("news", news.read),
+                ),
+                SUPPLIERS,
+                lambda: now,
+            )
+        assert (result.exit_code, result.consistency) == (0, "passed")
+        settings(monkeypatch, READER)
+
+    def stored():
+        return rows(
+            DOCS,
+            "SELECT id, next_step, rule, hash, facts, draft FROM docs.proposals ORDER BY id",
+        )
+
+    empty(DOCS)
+    try:
+        with owner(DOCS) as agent, owner(DOCS) as person:
+            whole_way(
+                PostgresAgentStore(agent),
+                PostgresApproverStore(person),
+                stored,
+                sync_memory,
+                mcp_server.open_memory,
+                tmp_path,
+            )
+        # what was hashed is what was stored
+        for _, step, _, digest, facts, draft in stored():
+            ((sha,),) = rows(
+                DOCS,
+                "SELECT document_sha256 FROM docs.proposals WHERE hash = %s",
+                digest,
+            )
+            assert proposal_hash(sha, facts, step, draft) == digest
+    finally:  # the other tests need the sample again
+        empty(*SOURCES.values())
+        fill_sources()

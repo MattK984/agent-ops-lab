@@ -20,8 +20,8 @@ from hive.mcp_log import QuestionLog
 from hive.mcp_server import web_server
 from hive.mcp_tools import Tools
 
-CHAT, CODE = "c4" * 16, "0d" * 32  # made up
-TOKENS = f"chat:{CHAT},code:{CODE}"
+CHAT, CODE, TRIAGE = "c4" * 16, "0d" * 32, "7e" * 16  # made up
+TOKENS = f"chat:{CHAT},code:{CODE},docs:{TRIAGE}"
 OLD_VERSION, NEW_VERSION = "2025-11-25", "2026-07-28"
 
 
@@ -36,8 +36,9 @@ def opened(memory: Any) -> Iterator[Any]:
 
 
 def tools(open_memory: Callable[[], Any], lines: Lines, **changed: Any) -> Tools:
-    questions = QuestionLog([CHAT, CODE], lines.append)
-    return Tools(open_memory, SUPPLIERS, questions, lambda: NOW, **changed)
+    questions = QuestionLog([CHAT, CODE, TRIAGE], lines.append)
+    clock = {"now": lambda: NOW}
+    return Tools(open_memory, SUPPLIERS, questions, **(clock | changed))
 
 
 def in_memory(server: Any, name: str, arguments: Any = None) -> CallToolResult:
