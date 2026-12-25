@@ -1,4 +1,4 @@
-"""The five questions as data. No model, no printing: the command line (ask.py) and the MCP server
+"""The six questions as data. No model, no printing: the command line (ask.py) and the MCP server
 (mcp_server.py) use the same functions.
 
 Every fact in an answer has the same shape (`_item`): statement, value, tier, source, times. Text that comes
@@ -9,6 +9,7 @@ state would look like the current one. A fact that is only reached through a hid
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
@@ -33,11 +34,17 @@ from hive.facts import (
     SENT_BY,
     SUPPLIER,
     TIERS,
+    UNCONFIRMED,
     Entity,
     Known,
 )
 from hive.memory import OPEN, Finding, Memory, findings
 from hive.suppliers import Suppliers
+
+# The inventory has only free text about it; a test checks that the plant has this id
+REMOTE_ACCESS_SERVER = "ra-gw-01"
+MAX_ASKED = 10  # assets, and CVE ids, in one briefing
+_CVE_ID = re.compile(r"CVE-[0-9]{4}-[0-9]{4,}", re.IGNORECASE | re.ASCII)
 
 Answer = dict[str, Any]
 PRIORITIES = ("P1", "P2", "P3", "P4")
@@ -54,6 +61,8 @@ UNTRUSTED = (
     "url",
     "name",
 )
+ACCESS_REQUEST = "access_request"  # doc_type of a document
+CVE_ID = "CVE-2024-39570"  # the example in messages
 EXPLAIN = "python -m cve_triage.explain {} {}"
 
 
@@ -252,7 +261,7 @@ def _naming(facts: Iterable[Known], kind: str) -> set[Entity]:
     return {k.fact.subject for k in _of(facts, NAMES) if k.fact.subject.kind == kind}
 
 
-# ---------------------------------------------------------------- the five questions
+# ---------------------------------------------------------------- the first five questions
 
 OVERVIEW = (HAS_PROPERTIES, ASSESSED_ON, FINDING_STATE, SENT_BY, ACCESS_GRANTED)
 
@@ -446,6 +455,232 @@ def _supplier(view: _View, entity: Entity) -> Answer:
     }
 
 
+# ---------------------------------------------------------------- the sixth question: a briefing
+
+
+def is_cve_id(text: str) -> bool:
+    return _CVE_ID.fullmatch(text) is not None
+
+
+@dataclass(frozen=True)
+class Briefing:
+    """What a briefing is about. `create` checks it; the text of its ValueError is for the caller."""
+
+    assets: tuple[str, ...]
+    supplier: str | None = None  # id, name or alias
+    cves: tuple[str, ...] = ()
+    start: datetime | None = None
+    end: datetime | None = None
+
+    @classmethod
+    def create(
+        cls,
+        assets: Collection[str],
+        supplier: str | None = None,
+        cves: Collection[str] = (),
+        start: datetime | None = None,
+        end: datetime | None = None,
+    ) -> Briefing:
+        if not 1 <= len(assets) <= MAX_ASKED:
+            raise ValueError(f"a briefing takes 1 to {MAX_ASKED} assets")
+        if len(cves) > MAX_ASKED:
+            raise ValueError(f"a briefing takes at most {MAX_ASKED} CVE ids")
+        if not all(a.strip() for a in assets) or (
+            supplier is not None and not supplier.strip()
+        ):
+            raise ValueError("an asset or supplier must not be empty")
+        if wrong := [c for c in cves if not is_cve_id(c)]:
+            raise ValueError(f"{wrong[0]!r} is not a CVE id; use for example {CVE_ID}")
+        if (start is None) != (end is None):
+            raise ValueError("from and to need each other: give both or neither")
+        if start and end and end <= start:
+            raise ValueError("to must be later than from")
+        return cls(
+            tuple(dict.fromkeys(assets)),
+            supplier,
+            tuple(dict.fromkeys(c.upper() for c in cves)),
+            start,
+            end,
+        )
+
+
+def _briefing(view: _View, asked: Briefing, known: Collection[str]) -> Answer:
+    """`known`: the assets that the memory knows, also if the filter on tiers hides them. Everything is read
+    with few questions to the database: an agent waits for the answer."""
+    supplier = view.suppliers.find(asked.supplier) if asked.supplier else None
+    server = Entity(ASSET, REMOTE_ACCESS_SERVER)
+    entities = {server, *(Entity(ASSET, a) for a in asked.assets)}
+    entities |= {Entity(CVE, c) for c in asked.cves}
+    entities |= {Entity(SUPPLIER, supplier)} if supplier else set()
+    facts = view.about(entities)
+
+    def of(entity: Entity) -> list[Known]:
+        return [k for k in facts if entity in (k.fact.subject, k.fact.object)]
+
+    sent = {
+        k.fact.subject
+        for k in _of(facts, SENT_BY)
+        if supplier and k.fact.object == Entity(SUPPLIER, supplier)
+    }
+    about_cves: dict[Entity, list[str]] = {}  # document -> the CVEs asked for
+    for cve in asked.cves:
+        for document in _naming(of(Entity(CVE, cve)), DOCUMENT):
+            about_cves.setdefault(document, []).append(cve)
+    named = {a: _naming(of(Entity(ASSET, a)), DOCUMENT) for a in known}
+    relevant = set().union(*named.values()) & (sent | about_cves.keys())
+    documents = _short_documents(view, relevant)
+    urgent = _urgent(view, facts, entities)
+
+    def asset(key: str) -> Answer:
+        own = [d for d in documents if Entity(DOCUMENT, d["document"]) in named[key]]
+        p1, exploited = urgent(key)
+        return {
+            "asset": key,
+            "remote_access_server": key == REMOTE_ACCESS_SERVER,
+            "open_p1": _count(p1),
+            "known_exploited": exploited,
+            "access_overlapping": _overlapping(view, of(Entity(ASSET, key)), asked),
+            "earlier_requests": [
+                d
+                for d in own
+                if Entity(DOCUMENT, d["document"]) in sent and _is_request(d)
+            ]
+            if supplier
+            else None,
+            "documents_on_cves": [
+                d | {"cves": sorted(about_cves[Entity(DOCUMENT, d["document"])])}
+                for d in own
+                if Entity(DOCUMENT, d["document"]) in about_cves
+            ]
+            if asked.cves
+            else None,
+        }
+
+    def remote_access_server() -> Answer:
+        """Only its counts: every session goes through it."""
+        p1, exploited = urgent(REMOTE_ACCESS_SERVER)
+        found = bool(view.memory.about([server], view.as_of))
+        return {
+            "asset": REMOTE_ACCESS_SERVER,
+            "found": found,
+            "open_p1": _count(p1) if found else None,
+            "known_exploited": _count(exploited.pop("list")) | exploited
+            if found
+            else None,
+        }
+
+    return {
+        "supplier": {
+            "id": supplier,
+            "unmatched": supplier is None,
+            "untrusted_text": {
+                "supplier_name": view.suppliers.names[supplier] if supplier else None
+            },
+        }
+        if asked.supplier
+        else None,
+        "assets": [asset(key) for key in asked.assets if key in known],
+        "remote_access_server": None
+        if REMOTE_ACCESS_SERVER in asked.assets
+        else remote_access_server(),
+    }
+
+
+def _short_documents(view: _View, documents: Collection[Entity]) -> list[Answer]:
+    """What each one was and what the operator decided, newest first. Shorter than `_documents`: a program
+    needs the whole answer, and a supplier can have many requests."""
+    facts = view.about(documents) if documents else []
+    out = []
+    for k in _ordered(k for k in facts if k.fact.predicate == HAS_PROPERTIES)[::-1]:
+        decided = [d for d in _of(facts, DECIDED) if d.fact.subject == k.fact.subject]
+        out.append(
+            {
+                "document": k.fact.subject.key,
+                "properties": view.item(k),
+                "decision": view.item(decided[-1]) if decided else None,
+            }
+        )
+    return out
+
+
+def _is_request(document: Answer) -> bool:
+    return document["properties"]["value"]["doc_type"] == ACCESS_REQUEST
+
+
+def _urgent(
+    view: _View, facts: list[Known], entities: Collection[Entity]
+) -> Callable[[str], tuple[list[Answer], Answer]]:
+    """Per asset: the open P1, and the open findings whose CVE is in CISA KEV, both in the order of the
+    overview. A finding without a KEV date that can be seen is counted: it must not read as "not in KEV"."""
+    assets = {e.key for e in entities if e.kind == ASSET}
+    still_open = [
+        f for f in findings(facts).values() if f.status == OPEN and f.pair[1] in assets
+    ]
+    cves = {Entity(CVE, f.pair[0]) for f in still_open}
+    about = view.memory.about(cves, view.as_of) if cves else []
+    seen = {
+        k.fact.subject.key: k.fact.value["kev_added"]
+        for k in _of(about, HAS_PROPERTIES)
+        if k.tier in view.tiers
+    }
+
+    def of(asset: str) -> tuple[list[Answer], Answer]:
+        own = [f for f in still_open if f.pair[1] == asset]
+        p1 = _open_p1(view, about, [f.assessment for f in own if f.priority == "P1"])
+        exploited = {
+            f.assessment.fact.source_ref: f.assessment
+            for f in own
+            if seen.get(f.pair[0])
+        }
+        listed = [
+            view.item(exploited[i["source"]])
+            | {"state": OPEN, "properties": i["properties"]}
+            | view.reason(exploited[i["source"]])
+            for i in _open_p1(view, about, list(exploited.values()))
+        ]
+        return p1, _tiers_of(listed) | {
+            "kev_not_known_or_hidden": sum(f.pair[0] not in seen for f in own),
+            "list": listed,
+        }
+
+    return of
+
+
+def _tiers_of(items: list[Answer]) -> Answer:
+    return {
+        "count": len(items),
+        "unconfirmed": sum(i["tier"] == UNCONFIRMED for i in items),
+    }
+
+
+def _count(items: list[Answer]) -> Answer:
+    """A count has no source row of its own, so it names the most urgent finding with its row."""
+    first = (
+        {n: v for n, v in items[0].items() if not n.startswith("properties")}
+        if items
+        else None
+    )
+    return _tiers_of(items) | {"first": first}
+
+
+def _overlapping(
+    view: _View, facts: Iterable[Known], asked: Briefing
+) -> list[Answer] | None:
+    """Sessions that share time with the one asked for; touching ends share none. None: no time asked."""
+    start, end = asked.start, asked.end
+    if start is None or end is None:
+        return None
+    return _access(
+        view,
+        [
+            k
+            for k in _of(facts, ACCESS_GRANTED)
+            if (k.fact.valid_from is None or k.fact.valid_from < end)
+            and (k.fact.valid_until is None or k.fact.valid_until > start)
+        ],
+    )
+
+
 @dataclass(frozen=True)
 class Asker:
     """Asks the memory. `as_of`: only what was known at that time. `tiers`: hide every other fact."""
@@ -501,6 +736,25 @@ class Asker:
         head["question"]["since"] = times.iso(since)
         head["hidden"] = {"facts": hidden, "depending": len(missing) - hidden}
         return head | {"answer": {"facts": shown}}
+
+    def briefing(self, asked: Briefing) -> Answer:
+        """Facts for one decision, never advice. Found if the memory knows at least one of the assets."""
+        head = self._head("briefing", None)
+        head["question"] |= {
+            "assets": list(asked.assets),
+            "supplier": asked.supplier,
+            "cves": list(asked.cves),
+            "from": times.iso(asked.start),
+            "to": times.iso(asked.end),
+        }
+        as_of = self.as_of or self.now
+        found = self.memory.about([Entity(ASSET, a) for a in asked.assets], as_of)
+        named = {e.key for k in found for e in (k.fact.subject, k.fact.object) if e}
+        known = [a for a in asked.assets if a in named]
+        head["not_found"] = [a for a in asked.assets if a not in known]
+        if not known:
+            return head | {"found": False, "answer": None}
+        return self._found(head, lambda view: _briefing(view, asked, known))
 
     def _about(
         self, entity: Entity, build: Callable[[_View, Entity], Answer]

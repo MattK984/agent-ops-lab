@@ -1,5 +1,7 @@
-"""The five tools through a real MCP client in memory: what they are, what they answer, what they refuse."""
+"""The six tools through a real MCP client in memory: what they are, what they answer, what they refuse."""
 
+import hashlib
+import json
 import re
 import threading
 import time
@@ -23,6 +25,7 @@ TOOLS = {
     "about_supplier": ["id_or_name"],
     "what_changed": ["since"],
 }
+SIXTH = "before_you_decide"  # its own answers: test_briefing.py
 FOR = {"asset": "about_asset", "cve": "about_cve", "supplier": "about_supplier"}
 
 
@@ -66,9 +69,9 @@ def described(server):
 # ---------------------------------------------------------------- what is offered
 
 
-def test_exactly_five_read_only_tools(server):
+def test_exactly_six_read_only_tools(server):
     found, _, capabilities = described(server)
-    assert [t.name for t in found] == list(TOOLS)
+    assert [t.name for t in found] == [*TOOLS, SIXTH]
     for t in found:
         hints = t.annotations
         assert (hints.read_only_hint, hints.destructive_hint) == (True, False)
@@ -76,8 +79,51 @@ def test_exactly_five_read_only_tools(server):
     assert capabilities.resources is None and capabilities.prompts is None
 
 
+# sha256 of what main 50e4f76 answered on the sample, before the sixth tool: nothing changes for the clients
+OLD_ANSWERS = [
+    ("memory_overview", {}, "ad0c1aa5f14c0a4821b468205e884a5ab31435dddcca85ef2b7466831f70feea"),
+    ("about_asset", {"asset_id": "ra-gw-01"}, "728203bc945fc2bf264d56f861fe204645a5a4ffab9cc6aabb7feaf66256a907"),
+    ("about_asset", {"asset_id": "plc-press-01"}, "2f64f8da61a59501a603699cce443ea742645b672a6b6958ee17f08ce7120ddd"),
+    ("about_cve", {"cve_id": "CVE-2025-22226"}, "8dfc5afde4e2c3bf254d315e85959c8fa885207b30a448616785d1d646ee5009"),
+    ("about_supplier", {"id_or_name": "tannau"}, "988537ca66e0bdebca5c771b9003069fb52a1e455889349cdc0877373f6b124e"),
+    ("what_changed", {"since": "2027-01-18T00:00+01:00"}, "3bfe4dc8280b5695f1cb288fc238b239c8d59ef87d5273d933f0a2245a08314d"),
+]  # fmt: skip
+OLD_TOOLS = "bae64054944adabccbaeabe2a793b42e84d5b2e5598224c4f8a655c84796db52"
+
+
+def sha256(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+@pytest.mark.parametrize(("tool", "given", "expected"), OLD_ANSWERS)
+def test_the_old_tools_answer_byte_for_byte_as_before(server, tool, given, expected):
+    assert sha256(text_of(in_memory(server, tool, given))) == expected
+
+
+def test_the_old_tools_are_described_as_before(server):
+    old = [t for t in described(server)[0] if t.name in TOOLS]
+    listed = [t.model_dump(mode="json") for t in old]
+    assert sha256(json.dumps(listed, sort_keys=True)) == OLD_TOOLS
+
+
+def test_the_sixth_tool(server):
+    t = described(server)[0][-1]
+    own = ["asset_ids", "supplier", "cve_ids", "from", "to"]
+    properties = t.input_schema["properties"]
+    assert list(properties) == [*own, "as_of", "tiers", "format"]
+    assert t.input_schema["required"] == ["asset_ids"]
+    assert t.input_schema["additionalProperties"] is False
+    limits = [
+        (properties[n].get("minItems"), properties[n]["maxItems"])
+        for n in ("asset_ids", "cve_ids")
+    ]
+    assert limits == [(1, 10), (None, 10)]
+    assert properties["format"]["enum"] == ["text", "json"]
+    assert "facts, not advice" in t.description
+
+
 def test_schemas_and_descriptions(server):
-    for t in described(server)[0]:
+    for t in described(server)[0][:-1]:
         schema = t.input_schema
         assert schema["required"] == TOOLS[t.name]
         assert list(schema["properties"]) == [*TOOLS[t.name], "as_of", "tiers"]
@@ -240,7 +286,7 @@ def test_wrong_arguments_never_reach_the_database(
 def test_an_unknown_tool(untouched, lines):
     result = in_memory(untouched, "approve", {"id": 1})
     assert result.is_error
-    assert text_of(result) == f"there is no such tool; use {', '.join(TOOLS)}"
+    assert text_of(result) == f"there is no such tool; use {', '.join([*TOOLS, SIXTH])}"
     assert " tool=approve " in lines[0]
 
 
@@ -283,7 +329,7 @@ def test_an_instruction_in_a_document_comes_back_inert(lines):
         assert rf"\<b\>{ORDER}\</b\>" in text
         assert "<b>" not in text and "[now]" not in text
         assert "https://evil" not in text and "approved]" not in text
-    assert [t.name for t in described(server)[0]] == list(TOOLS)
+    assert [t.name for t in described(server)[0]] == [*TOOLS, SIXTH]
 
 
 # ---------------------------------------------------------------- size

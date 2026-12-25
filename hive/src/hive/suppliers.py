@@ -52,6 +52,10 @@ class Suppliers:
         digest = hashlib.sha256(_norm(name).encode()).hexdigest()[:12]
         return self.match(name) or f"unmatched-{digest}"
 
+    def find(self, asked: str) -> str | None:
+        """The id for an id, a name or an alias from the list, or None."""
+        return asked if asked in self.names else self.match(asked)
+
     def lookup(self, asked: str) -> str:
         """For a question: an id, a name, an alias or the key of an unmatched supplier."""
-        return asked if asked in self.names else self.match(asked) or asked
+        return self.find(asked) or asked

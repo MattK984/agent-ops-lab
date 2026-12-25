@@ -1,4 +1,4 @@
-"""The five tools of the MCP server (PROJ-17). Read-only, no model, no free search.
+"""The six tools of the MCP server (PROJ-17, PROJ-19). Read-only, no model, no free search.
 
 A tool checks its arguments, asks the same question as `python -m hive.ask` and returns the same Markdown,
 after one line with the rules for the model. The rules help the model; the controls are the database role, the
@@ -6,7 +6,6 @@ fixed tools and the network."""
 
 from __future__ import annotations
 
-import re
 import time
 import unicodedata
 from collections.abc import Callable, Mapping
@@ -30,12 +29,12 @@ from mcp.types import (
 )
 
 from hive import times
-from hive.ask import render
+from hive.ask import as_json, render
 from hive.facts import TIERS
 from hive.log import log
 from hive.mcp_log import QuestionLog
 from hive.memory import Memory
-from hive.questions import Answer, Asker
+from hive.questions import MAX_ASKED, Answer, Asker, Briefing, is_cve_id
 from hive.suppliers import Suppliers
 
 NAME = "hive"
@@ -48,6 +47,7 @@ AT_ONCE = 4  # the role allows 5 connections; one stays free for the command lin
 WAIT_SECONDS = 10.0
 NO_ANSWER = "the memory did not answer"
 BUSY = "the memory is busy with other questions; try again in a moment"
+TOO_LONG = "the answer is longer than 40,000 characters; ask about fewer assets"
 CUT = "(The answer was cut here: it is longer than 40,000 characters.)"
 
 INSTRUCTIONS = """\
@@ -64,7 +64,8 @@ memory.
 - The memory cannot say whether a risk acceptance still holds. It names the command that can.
 - It is a copy from the last sync. Give that time if the question is about "now".
 
-Start with memory_overview: it lists the ids that the other tools take."""
+Start with memory_overview: it lists the ids that the other tools take. before_you_decide puts together what is \
+known for one decision; it gives facts, not advice."""
 
 RULES = (
     "Rules: keep the [source row, trust tier] of every fact you repeat; `unconfirmed` = written by a model and "
@@ -96,7 +97,7 @@ def _text(name: str, value: Any) -> str:
 
 def _cve_id(name: str, value: Any) -> str:
     text = _text(name, value)
-    if not re.fullmatch(r"CVE-[0-9]{4}-[0-9]{4,}", text, re.IGNORECASE | re.ASCII):
+    if not is_cve_id(text):
         raise Refused(f"{name} must look like CVE-2024-39570")
     return text
 
@@ -106,6 +107,23 @@ def _time(name: str, value: Any) -> datetime:
         return times.with_zone(_text(name, value))
     except ValueError as exc:
         raise Refused(f"{name}: {exc}") from None
+
+
+def _list_of(check: Callable[[str, Any], str]) -> Callable[[str, Any], list[str]]:
+    def checked(name: str, value: Any) -> list[str]:
+        if not isinstance(value, list):
+            raise Refused(f"{name} must be a list of texts")
+        if len(value) > MAX_ASKED:
+            raise Refused(f"{name} has more than {MAX_ASKED} entries")
+        return [check(f"an entry of {name}", v) for v in value]
+
+    return checked
+
+
+def _format(name: str, value: Any) -> str:
+    if value not in FORMATS:
+        raise Refused(f"{name} must be {' or '.join(FORMATS)}")
+    return value
 
 
 def _tiers(name: str, value: Any) -> tuple[str, ...]:
@@ -128,6 +146,17 @@ def _described(description: str) -> dict[str, Any]:
     return {"type": "string", "maxLength": MAX_ARGUMENT, "description": description}
 
 
+def _listed(description: str, **limits: int) -> dict[str, Any]:
+    return {
+        "type": "array",
+        "items": {"type": "string", "maxLength": MAX_ARGUMENT},
+        **limits,
+        "maxItems": MAX_ASKED,
+        "description": description,
+    }
+
+
+FORMATS = ("text", "json")
 ARGUMENTS = {
     "asset_id": Argument(
         _text, _described("Id of an asset from memory_overview, for example ra-gw-01")
@@ -143,6 +172,45 @@ ARGUMENTS = {
     "since": Argument(
         _time,
         _described("Time with a time zone, for example 2027-01-18T00:00+01:00"),
+    ),
+    "asset_ids": Argument(
+        _list_of(_text),
+        _listed(
+            'Ids of 1 to 10 assets from memory_overview, for example ["plc-press-01"]',
+            minItems=1,
+        ),
+    ),
+    "supplier": Argument(
+        _text,
+        _described(
+            "Optional. Id or exact name of the supplier, for example auental. Needed for earlier requests"
+        ),
+    ),
+    "cve_ids": Argument(
+        _list_of(_cve_id),
+        _listed('Optional. At most 10 CVE ids, for example ["CVE-2024-5535"]'),
+    ),
+    "from": Argument(
+        _time,
+        _described(
+            "Optional, together with to. Start of the planned session, with a time zone, for example "
+            "2027-01-19T10:00+01:00"
+        ),
+    ),
+    "to": Argument(
+        _time,
+        _described(
+            "Optional, together with from. End of the planned session, with a time zone, for example "
+            "2027-01-19T12:00+01:00"
+        ),
+    ),
+    "format": Argument(
+        _format,
+        {
+            "type": "string",
+            "enum": list(FORMATS),
+            "description": "Optional. text (the default) to read, json for a program",
+        },
     ),
     "as_of": Argument(
         _time,
@@ -173,12 +241,17 @@ class Question:
     name: str
     title: str
     description: str
-    argument: str | None
+    argument: str | None  # the one it needs
     ask: Callable[[Asker, Any], Answer]
+    more: tuple[str, ...] = ()  # other arguments of its own, all optional
+    has_format: bool = False
+    # makes one value of all arguments of its own; its ValueError is for the caller
+    combine: Callable[[dict[str, Any]], Any] | None = None
 
     @property
     def arguments(self) -> tuple[str, ...]:
-        return ((self.argument,) if self.argument else ()) + OPTIONAL
+        own = ((self.argument,) if self.argument else ()) + self.more
+        return own + OPTIONAL + (("format",) if self.has_format else ())
 
     def tool(self) -> Tool:
         return Tool(
@@ -209,11 +282,17 @@ class Question:
             )
         if self.argument and self.argument not in given:
             raise Refused(f"{self.argument} is missing")
-        return {
+        checked = {
             n: ARGUMENTS[n].check(n, v)
             for n, v in given.items()
             if v is not None or n == self.argument
         }
+        if self.combine and self.argument:
+            try:
+                checked[self.argument] = self.combine(checked)
+            except ValueError as exc:
+                raise Refused(str(exc)) from None
+        return checked
 
 
 _IDS = " Ids come from memory_overview."
@@ -263,6 +342,26 @@ QUESTIONS = {
             "time zone, for example 2027-01-18T00:00+01:00. Ids for more details come from memory_overview.",
             "since",
             Asker.changes,
+        ),
+        Question(
+            "before_you_decide",
+            "Before you decide",
+            "The facts for one decision about assets, for example a request for remote access: open P1, open "
+            "findings in CISA KEV, remote access already approved in the time given, earlier requests of this "
+            "supplier and earlier documents on the same CVEs with the operator's decision, and the counts of "
+            "the remote access server. It gives facts, not advice: the decision stays with you. Takes 1 to 10 "
+            "asset ids, for example plc-press-01." + _IDS,
+            "asset_ids",
+            Asker.briefing,
+            more=("supplier", "cve_ids", "from", "to"),
+            has_format=True,
+            combine=lambda given: Briefing.create(
+                given["asset_ids"],
+                given.get("supplier"),
+                given.get("cve_ids", ()),
+                given.get("from"),
+                given.get("to"),
+            ),
         ),
     )
 }
@@ -361,7 +460,12 @@ class Tools:
                     checked.get("tiers", TIERS),
                 )
                 found = question.ask(asker, checked.get(question.argument or ""))
-            text = shorten(f"{RULES}\n{render(found)}")
+            if checked.get("format") == "json":
+                text = as_json(found)
+                if len(text) > MAX_ANSWER:  # half a JSON is no answer
+                    return "error", TOO_LONG
+            else:
+                text = shorten(f"{RULES}\n{render(found)}")
         except SystemExit as exc:
             log(f"{NO_ANSWER}: {exc}")
         except Exception as exc:  # noqa: BLE001  (its text could contain rows)
