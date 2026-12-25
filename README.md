@@ -4,16 +4,57 @@
 
 **AI automations for settings where mistakes are expensive.**
 
-A working lab for running LangGraph agents in production on a small, shared server: human approval before actions, an audit trail, evals and tracing in LangSmith, and a known cost per completed task. Built in the open, on synthetic or public data only.
+When an AI assistant gets an email wrong, someone rewrites the email. When an AI agent gets it wrong in a power grid, a waterworks or a factory, a production line can stop, the lights can go out, or people can get hurt. In critical infrastructure, a mistake is not acceptable.
 
-> **Status, December 2026**
-> - **Automation #1, CVE triage,** runs daily on a small server and reports to the operator over Telegram (P1 alerts and a weekly digest). The lead demo is a fictional plant.
-> - **Evals and CI are in place:** 30 labelled test cases on two estates, and automated checks on every pull request.
-> - **New: a [read-only dashboard](#dashboard)** shows what to contain now, where it sits in the plant and how each finding got its priority.
-> - **[Can the model stay on site?](docs/local-ai/README.md)** A 9B model on a laptop, tested on the same cases as the cloud model.
-> - **New: [automation #2, a news digest](#automation-2-news-digest)** on OT security and industrial AI: collecting daily since Dec 23, 2026, one message every Monday. The model passed its eval, just at the limit ([results](docs/news-digest/evals.md#results)).
-> - **New: [automation #3, document triage with human approval](#automation-3-document-triage-with-human-approval).** On the server since Dec 23, 2026, with made-up documents. The model passed its eval on the second run, after a fix ([results](docs/doc-triage/evals.md#results)).
-> - **New: [one shared memory](#one-shared-memory)** for all three automations. On the server since Dec 24, 2026. It says why a finding is urgent and lists known exploited ones first. A read-only [MCP server](docs/hive/mcp.md) runs since the same day; a coding assistant and a chat use it.
+But every AI model makes mistakes, and it sounds just as sure when it does. No vendor can promise one that is always right. **So the safety has to come from the system around the model: it must catch a mistake before it does harm.** That is the step from an impressive demo to something you can run in production, and it is what this repo is about:
+
+- **A person decides.** An agent proposes, a named person approves. Without that approval, no action is taken.
+- **Fixed rules check the model.** An answer that breaks one is corrected or thrown out.
+- **Everything is on record:** what the agent saw, what it answered, and who approved it.
+- **It is tested, and it can be stopped.** Every agent has a fixed set of test cases, and one switch stops all scheduled jobs.
+
+The human in the loop is not only good practice. For high-risk AI, which includes safety components in the supply of power, water, gas and heating, the EU AI Act [requires human oversight](https://ai-act-service-desk.ec.europa.eu/en/ai-act/article-14): people must be able to understand the system, overrule it and stop it. These rules apply [from December 2, 2027](https://ai-act-service-desk.ec.europa.eu/en/ai-act/eu-ai-act-implementation-timeline). The agents in this lab only advise and control no machine, but I build them with the same idea in mind.
+
+## What this is
+
+This is my working lab: AI agents that run on a schedule on a small server, built with LangGraph, LangSmith and Postgres, with a known cost per case.
+
+The example is a fictional manufacturer, Musterwerk GmbH. Three agents work for it: one rates security flaws in its machines, one reads documents from its suppliers, one follows the security news. A shared memory joins what they know. All data is synthetic or public.
+
+**What you will find here**
+
+1. [The hive mind](#the-hive-mind-one-memory-for-all-agents): the idea behind the shared memory, and [how it works here](#one-shared-memory)
+2. [Why this matters](#why-this-matters-for-operators-of-critical-systems): four questions every security review asks
+3. The three agents: [CVE triage](#automation-1-cve-triage-agent), [news digest](#automation-2-news-digest) and [document triage with human approval](#automation-3-document-triage-with-human-approval)
+4. [Local AI](#local-ai-can-the-model-stay-on-site): can the model stay on site?
+5. For builders: [what's in the repo](#whats-here), [the guardrails](#guardrails-the-rules-this-stack-keeps) and [how to run it](#run-it)
+
+## The hive mind: one memory for all agents
+
+In a bee colony, no single bee knows everything, but the colony does. What one bee finds, the others can use.
+
+AI agents in a company usually work the other way round. Each one has its own task and its own data, and what it finds out stays there. Ask about one machine, and you have to ask every agent and put the answer together yourself.
+
+**A hive mind gives all agents one shared memory.** It holds what they found out, and for every fact also where it comes from, when it was known, and whether a person has confirmed it. That last part matters most: without it, one agent's mistake would spread to everyone who asks.
+
+For the plant, this means that one question is enough. "What do we know about the press line controller?" returns its open security flaws, the supplier who asked for access, and who approved it. Today people ask the memory, through a chat or a coding assistant. The next step is that the agents ask it too, before they judge.
+
+[![The loop: agents work in their own systems, code copies their facts into the shared memory, people and a coding assistant ask it, a named person decides, and the decision becomes a fact too](docs/hive/images/concept-loop.svg)](docs/hive/concept.md)
+
+- **[The main ideas, in pictures](docs/hive/concept.md):** why agents need a shared memory, and what keeps it trustworthy
+- **[Case study](docs/hive/case-study.md):** ten questions in a chat, 9 answered right for $0.02 in total, and what the miss taught me
+- **[What it can do, in short](#one-shared-memory)** · [how it is built](docs/hive/README.md) · [MCP server](docs/hive/mcp.md)
+
+> **What runs, December 2026** (one small server, synthetic data)
+>
+> | | What it does | State |
+> |---|---|---|
+> | [CVE triage](#automation-1-cve-triage-agent) | Rates new vulnerabilities for each machine, alerts on Telegram, has a [dashboard](#dashboard) | Daily |
+> | [News digest](#automation-2-news-digest) | One message on OT security and industrial AI every Monday | Collecting since Dec 23 |
+> | [Document triage](#automation-3-document-triage-with-human-approval) | Proposes the next step for supplier documents; a person approves | Since Dec 23 |
+> | [Shared memory](#one-shared-memory) | Joins the three with the plant's inventory, answers a chat and a coding assistant | Since Dec 24 |
+>
+> Each model job has a fixed eval set, and every pull request runs automated checks. Also tested: [can the model stay on site?](docs/local-ai/README.md)
 >
 > In this repo the systemd timers ship switched off (`AGENT_OPS_SCHEDULE=off`), so a clone sends nothing until you turn them on.
 
@@ -27,6 +68,20 @@ Most AI automations in plants and critical infrastructure don't fail at the demo
 4. **What does it cost per case?** Not per token: per completed task, so it can be compared with the manual process.
 
 This repo is where I build the patterns that answer those questions, on infrastructure I run myself. They are the same questions IEC 62443 and NIS2 ask of an OT operator, and the same ones DORA asks of a bank.
+
+## One shared memory
+
+**On the server since Dec 24, 2026.** Each automation knows only its own part. A daily job joins them with the plant's inventory, so one question gets one answer: which findings are open on this asset, which supplier wrote about it, who got remote access and when.
+
+- **Every line shows its source and how far to trust it:** from code, from a person or approved by one, or from a model and unconfirmed.
+- **No model and no embeddings.** Plain Postgres; code decides what belongs together.
+- **It can answer for a past point in time:** what did we know when we decided?
+- **It can only add facts,** and it can't write to the agents' databases. After each run, its priorities are compared with the CVE agent's findings; a difference fails the run.
+- **No technician's name, no Telegram id, no rejected model output.**
+- **Says why:** every open P1 and P2 shown comes with the reason of the rule and what the guard did. If the model changed the priority, the answer says so.
+- **Used by two clients:** since Dec 24, 2026 an [MCP server](docs/hive/mcp.md) offers five read-only questions to a coding assistant and a chat (Open WebUI with Claude Haiku 5.5), with a token per client. The server stays private, but questions and answers go to the model provider.
+
+Try it on the sample data, without a database: `cd hive && uv run python tests/sample_hive.py`, or through the MCP server with `tests/sample_mcp.py`. The ideas behind it: [hive mind](docs/hive/concept.md). Questions, setup and limits: [shared memory](docs/hive/README.md).
 
 ## Automation #1: CVE triage agent
 
@@ -140,7 +195,7 @@ One Telegram message on Monday morning: at most 8 items on OT security and indus
 - **The model rates one news item at a time, the guard checks every answer.** An invented number, CVE id or link means the answer is never shown; the item appears under "Not rated" with its original title.
 - **The message says what is missing:** items not rated, items that did not fit, sources not reached.
 - **Own database, own role, own small container.** It can't touch the CVE data.
-- **A fixed eval** of 22 labelled cases with a pass mark set before the first run. The model made 86 % correct decisions, a fixed word list 73 % ([evals](docs/news-digest/evals.md#results)).
+- **A fixed eval** of 22 labelled cases with a pass mark set before the first run. The model made 86 % correct decisions, just enough to pass; a fixed word list made 73 % ([evals](docs/news-digest/evals.md#results)).
 
 What it does, setup and limits: [news digest](docs/news-digest/README.md).
 
@@ -156,20 +211,6 @@ Suppliers send security notices and ask for remote access. A job reads these doc
 - **A fixed eval** of 16 made-up documents, two of them with instructions for the model, and a pass mark set before the first run ([evals](docs/doc-triage/evals.md)). The first run failed; after a fix the second passed with 15 of 16, on the same documents ([results](docs/doc-triage/evals.md#results)).
 
 What it does, rules, setup and limits: [document triage](docs/doc-triage/README.md).
-
-## One shared memory
-
-**On the server since Dec 24, 2026, and not yet connected to a chat.** Each automation knows only its own part. A daily job joins them with the plant's inventory, so one question gets one answer: which findings are open on this asset, which supplier wrote about it, who got remote access and when.
-
-- **Every line shows its source and how far to trust it:** from code, from a person or approved by one, or from a model and unconfirmed.
-- **No model and no embeddings.** Plain Postgres; code decides what belongs together.
-- **It can answer for a past point in time:** what did we know when we decided?
-- **It can only add facts,** and it can't write to the agents' databases. After each run, its priorities are compared with the CVE agent's findings; a difference fails the run.
-- **No technician's name, no Telegram id, no rejected model output.**
-- **Says why:** every open P1 and P2 shown comes with the reason of the rule and what the guard did. If the model changed the priority, the answer says so.
-- **Used by two clients:** since Dec 24, 2026 an [MCP server](docs/hive/mcp.md) offers five read-only questions to a coding assistant and a chat (Open WebUI with Claude Haiku 5.5), with a token per client. The server stays private, but questions and answers go to the model provider.
-
-Try it on the sample data, without a database: `cd hive && uv run python tests/sample_hive.py`, or through the MCP server with `tests/sample_mcp.py`. Questions, setup and limits: [shared memory](docs/hive/README.md).
 
 ## Local AI: can the model stay on site?
 
@@ -216,7 +257,7 @@ The same model also answers questions about private notes, fully offline: 8 of 1
 | `docs/cve-triage/` | Plant estate, product brief, setup, checkpoint A and B runbooks, scheduling, evals, current findings, decisions, trust, dashboard |
 | `docs/news-digest/` | News digest: what it does, setup, limits, evals |
 | `docs/doc-triage/` | Document triage: what it does, rules, roles, setup, limits, evals |
-| `docs/hive/` | Shared memory: what it stores, questions, roles, setup, limits; the MCP server |
+| `docs/hive/` | Shared memory: the main ideas, a case study, what it stores, questions, roles, setup, limits; the MCP server |
 | `docs/local-ai/` | Case study: a 9B model on a laptop, as the triage model and as an assistant for private notes |
 | `CODING_STANDARDS.md` | Judgement rules for people and coding agents working on this repo |
 | `GLOSSARY.md` | The project's terms (P1 alert, notification, action, pair, open finding …) and the words to avoid |
