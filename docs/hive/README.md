@@ -7,7 +7,7 @@ every line. New here? Start with [the main ideas](concept.md) or the [case study
 **State:** on the server since Dec 24, 2026. It has a command line and an [MCP server](mcp.md), which also runs
 since that day. Two clients use it: a coding assistant and a chat (Open WebUI with Claude Haiku 5.5). Their questions and the
 answers go to the model provider. The sixth question, `briefing`, and its first client among the agents, the
-[document triage](../doc-triage/README.md#what-the-shared-memory-knows), are built (PROJ-19) and not yet on the server.
+[document triage](../doc-triage/README.md#what-the-shared-memory-knows), have been live since Dec 25, 2026 (PROJ-19).
 
 ```mermaid
 flowchart LR

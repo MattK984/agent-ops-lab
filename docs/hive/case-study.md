@@ -110,7 +110,8 @@ questions.
 ## What this doesn't show
 
 - **Ten questions, one pass, one scorer.** I knew the expected answers when I scored them. This is a check that it works, not a benchmark.
-- **No comparison without the memory.** Whether an agent decides better with it is the next thing to measure.
+- **No comparison without the memory** in this test. That came the day after, with the document triage: 8 of 12 made-up cases right
+  without the memory, 12 of 12 with it ([results and limits](../doc-triage/evals.md#third-run-2026-12-25-with-the-shared-memory-passed)).
 - **Synthetic plant, clean data.** Real inventories have wrong names and gaps. Supplier names are matched against a list kept by hand.
 - **As old as the last sync,** which runs once a day.
 - **The chat is not on site.** The server is private, but questions and answers go to the model provider. For real plant data, a

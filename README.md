@@ -207,9 +207,9 @@ Suppliers send security notices and ask for remote access. A job reads these doc
 - **The program that proposes cannot approve.** Two programs, two database roles. A release without a matching approval is refused by the database itself.
 - **One decision per proposal,** by one named person, for exactly the text they saw, within 7 days.
 - **Nothing is sent to a supplier.** The operator gets the approved draft and sends it.
-- **It asks the shared memory before it proposes** (built, not yet on the server): is a known exploited flaw open on the asset, is it already booked, was this supplier turned down before? Three fixed rules can only make a proposal more careful, and the operator sees the facts with their source ([how it works](docs/doc-triage/README.md#what-the-shared-memory-knows)).
+- **It asks the shared memory before it proposes** (since Dec 25, 2026): is a known exploited flaw open on the asset, is it already booked, was this supplier turned down before? Three fixed rules can only make a proposal more careful, and the operator sees the facts with their source ([how it works](docs/doc-triage/README.md#what-the-shared-memory-knows)).
 - **The kill switch stops the approver too.**
-- **A fixed eval** of 16 made-up documents, two of them with instructions for the model, and a pass mark set before the first run ([evals](docs/doc-triage/evals.md)). The first run failed; after a fix the second passed with 15 of 16, on the same documents ([results](docs/doc-triage/evals.md#results)). 15 more cases for the shared memory have their labels and pass mark, and no run yet.
+- **A fixed eval** of 16 made-up documents, two of them with instructions for the model, and a pass mark set before the first run ([evals](docs/doc-triage/evals.md)). The first run failed; after a fix the second passed with 15 of 16, on the same documents ([results](docs/doc-triage/evals.md#results)). 12 more cases show what the shared memory adds: 8 right without it, 12 with it. A second model that judged for itself sent every request it saw to a person ([results](docs/doc-triage/evals.md#third-run-2026-12-25-with-the-shared-memory-passed)).
 
 What it does, rules, setup and limits: [document triage](docs/doc-triage/README.md).
 
