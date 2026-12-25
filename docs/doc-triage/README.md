@@ -6,7 +6,7 @@ Telegram message per document with the facts, the quotes they come from, the rul
 
 **State:** on the server since 2026-12-23. That day one proposal was approved and one rejected from the inbox to the audit.
 The eval passed on the second run ([evals](evals.md#results)). All documents are made up.
-The question to the shared memory (PROJ-19) is built and not yet on the server.
+The question to the shared memory (PROJ-19) has been live since Dec 25, 2026.
 
 ## What it does
 

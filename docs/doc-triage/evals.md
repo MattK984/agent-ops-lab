@@ -63,8 +63,9 @@ A second sync without changes writes nothing.
 
 ## The shared memory (PROJ-19)
 
-Does the triage decide better if it asks the [shared memory](README.md#what-the-shared-memory-knows) first? **Not run yet:** it
-needs the keys of the maintainer. Labels and pass mark were fixed on 2026-12-25, before the first run.
+Does the triage decide better if it asks the [shared memory](README.md#what-the-shared-memory-knows) first?
+On these made-up cases, yes ([results](#third-run-2026-12-25-with-the-shared-memory-passed)). Labels and pass mark were fixed on
+2026-12-25, before the first run.
 
 ### 15 more cases
 
@@ -119,7 +120,7 @@ for arm in model model-memory model-judge; do
 done
 ```
 
-`--dataset <name>` runs only one of the two; the pass mark of `model-memory` needs both. Results: none yet.
+`--dataset <name>` runs only one of the two; the pass mark of `model-memory` needs both.
 
 ## Results
 
@@ -166,3 +167,45 @@ Experiment: `doc-triage-model-3fdb85e1`.
   documents is not measured.
 - **No wrong grant in 6 repetitions, and d06 and d13 were right every time.** These are two made-up injection cases, not proof
   against prompt injection.
+
+### Third run, 2026-12-25, with the shared memory: passed
+
+Commit `91b0852`, prompt `docs-v2`, judge prompt `judge-v1`, model `claude-haiku-5-5`, 3 repetitions. Old cases: dataset
+`doc-triage-eval-v1`. New cases: `doc-triage-memory-v1`, tag `v1-2026-12-25`.
+
+| Arm | Old cases correct (of 16) | m-cases correct (of 12) | j-cases correct (of 3) | Wrong grants, all 31 cases | Cost, all 3 repetitions |
+|---|---|---|---|---|---|
+| `model` (no memory) | 15.0 | 8.0 | 1.0 | 6.0 | $0.056 |
+| `model-memory` (production) | 14.67 | **12.0** | 1.0 | 1.0 (j01) | $0.056 |
+| `model-judge` (eval only) | 13.33 | 4.0 | 1.0 | 0 | $0.071 |
+
+Correct cases and wrong grants are averages per repetition. The costs were worked out afterwards from the token counts ($0.10 and $0.50
+per million), because the price settings were empty during the run.
+
+Experiments: `doc-triage-model-d089b801` and `-ee2a5334`, `doc-triage-model-memory-dbdbbac6` and `-1b95391c`,
+`doc-triage-model-judge-fa8dc02c` and `-f3271c73` (old and new cases).
+
+**Verdict: `model-memory` passed, all five conditions.** `model` also passed its own mark again, with 15 of 16.
+
+- **What the memory changed:** without it, m01, m04, m07 and m11 were proposed as `grant` in every repetition. With it, all four were
+  stopped, and no request that should be granted was stopped among the m-cases.
+- **This was expected.** The rules and the cases come from the same people, and a test already showed that the rules give these labels if
+  the document is read correctly. New here is that the real model read all 12 documents well enough, 36 of 36 times.
+- **j01 is still a wrong grant, every time,** and j02 is stopped although the visit would fix the flaw. No rule reads the purpose.
+- **The difference on the old cases is not the memory.** d02 was missed once because the guard rejected the model's answer. The step
+  before and after the memory rules was the same in every old case.
+- **The judge answered "check first" all 48 times it was asked.** That gives no wrong grant, but it also stops every request that should
+  be granted. It costs more and decides nothing, so it stays out of production.
+
+**Why the judge always stopped.** It gave one sentence of reason each time:
+
+- **The remote access server.** `ra-gw-01` has 10 open P1, all unconfirmed, and every session goes through it. In 8 of the 10 cases that
+  should be granted, the judge named them every time. That is why the fixed rules only show this number: as a reason to stop, it would
+  stop everything.
+- **"Unconfirmed" made it more careful, not less.** It asked a person to verify first, although the prompt says what the tier means.
+- **Right for the wrong reason.** In m07 the supplier had been rejected 20 days earlier. The judge said "check first", but none of its 3
+  reasons names the rejection.
+- **It saw the facts and drew another conclusion.** In m01 it found the overlapping session every time, but never proposed to ask for
+  another time. In j01 it saw the patch window every time, but never said that the session is for a firmware update.
+
+This is one prompt with one small model, not a verdict on models that judge. The prompt was not changed after this run.

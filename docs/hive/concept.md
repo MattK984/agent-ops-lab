@@ -68,13 +68,14 @@ If a model is tricked by a manipulated document, it can still give a bad answer.
 | Shared memory over three automations and the plant inventory | Runs since Dec 24, 2026 |
 | Trust tiers, looking back in time, reasons | Built |
 | Questions from a chat and a coding assistant | Runs since Dec 24, 2026 ([test: 9 of 10 right](case-study.md#the-test)) |
-| Agents ask the shared memory before they judge | Built for the [document triage](../doc-triage/README.md#what-the-shared-memory-knows). The comparison with and without it is [prepared](../doc-triage/evals.md#the-shared-memory-proj-19) and has not been run yet |
+| Agents ask the shared memory before they judge | Built for the [document triage](../doc-triage/README.md#what-the-shared-memory-knows). On 12 made-up cases it was right 8 times without the memory and 12 times with it ([results and limits](../doc-triage/evals.md#third-run-2026-12-25-with-the-shared-memory-passed)) |
 | Knowledge by voice: a spoken shift note, unconfirmed until a person approves it | Planned |
 | A graph database | Only if a real question needs it. So far plain Postgres has been enough |
 
 **One result that keeps me honest:** in an earlier test, the CVE agent got analyses approved by a person as its preferred examples. That
 made no measurable difference on 26 cases ([numbers](../cve-triage/evals.md#approved-first-recall-2026-12-18)). In my
-test, the shared memory helped a person find answers. Whether it makes agents decide better is still open.
+test, the shared memory helped a person find answers. In the document triage it stopped four made-up requests that
+would have been granted without it. How often that happens with real requests is still open.
 
 ## Where to go next
 

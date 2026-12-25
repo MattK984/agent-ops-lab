@@ -6,8 +6,8 @@ trust tier.
 
 **State:** running on the server since Dec 24, 2026. Two clients use it: a coding assistant and a chat (Open WebUI with Claude
 Haiku 5.5). These clients and their models are set up by hand and are not part of this repo. A third client, the
-[document triage](../doc-triage/README.md#what-the-shared-memory-knows), and the sixth tool are built (PROJ-19) and not yet on the
-server.
+[document triage](../doc-triage/README.md#what-the-shared-memory-knows), and the sixth tool have been live since
+Dec 25, 2026 (PROJ-19).
 
 > **The server stays private, but the questions and answers go to the model provider of the client.** Both clients of today use
 > a cloud model, so this data leaves the site: ids, findings and their reasons, file names, supplier names and recommended
