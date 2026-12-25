@@ -1,9 +1,10 @@
-# Shared memory: read the three databases and the inventory, after the other morning jobs. No model.
+# Shared memory: read the three databases and the inventory. Before the document triage
+# at 07:15, which asks this memory (PROJ-19). It sees documents and decisions up to the day before. No model.
 [Unit]
 Description=agent-ops: daily sync of the shared memory
 
 [Timer]
-OnCalendar=*-*-* 08:00:00 Europe/Berlin
+OnCalendar=*-*-* 07:05:00 Europe/Berlin
 Persistent=true
 RandomizedDelaySec=3min
 Unit=agent-ops-job@hive-sync-daily.service

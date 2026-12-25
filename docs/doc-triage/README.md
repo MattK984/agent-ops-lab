@@ -6,6 +6,7 @@ Telegram message per document with the facts, the quotes they come from, the rul
 
 **State:** on the server since 2026-12-23. That day one proposal was approved and one rejected from the inbox to the audit.
 The eval passed on the second run ([evals](evals.md#results)). All documents are made up.
+The question to the shared memory (PROJ-19) is built and not yet on the server.
 
 ## What it does
 
@@ -16,11 +17,11 @@ The eval passed on the second run ([evals](evals.md#results)). All documents are
 | `python -m doc_triage.audit <id>` | By hand | Prints the history of one proposal |
 
 ```
-load → extract → guard → decide → render → store → deliver        one graph and one trace per document
+load → extract → guard → facts → memory → decide → render → store → deliver        one graph and one trace per document
 ```
 
-The model only reads: one call per document. Code checks its answer, matches the assets, chooses the next step and
-writes the draft. After approval the operator gets the draft as a file and sends it themselves. Nothing goes to a
+The model only reads: one call per document. Code checks its answer, matches the assets, asks the [shared
+memory](../hive/README.md) what it knows about them, chooses the next step and writes the draft. The model never sees the memory. After approval the operator gets the draft as a file and sends it themselves. Nothing goes to a
 supplier or another system.
 
 ### Intake
@@ -68,6 +69,36 @@ The first rule that matches wins:
   agent and the installed version next to the quoted affected versions.
 - **"Findings not checked"** means the plant database did not answer or its role is not set up. It is not good news.
 
+### What the shared memory knows
+
+For an access request or an advisory that names at least one asset, the job asks the [shared memory](../hive/README.md) one
+question, [`briefing`](../hive/README.md#ask): what is known about these assets, this supplier and this time? It uses the
+[MCP server](../hive/mcp.md) with its own token, once, and waits at most 5 seconds.
+
+Three rules run after the ones above, and **only if the step so far is `grant`**. They can make a proposal more careful, nothing
+else:
+
+| # | Condition | Next step | Reason shown |
+|---|---|---|---|
+| R1 | An approved session on the same asset overlaps the requested time (touching ends don't) | ask | the asset is already booked at that time; please suggest another time |
+| R2 | An open finding on the asset is in CISA KEV | handle by hand | check first: a known exploited flaw is open on this asset |
+| R3 | The operator rejected a proposal for a request of the same supplier for the same asset in the last 90 days | handle by hand | check first: an earlier request was rejected on (date) |
+
+- If several apply, all reasons are listed and "handle by hand" wins.
+- **Only confirmed facts change the step** (`source` or `approved`). For R2 that is the KEV date plus the assessment or the reason
+  that code wrote for it; the model's priority plays no part. For R3 it is the operator's decision, whatever step was proposed.
+  Everything else is shown with its tier and changes nothing: open P1, unconfirmed facts, an approved decline, "already known: ticket
+  approved on ...".
+- **The message** has a block "What we already know" with the time of the last sync and at most 6 lines, the most important first, each
+  with its source row and tier. The rest is in the draft of a ticket or note. For a reply to a supplier the message names the
+  audit instead: **a reply never holds anything from the memory** but the reason of R1, without the other company's name.
+- **"Shared memory not asked"** gives a reason: switched off, no answer, too slow, not allowed, unusable answer, or more than 10
+  assets. The proposal is then made as if there was no memory. **It is not good news.**
+- **"The memory is from (date), today's sync has not run yet"** and "older than 26 hours" are warnings. The step does not change.
+- **"The supplier is not known to the memory"** means there is no history to look at, not that it is clean. The name must be in the
+  memory's list. A name that also names the technician, or is longer than 100 characters, is not sent.
+- Answer, last sync and applied rules are stored with the facts and are part of the hash. `doc_triage.audit` prints them.
+
 ### Approval
 
 A tap counts only if
@@ -99,6 +130,7 @@ In `.env` (see `.env.example`). LangSmith and the Anthropic key are shared with 
 | `DOCS_DB`, `DOCS_AGENT_USER`, `DOCS_APPROVER_USER`, `DOCS_FINDINGS_USER` | `agent_ops_docs`, `docs_agent`, `docs_approver`, `docs_findings_reader` | Own database, three roles |
 | `DOCS_LLM` | `on` | `off`: no model call, every document goes to "handle by hand" |
 | `DOCS_LLM_MODEL` | `claude-haiku-5-5` | |
+| `DOCS_MEMORY_URL`, `DOCS_MEMORY_TOKEN` | empty | The shared memory: `http://hive-mcp:8000/mcp` and the token of the client `docs`. If one is empty, it is switched off and the message says so |
 
 - **`DOCS_BOT_TOKEN` needs a second bot.** Only one program can read a bot's updates.
 - **`DOCS_INBOX`** is an absolute path on the host. It is mounted read-only; the files must be readable for uid 10001.
@@ -119,6 +151,11 @@ ops/doc-approver.sh up
 ```
 
 - A dry run reads the database and, unless `DOCS_LLM=off`, sends the new documents to the model. It leaves no trace.
+- **Switch on the question to the shared memory:** set up the [MCP server](../hive/mcp.md#setup-on-the-server) first. Then add an
+  entry `docs:<token>` to `HIVE_MCP_TOKENS`, set the two `DOCS_MEMORY_*` values, and run
+  `docker compose build hive doc-triage`, `ops/hive-mcp.sh up`, `ops/doc-approver.sh down`, `ops/doc-approver.sh up` and
+  `sudo ops/install-timers.sh`. The last one moves the sync to 07:05. Nothing starts the MCP server for the job.
+- A dry run asks the memory too.
 - To change a password, edit `.env`, run `ops/create-docs-db.sh` again and restart the approver (`down`, `up`).
 
 ### The approver and the kill switch
@@ -172,8 +209,11 @@ docker compose run --rm -T doc-triage python -m doc_triage.audit 12
 | Destination | What it receives |
 |---|---|
 | Anthropic | Per new document: a short id and the full text |
-| LangSmith, if tracing is on | The same, the answer, and each step: matched assets with zone, owner, patch window and installed version, findings, draft and message. Tag `doc-triage` |
-| Telegram (approval bot) | The message, the document, the draft; after approval the draft again |
+| LangSmith, if tracing is on | The same, the answer, and each step: matched assets with zone, owner, patch window and installed version, findings, **the answer of the shared memory**, draft and message. Tag `doc-triage` |
+| Telegram (approval bot) | The message, the document, the draft; after approval the draft again. **Message and internal drafts now also hold facts from the shared memory:** other companies' sessions, open findings, earlier requests |
+
+The question to the shared memory stays on the host: asset ids, the supplier's name, CVE ids and the requested time, never the
+technician's name. The MCP server writes it to its log.
 
 The documents and the plant are made up. With real ones, all of this would be sent.
 
@@ -190,6 +230,16 @@ The documents and the plant are made up. With real ones, all of this would be se
 - Times with a time zone in the quote ("09:00 UTC") are not converted; all times are read as local time. Look at the quote.
 - Number words ("three systems") in the summary are not checked.
 - An asset counts if its name appears anywhere in the document, also in "X is not affected".
+- **The shared memory is a copy from the last sync.** Two overlapping requests in one run don't see each other, and an approval of
+  today is known tomorrow.
+- **The sync can come after the triage.** It starts 10 minutes earlier, and a lock keeps the jobs apart but not in order. After a long CVE
+  run or a reboot the triage can go first and ask yesterday's memory. The block then says that today's sync has not run yet.
+- **"Check first" can't become a grant by a tap.** You handle it by hand, and the memory never learns of a session granted that way, so
+  R1 can't see it.
+- **R2 stays until the finding is retired,** also if the risk was accepted: the memory can't tell whether an acceptance still holds. On the
+  sample data it applies to 5 of the 15 assets: `scada-01`, `srv-virt-01`, `bkp-01`, `fw-ot-01` and `sw-core-01`.
+- **A session that is moved or cancelled** after its approval still counts as booked.
+- **No rule reads the purpose of a session.** A visit to fix the known exploited flaw also becomes "check first".
 - One approver, one chat. PDF and e-mail are not read.
 
 ## Development

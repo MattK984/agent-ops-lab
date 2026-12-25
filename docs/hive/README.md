@@ -6,7 +6,8 @@ every line. New here? Start with [the main ideas](concept.md) or the [case study
 
 **State:** on the server since Dec 24, 2026. It has a command line and an [MCP server](mcp.md), which also runs
 since that day. Two clients use it: a coding assistant and a chat (Open WebUI with Claude Haiku 5.5). Their questions and the
-answers go to the model provider.
+answers go to the model provider. The sixth question, `briefing`, and its first client among the agents, the
+[document triage](../doc-triage/README.md#what-the-shared-memory-knows), are built (PROJ-19) and not yet on the server.
 
 ```mermaid
 flowchart LR
@@ -15,8 +16,9 @@ flowchart LR
   C[(CVE triage)] --> S
   N[(news digest)] --> S
   S[sync, daily<br/>no model] -->|append only| H[(hive.facts)]
-  H --> A[ask<br/>overview · asset · cve · supplier · changes]
+  H --> A[ask<br/>overview · asset · cve<br/>supplier · changes · briefing]
   H --> M[MCP server<br/>the same questions, read-only]
+  M -->|briefing| D
   C -.->|consistency check| S
 ```
 
@@ -27,8 +29,8 @@ flowchart LR
 
 | Program | Runs | What |
 |---|---|---|
-| `python -m hive.sync` | Job `hive-sync-daily`, every day 08:00 Europe/Berlin | Loads new facts, then runs the consistency check |
-| `python -m hive.ask` | By hand | Answers five questions. It can only read |
+| `python -m hive.sync` | Job `hive-sync-daily`, every day 07:05 Europe/Berlin, before the document triage | Loads new facts, then runs the consistency check |
+| `python -m hive.ask` | By hand | Answers six questions. It can only read |
 | `python -m hive.mcp_server` | While it is switched on (`ops/hive-mcp.sh up`) | Answers the same questions over MCP: [mcp.md](mcp.md) |
 
 ## Ask
@@ -39,6 +41,8 @@ docker compose run --rm -T hive-ask asset ra-gw-01
 docker compose run --rm -T hive-ask cve CVE-2024-39570 --as-of 2026-12-22T13:00Z
 docker compose run --rm -T hive-ask supplier lindtal --tier source,approved
 docker compose run --rm -T hive-ask changes --since 2027-01-18T00:00+01:00 --json
+docker compose run --rm -T hive-ask briefing --asset plc-press-01 --supplier auental \
+  --from 2027-01-19T10:00+01:00 --to 2027-01-19T12:00+01:00
 ```
 
 | Question | Answer |
@@ -48,7 +52,14 @@ docker compose run --rm -T hive-ask changes --since 2027-01-18T00:00+01:00 --jso
 | `cve <id>` | Score and KEV date, findings per asset, risk decisions, approved analyses, documents, news |
 | `supplier <id or name>` | Its documents, remote access granted, the assets it touches with their open P1 |
 | `changes --since <time>` | What the sources recorded since then |
+| `briefing --asset <id>` | The facts for one decision: open P1, open findings in CISA KEV, remote access already approved in the time given, earlier requests of the supplier, earlier documents on the same CVEs, and the counts of the remote access server |
 
+- **A briefing gives facts, not advice.** `--asset` and `--cve` may be repeated, at most 10 each. `--supplier`, `--cve` and
+  `--from` with `--to` are optional; without them that part says "not asked". An asset the memory doesn't know is named, and only
+  if it knows none of them is the exit code 3. Two sessions that touch (one ends when the other starts) don't overlap.
+- **A line with a count** has no source row of its own. It says how many findings are unconfirmed and names the most urgent one
+  with its row.
+- **The remote access server** is the asset `ra-gw-01`, a fixed value in the code: the inventory has no field for it.
 - **Known exploited first:** the open P1 in `overview` are ordered by KEV date (newest first), then the higher CVSS, then the
   newest assessment, then CVE and asset id. If CVSS and KEV date are not known at that time or hidden by the filter, the line
   says so, and that P1 comes last.
@@ -67,7 +78,7 @@ docker compose run --rm -T hive-ask changes --since 2027-01-18T00:00+01:00 --jso
 - **`--tier <list>`** shows only facts of these trust tiers. The newest facts are chosen first and filtered second, so an old
   confirmed state never looks like the current one. The answer says how many facts it hides. A fact that is only reached
   through a hidden one is hidden as well.
-- **`--json`** gives everything; the Markdown shortens long lists to every P1 and 10 others, and `overview` to 30 P1. Text from outside is kept apart
+- **`--json`** gives everything, for a briefing without line breaks; the Markdown shortens long lists to every P1 and 10 others, and `overview` to 30 P1. Text from outside is kept apart
   there under `untrusted_text`.
 - **Text from outside is printed inert:** no links, no formatting.
 - Every answer starts with the last successful sync per source, and warns if one is older than 26 hours.
@@ -187,7 +198,7 @@ ops/schedule.sh on                                 # switches on all scheduled j
 
 ## Limits
 
-- **Up to a day behind.** It is a daily copy. For what holds right now, ask the source; whether a risk acceptance still
+- **Up to a day behind.** It is a daily copy, made at 07:05: an approval of today is known tomorrow. For what holds right now, ask the source; whether a risk acceptance still
   holds is only decided by `cve_triage.explain`, and the answer names that command.
 - **The source can be wrong.** A document that names an asset is a claim of its sender. Nobody checks who wrote it.
 - **The supplier list is kept by hand.** Removing an alias later doesn't move documents back.

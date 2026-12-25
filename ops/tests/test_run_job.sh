@@ -156,7 +156,7 @@ out="$("$OPS/run-job.sh" hive-sync-daily)"; rc=$?
 check "hive-sync-daily runs the sync module" '[[ $rc -eq 0 && "$out" == *"result=ok"* && "$(calls)" == "compose run --rm -T hive python -m hive.sync" ]]'
 out="$(FAKE_RC=1 "$OPS/run-job.sh" hive-sync-daily)"; rc=$?
 check "a failed sync alerts, without a secret in the output" '[[ $rc -eq 1 && "$out" == *"alert=sent http=200"* && "$out" != *S3CRET* ]]'
-check "the hive timer runs every day at 08:00" 'grep -qxF "OnCalendar=*-*-* 08:00:00 Europe/Berlin" "$OPS/systemd/agent-ops-hive-sync-daily.timer"'
+check "the hive timer runs every day at 07:05, before the docs timer" 'grep -qxF "OnCalendar=*-*-* 07:05:00 Europe/Berlin" "$OPS/systemd/agent-ops-hive-sync-daily.timer"'
 
 for t in "$OPS"/systemd/*.timer; do
   unit="$(sed -n 's/^Unit=agent-ops-job@\(.*\)\.service$/\1/p' "$t")"

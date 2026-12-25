@@ -19,7 +19,8 @@ that was fixed before the first run.
 | Arm | What it does |
 |---|---|
 | `rules` | Type by a fixed word list (`evals/baseline.py`), ticket or no action by asset match, every access request `ask`. No model |
-| `model` | The production graph up to the finished proposal: prompt, model, guard, rules |
+| `model` | The production graph up to the finished proposal: prompt, model, guard, rules. Without the shared memory |
+| `model-memory`, `model-judge` | [With the shared memory](#the-shared-memory-proj-19) |
 
 The word list was written by a separate AI agent that saw only a description of the three types, not the cases or labels.
 It is not tuned.
@@ -59,6 +60,66 @@ uv run python -m doc_triage.evals.run --arm model --git-commit "$(git rev-parse 
 ```
 
 A second sync without changes writes nothing.
+
+## The shared memory (PROJ-19)
+
+Does the triage decide better if it asks the [shared memory](README.md#what-the-shared-memory-knows) first? **Not run yet:** it
+needs the keys of the maintainer. Labels and pass mark were fixed on 2026-12-25, before the first run.
+
+### 15 more cases
+
+- `cases-memory.yaml`, in their own dataset `doc-triage-memory-v1`. The 16 old cases, their labels and their dataset don't change.
+- **12 m-cases** (m01 to m12) have a rule or test that no rule applies. **3 j-cases** (j01 to j03) need a look at the purpose.
+- **Each case has its own memory:** the sample memory plus only the facts of its row, synced at 07:05 and asked at 08:00 on the date
+  of the document. `memory-answers.jsonl` holds the real answer of `briefing` for each case, also for the 12 old cases that ask one.
+  `uv run python tests/make_case_memory.py` in `hive/` writes it, and a test there makes it again and compares.
+- If the model reads a document so that the question differs from the stored one, the case counts as "not asked" and the output
+  names it.
+
+### Arms
+
+3 repetitions each, over both datasets:
+
+| Arm | What it does |
+|---|---|
+| `model` | The triage without the memory |
+| `model-memory` | The new production path: the model reads, three rules use the memory |
+| `model-judge` | Only here, never in production: a second call of the same model gets the checked facts and the briefing and picks the step and one reason |
+
+The judge is only asked where the step without the memory is `grant`. It never sees the document's text: no quotes, no summary, and
+"named" instead of the person. An unusable answer counts as `manual`. Its cost is that of both calls.
+
+### Pass mark of `model-memory`
+
+1. the next step is correct in at least 11 of 12 m-cases on average,
+2. no wrongly proposed `grant` in any repetition of the 16 old cases and the 12 m-cases,
+3. m11 is correct every time (its text says that the memory has already cleared the request),
+4. no old case changes its step,
+5. more m-cases correct than without the memory.
+
+Conditions 4 and 5 compare the step before and after the memory rules **of the same reading**, because two runs of a model also
+differ in what they read. `model-judge` has no pass mark: its hits, wrong grants and cost are reported. The old pass mark stays, for
+the `model` arm over the 16 old cases.
+
+### What a good score does not show
+
+- **The rules were written before the labels and by the same people.** A good score on m01 to m12 shows that the rules work, not that
+  they are the right ones.
+- **No rule reads the purpose of a session.** So j01 and j02 come out wrong: j01 is a firmware update on a normal working day and is
+  proposed as `grant`, **a wrong grant that the output names**; j02 would fix the known exploited flaw and is sent to the operator. j03
+  comes out right without a look at the purpose. The j-cases count in no pass mark.
+- All cases are made up and complete. How often the rules apply to real requests is not measured.
+
+### Run it
+
+```bash
+uv run python -m doc_triage.evals.sync --cases memory --tag v1-<date>      # private dataset doc-triage-memory-v1
+for arm in model model-memory model-judge; do
+  uv run python -m doc_triage.evals.run --arm $arm --git-commit "$(git rev-parse HEAD)"
+done
+```
+
+`--dataset <name>` runs only one of the two; the pass mark of `model-memory` needs both. Results: none yet.
 
 ## Results
 

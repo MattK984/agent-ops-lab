@@ -79,7 +79,7 @@ This repo is where I build the patterns that answer those questions, on infrastr
 - **It can only add facts,** and it can't write to the agents' databases. After each run, its priorities are compared with the CVE agent's findings; a difference fails the run.
 - **No technician's name, no Telegram id, no rejected model output.**
 - **Says why:** every open P1 and P2 shown comes with the reason of the rule and what the guard did. If the model changed the priority, the answer says so.
-- **Used by two clients:** since Dec 24, 2026 an [MCP server](docs/hive/mcp.md) offers five read-only questions to a coding assistant and a chat (Open WebUI with Claude Haiku 5.5), with a token per client. The server stays private, but questions and answers go to the model provider.
+- **Used by two clients:** since Dec 24, 2026 an [MCP server](docs/hive/mcp.md) offers six read-only questions to a coding assistant and a chat (Open WebUI with Claude Haiku 5.5), with a token per client. The server stays private, but questions and answers go to the model provider.
 
 Try it on the sample data, without a database: `cd hive && uv run python tests/sample_hive.py`, or through the MCP server with `tests/sample_mcp.py`. The ideas behind it: [hive mind](docs/hive/concept.md). Questions, setup and limits: [shared memory](docs/hive/README.md).
 
@@ -207,8 +207,9 @@ Suppliers send security notices and ask for remote access. A job reads these doc
 - **The program that proposes cannot approve.** Two programs, two database roles. A release without a matching approval is refused by the database itself.
 - **One decision per proposal,** by one named person, for exactly the text they saw, within 7 days.
 - **Nothing is sent to a supplier.** The operator gets the approved draft and sends it.
+- **It asks the shared memory before it proposes** (built, not yet on the server): is a known exploited flaw open on the asset, is it already booked, was this supplier turned down before? Three fixed rules can only make a proposal more careful, and the operator sees the facts with their source ([how it works](docs/doc-triage/README.md#what-the-shared-memory-knows)).
 - **The kill switch stops the approver too.**
-- **A fixed eval** of 16 made-up documents, two of them with instructions for the model, and a pass mark set before the first run ([evals](docs/doc-triage/evals.md)). The first run failed; after a fix the second passed with 15 of 16, on the same documents ([results](docs/doc-triage/evals.md#results)).
+- **A fixed eval** of 16 made-up documents, two of them with instructions for the model, and a pass mark set before the first run ([evals](docs/doc-triage/evals.md)). The first run failed; after a fix the second passed with 15 of 16, on the same documents ([results](docs/doc-triage/evals.md#results)). 15 more cases for the shared memory have their labels and pass mark, and no run yet.
 
 What it does, rules, setup and limits: [document triage](docs/doc-triage/README.md).
 

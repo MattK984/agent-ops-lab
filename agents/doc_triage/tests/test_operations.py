@@ -62,6 +62,19 @@ def test_the_triage_job_cannot_log_in_as_the_approver():
     assert "DOCS_APPROVER_PASSWORD" not in str(environment)
 
 
+def test_the_memory_is_optional_and_only_for_the_triage_job():
+    job, approver = SERVICES["doc-triage"], SERVICES["doc-approver"]
+    assert job["environment"]["DOCS_MEMORY_URL"] == "${DOCS_MEMORY_URL:-}"
+    assert job["environment"]["DOCS_MEMORY_TOKEN"] == "${DOCS_MEMORY_TOKEN:-}"
+    assert "DOCS_MEMORY" not in str(approver["environment"])
+    assert "HIVE" not in str(
+        job["environment"]
+    )  # no token of another client, no database role
+    assert list(job["depends_on"]) == ["postgres"]  # nothing starts the server for it
+    assert set(job["networks"]) & set(SERVICES["hive-mcp"]["networks"])
+    assert "DOCS_MEMORY" not in (REPO / "ops" / "run-job.sh").read_text()
+
+
 def test_the_approver_has_no_model_and_no_tracing_key():
     environment = SERVICES["doc-approver"]["environment"]
     assert environment["PGPASSWORD"] == "${DOCS_APPROVER_PASSWORD:-}"
@@ -72,6 +85,6 @@ def test_settings_are_in_the_example():
     example = (REPO / ".env.example").read_text()
     used = str([SERVICES[n] for n in ("doc-triage", "doc-approver")])
     names = set(re.findall(r"\$\{(DOCS_\w+)", used))
-    assert len(names) == 13
+    assert len(names) == 15
     for name in names:
         assert re.search(rf"^{name}=", example, re.MULTILINE), name
