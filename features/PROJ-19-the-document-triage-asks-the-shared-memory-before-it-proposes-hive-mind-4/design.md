@@ -49,3 +49,10 @@ Ja, Python in `hive` und `agents/doc_triage`. Keine neue Datenbank, keine neue R
 - **Regeln mit Quellzeilen speichern** | **Alternative:** nur die Namen | **Abwägung:** etwas mehr Daten, dafür zeigt das Audit genau, welche Zeile den Schritt geändert hat (2026-12-25)
 - **Eval-Antworten als eine Zeile je Fall** | **Alternative:** eingerücktes JSON | **Abwägung:** schlechter von Hand lesbar, aber klein, und ein Test erzeugt sie neu (2026-12-25)
 - **Speicher-Arme laufen über beide Datensätze in einem Aufruf** | **Alternative:** zwei Aufrufe | **Abwägung:** Die Messlatte braucht alte und neue Fälle zusammen (2026-12-25)
+
+## Umsetzung
+- Die sechste Frage liegt in `hive/src/hive/questions.py`, ihre Ausgabe in `ask.py`, das Tool in `mcp_tools.py`.
+- In der Triage: `memory.py` stellt die Frage, `briefing.py` prüft die Antwort, wendet R1 bis R3 an und liefert die Zeilen für Meldung, internen Entwurf und Audit.
+- Eval: `cases-memory.yaml`, `memory-answers.jsonl` (erzeugt von `hive/tests/make_case_memory.py`), `evals/judge.py`.
+- **Abweichung:** Das JSON des Briefings hat keine Einrückung, weil zehn Assets sonst über 40.000 Zeichen kämen. Die anderen fünf Fragen sind unverändert.
+- **Fund beim Bauen:** Zeilen mit einer Anzahl nennen als Beispiel oft denselben Befund, auf dem R2 beruht. Sie rücken deshalb nicht mit nach oben; oben steht nur der Befund selbst.
