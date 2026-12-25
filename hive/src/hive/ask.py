@@ -38,7 +38,7 @@ from hive.facts import (
     TIERS,
 )
 from hive.memory import Memory
-from hive.questions import PRIORITIES, Answer, Asker
+from hive.questions import EXPLAIN, PRIORITIES, Answer, Asker, moved
 from hive.sources.inventory import FIELDS
 from hive.suppliers import Suppliers
 from hive.text import address, inert
@@ -86,15 +86,46 @@ def _pair(item: Answer) -> str:
     return f"{item['subject']['key']} on {inert(item['object']['key'])}"
 
 
-def _priority_notes(v: Answer) -> str:
+def _priority_notes(v: Answer, origin: str | None = None) -> str:
     """Where the priority comes from."""
-    notes = [f"rule {v['rule_priority']}"]
+    notes = [origin or f"rule {v['rule_priority']}"]
     if v["guard_result"] == "rejected":
         notes.append("model output rejected, rule priority shown")
     else:
         notes.append(f"guard {v['guard_result']}")
     notes += [n.replace("_", " ") for n in ("needs_review", "deferred") if v[n]]
     return ", ".join(notes)
+
+
+def _why(item: Answer, pointer: bool = True) -> list[str]:
+    """The line below an open P1 or P2: the reason of its rule, what the guard did, and whether the model
+    changed the priority. `pointer`: also where to look for the model's reasoning."""
+    v, reason = item["value"], item["reason"]
+    if v["final_priority"] not in ("P1", "P2") or item.get("state") == "retired":
+        return []
+    if item["reason_hidden"]:
+        return []
+    if reason is None:
+        return ["  - why: no reason is stored for this assessment"]
+    text = f"why: rule {v['rule_priority']}: {inert(reason['value']['rule_reason'])}"
+    if guard := reason["value"]["guard_reasons"]:
+        text += "; guard: " + "; ".join(inert(r) for r in guard)
+    if change := moved(v):
+        text += (
+            f"; {change} by the model from {v['rule_priority']}, its reasoning is not in "
+            "the memory"
+        )
+        if pointer:
+            command = EXPLAIN.format(item["subject"]["key"], item["object"]["key"])
+            text += (
+                " (the dashboard shows it for the latest assessment; state and history: "
+                f"{address(command)})"
+            )
+    return [line(reason, text, "  ")]
+
+
+def _finding(item: Answer) -> list[str]:
+    return [line(item), *_why(item)]
 
 
 def _finding_state(item: Answer) -> str:
@@ -197,10 +228,17 @@ def asset_properties(item: Answer) -> list[tuple[str, str]]:
 
 
 def cve_properties(item: Answer) -> list[str]:
+    severity = item["value"]["severity"]
+    cvss, kev = _cvss_and_kev(item)
+    return [cvss + (f", {inert(severity)}" if severity else ""), kev]
+
+
+def _cvss_and_kev(item: Answer) -> tuple[str, str]:
     v = item["value"]
-    cvss = "no CVSS score" if v["cvss"] is None else f"CVSS {v['cvss']}"
-    kev = f"in CISA KEV since {v['kev_added']}" if v["kev_added"] else "not in CISA KEV"
-    return [cvss + (f", {inert(v['severity'])}" if v["severity"] else ""), kev]
+    return (
+        "no CVSS score" if v["cvss"] is None else f"CVSS {v['cvss']}",
+        f"in CISA KEV since {v['kev_added']}" if v["kev_added"] else "not in CISA KEV",
+    )
 
 
 # ---------------------------------------------------------------- sections
@@ -235,7 +273,7 @@ def _findings(answer: Answer, title: str, filtered: bool) -> list[str]:
         head += SHOWN_ONLY
     if not found["list"]:
         return _section(title, ["none" + (SHOWN_ONLY if filtered else "")])
-    lines = _shortened(found["list"], lambda i: [line(i)])
+    lines = _shortened(found["list"], _finding)
     return ["", f"## {title}", head, "", *lines]
 
 
@@ -311,10 +349,7 @@ def _overview_answer(a: Answer, filtered: bool) -> list[str]:
     head = f"{_counts(a['open'])} open{SHOWN_ONLY if filtered else ''}; "
     head += "1 asset" if len(a["assets"]) == 1 else f"{len(a['assets'])} assets"
     nothing = ["none" + (SHOWN_ONLY if filtered else "")]
-    p1 = [
-        line(i, f"{_pair(i)} ({_priority_notes(i['value'])})")
-        for i in a["open_p1"][:P1_SHOWN]
-    ]
+    p1 = [_p1_line(i) for i in a["open_p1"][:P1_SHOWN]]
     if (more := len(a["open_p1"]) - P1_SHOWN) > 0:
         p1.append(
             f"- and {more} more, not shown here; `about_asset` (or `ask asset`) shows every open P1 "
@@ -325,11 +360,39 @@ def _overview_answer(a: Answer, filtered: bool) -> list[str]:
         for s in a["suppliers"]
     ]
     return [
-        *_section("Open findings", [head]),
+        *_section("Open findings", [head, *_p1_counts(a, filtered)]),
         *_section("Assets", [_asset_line(x, filtered) for x in a["assets"]]),
-        *_section("Open P1, newest assessment first", p1 or nothing),
+        *_section("Open P1, known exploited first", p1 or nothing),
         *_section("Suppliers", suppliers or nothing),
     ]
+
+
+def _p1_counts(a: Answer, filtered: bool) -> list[str]:
+    """Where the KEV date is missing, the line says so: it must not read as "not in KEV"."""
+    counts, total = a["p1"], len(a["open_p1"])
+    if not total:
+        return []
+    parts, unclear = [], counts["kev_not_known_or_hidden"]
+    if unclear < total:
+        parts.append(f"{counts['in_kev']} of {total} open P1 are in CISA KEV")
+    if unclear:
+        parts.append(f"KEV date not known or hidden for {unclear} of {total} open P1")
+    parts.append(f"{counts['raised_by_model']} were raised to P1 by the model")
+    return ["", "; ".join(parts) + (SHOWN_ONLY if filtered else "")]
+
+
+def _p1_line(i: Answer) -> str:
+    """Two references, each after the part it belongs to."""
+    if p := i["properties"]:
+        about = f"{', '.join(_cvss_and_kev(p))} {ref(p)}"
+    else:
+        unknown = "hidden" if i["properties_hidden"] else "not known at that time"
+        about = f"CVSS and KEV {unknown}"
+    v = i["value"]
+    origin = "P1 by the rule"
+    if moved(v):
+        origin = f"raised to P1 by the model from {v['rule_priority']}"
+    return line(i, f"{_pair(i)}: {about}; {_priority_notes(v, origin)}")
 
 
 def _asset_line(a: Answer, filtered: bool) -> str:
@@ -376,7 +439,7 @@ def _supplier_answer(a: Answer, filtered: bool) -> list[str]:
         text += SHOWN_ONLY if filtered else ""
         sources = ", ".join(dict.fromkeys(ref(i) for i in entry["linked_by"]))
         assets.append(f"- {inert(entry['asset'])}: {text} {sources}")
-        p1 += [line(i) for i in entry["open_p1"]]
+        p1 += [text for i in entry["open_p1"] for text in _finding(i)]
     return [
         *_documents(a),
         *_section("Assets named or accessed", assets),
@@ -397,10 +460,13 @@ def _changes_answer(a: Answer, filtered: bool) -> list[str]:
     return [
         *_section("New facts", [", ".join(lines)] if lines else []),
         "",
-        *_shortened(
-            facts, lambda i: [line(i, f"{_when(i['known_at'])}: {sentence(i)}")]
-        ),
+        *_shortened(facts, _change),
     ]
+
+
+def _change(item: Answer) -> list[str]:
+    why = _why(item, pointer=False) if item["predicate"] == ASSESSED_ON else []
+    return [line(item, f"{_when(item['known_at'])}: {sentence(item)}"), *why]
 
 
 def sentence(item: Answer) -> str:

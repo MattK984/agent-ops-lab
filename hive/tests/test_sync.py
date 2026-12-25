@@ -25,13 +25,13 @@ LATER = NOW + timedelta(days=1)
 def test_loading_the_sample_twice_adds_nothing():
     memory = sample_memory()
     before = dict(memory.rows)
-    assert len(before) == 2070
+    assert len(before) == 3320
     result = sync(memory, LATER)
     assert result.exit_code == 0 and memory.rows == before
     assert {s: (r.read.total(), r.new.total()) for s, r in result.sources.items()} == {
         "inventory": (15, 0),
         "docs": (48, 0),
-        "cve": (2004, 0),
+        "cve": (3254, 0),
         "news": (3, 0),
     }
 
@@ -243,7 +243,7 @@ def test_one_source_down_the_others_load():
         "cve": True,
         "news": True,
     }
-    assert result.sources["cve"].new == {"assessed_on": 1}
+    assert result.sources["cve"].new == {"assessed_on": 1, "priority_reason": 1}
     run = w.store.runs[-1]
     assert (run["status"], run["error"]) == ("failed", "docs: ConnectionError")
     text = w.ask("asset asset-1")
@@ -333,6 +333,7 @@ def test_counts_per_source_and_predicate():
         "| cve | analysis_approved | 1 | 0 |",
         "| cve | assessed_on | 1250 | 0 |",
         "| cve | has_properties | 752 | 0 |",
+        "| cve | priority_reason | 1250 | 0 |",
         "| cve | risk_decision | 1 | 0 |",
         "| news | has_properties | 2 | 0 |",
         "| news | names | 1 | 0 |",

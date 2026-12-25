@@ -13,7 +13,7 @@ A working lab for running LangGraph agents in production on a small, shared serv
 > - **[Can the model stay on site?](docs/local-ai/README.md)** A 9B model on a laptop, tested on the same cases as the cloud model.
 > - **New: [automation #2, a news digest](#automation-2-news-digest)** on OT security and industrial AI: collecting daily since Dec 23, 2026, one message every Monday. The model passed its eval, just at the limit ([results](docs/news-digest/evals.md#results)).
 > - **New: [automation #3, document triage with human approval](#automation-3-document-triage-with-human-approval).** On the server since Dec 23, 2026, with made-up documents. The model passed its eval on the second run, after a fix ([results](docs/doc-triage/evals.md#results)).
-> - **New: [one shared memory](#one-shared-memory)** for all three automations. On the server since Dec 24, 2026. A read-only [MCP server](docs/hive/mcp.md) is ready for a chat; the chat is not connected yet.
+> - **New: [one shared memory](#one-shared-memory)** for all three automations. On the server since Dec 24, 2026. It says why a finding is urgent and lists known exploited ones first. A read-only [MCP server](docs/hive/mcp.md) runs since the same day; a coding assistant and a chat use it.
 >
 > In this repo the systemd timers ship switched off (`AGENT_OPS_SCHEDULE=off`), so a clone sends nothing until you turn them on.
 
@@ -166,7 +166,8 @@ What it does, rules, setup and limits: [document triage](docs/doc-triage/README.
 - **It can answer for a past point in time:** what did we know when we decided?
 - **It can only add facts,** and it can't write to the agents' databases. After each run, its priorities are compared with the CVE agent's findings; a difference fails the run.
 - **No technician's name, no Telegram id, no rejected model output.**
-- **Ready for a chat:** an [MCP server](docs/hive/mcp.md) offers five read-only questions, with a token per client. It stays private, but questions and answers go to whichever model the client uses.
+- **Says why:** every open P1 and P2 shown comes with the reason of the rule and what the guard did. If the model changed the priority, the answer says so.
+- **Used by two clients:** since Dec 24, 2026 an [MCP server](docs/hive/mcp.md) offers five read-only questions to a coding assistant and a chat (Open WebUI with Claude Haiku 5.5), with a token per client. The server stays private, but questions and answers go to the model provider.
 
 Try it on the sample data, without a database: `cd hive && uv run python tests/sample_hive.py`, or through the MCP server with `tests/sample_mcp.py`. Questions, setup and limits: [shared memory](docs/hive/README.md).
 

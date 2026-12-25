@@ -4,8 +4,9 @@ The CVE triage, the document triage, the news digest and the plant's inventory e
 those parts together: one place that answers "what do we know about this asset?", with the source and the trust tier on
 every line.
 
-**State:** on the server since Dec 24, 2026. It has a command line and an [MCP server](mcp.md) for a chat or another agent. The
-chat is not connected yet.
+**State:** on the server since Dec 24, 2026. It has a command line and an [MCP server](mcp.md), which also runs
+since that day. Two clients use it: a coding assistant and a chat (Open WebUI with Claude Haiku 5.5). Their questions and the
+answers go to the model provider.
 
 ```mermaid
 flowchart LR
@@ -42,12 +43,26 @@ docker compose run --rm -T hive-ask changes --since 2027-01-18T00:00+01:00 --jso
 
 | Question | Answer |
 |---|---|
-| `overview` | Where to start: open findings per priority, every asset with its counts (most open P1 first), the 30 newest open P1, the suppliers with their ids |
+| `overview` | Where to start: open findings per priority, how many open P1 are in CISA KEV and how many the model raised, every asset with its counts (most open P1 first), 30 open P1 with CVSS and KEV date, the suppliers with their ids |
 | `asset <id>` | Properties, findings, risk decisions, documents that name it, remote access granted, news on its open CVEs |
 | `cve <id>` | Score and KEV date, findings per asset, risk decisions, approved analyses, documents, news |
 | `supplier <id or name>` | Its documents, remote access granted, the assets it touches with their open P1 |
 | `changes --since <time>` | What the sources recorded since then |
 
+- **Known exploited first:** the open P1 in `overview` are ordered by KEV date (newest first), then the higher CVSS, then the
+  newest assessment, then CVE and asset id. If CVSS and KEV date are not known at that time or hidden by the filter, the line
+  says so, and that P1 comes last.
+- **Why it is urgent:** every open P1 and P2 that is shown has a `why` line, with the reason of exactly that assessment:
+
+  ```text
+  - P1 CVE-2025-22226 on srv-virt-01, open (rule P1, guard passed): … [cve.analyses#1174, unconfirmed]
+    - why: rule P1: CVE is in CISA KEV (known exploited); guard: agrees with rule floor [cve.analyses#1174, source]
+  ```
+
+  The reason is `source`, because code wrote it, also where a model wrote the assessment. If the model raised or lowered the
+  priority, the line says so and from which one. The model's reasoning is not in the memory: the dashboard shows it for the
+  latest assessment, `python -m cve_triage.explain` shows state and history. Without a stored reason the line says that. P3, P4
+  and retired findings have their reason only in `--json`.
 - **`--as-of <time>`** answers with what was known at that time. Times need a time zone (`Z` or an offset).
 - **`--tier <list>`** shows only facts of these trust tiers. The newest facts are chosen first and filtered second, so an old
   confirmed state never looks like the current one. The answer says how many facts it hides. A fact that is only reached
@@ -69,7 +84,7 @@ docker compose run --rm -T hive-ask changes --since 2027-01-18T00:00+01:00 --jso
 | Source | Facts |
 |---|---|
 | Inventory file | asset `has_properties` (role, zone, security zone, Purdue level, criticality, owner, safety impact, compensating controls, patch window, vendor approval, installed products) |
-| `cve.analyses` | cve `assessed_on` asset (final and rule priority, route, guard result, needs review, deferred, run id, recommended action) |
+| `cve.analyses` | cve `assessed_on` asset (final and rule priority, route, guard result, needs review, deferred, run id, recommended action); cve `priority_reason` asset (the reason of the rule and what the guard did, both written by code), if one is stored |
 | `cve.finding_events` | cve `finding_state` asset (retired or reopened), cve `risk_decision` asset (accepted or revoked, with end date), cve `analysis_approved` asset |
 | `cve.cves` | cve `has_properties` (CVSS, severity, KEV date), only for CVEs that another fact names |
 | `docs.documents`, `docs.proposals` | document `has_properties` (type, file name, hash, next step, rule), `sent_by` supplier, `names` asset, `names` cve |
@@ -86,7 +101,7 @@ The tier is worked out when a question is asked, never stored:
 
 | Tier | When |
 |---|---|
-| `source` | Written by code: rule-only analysis, inventory, CVE and KEV data, an id found by code in a text |
+| `source` | Written by code: rule-only analysis, the reason of a priority, inventory, CVE and KEV data, an id found by code in a text |
 | `approved` | Written by a person, e.g. a risk decision; or written by a model, and a person approved that analysis or proposal |
 | `unconfirmed` | Written by a model, not approved (or rejected) |
 
@@ -96,7 +111,11 @@ The tier is worked out when a question is asked, never stored:
 
 - **Text:** full documents, quotes, NVD descriptions, news excerpts, prompts and raw model answers. Also the one-sentence
   summaries, because a summary can name a technician.
-- **Rejected model answers.** The fact shows the rule priority and "guard rejected".
+- **Rejected model answers.** The fact shows the rule priority and "guard rejected"; the reason names only the kind of the
+  problem, such as "identity mismatch".
+- **What the guard quotes from a model or a parser:** names of cited fields, a control that the asset doesn't have, error texts.
+  They are cut off before the reason is stored.
+- **The model's reasoning** behind a priority.
 - **Recommended actions with a web address,** as in the CVE triage.
 - **People from documents.** No technician's name and no Telegram id; a decision on a document says "operator". If the company
   field of an approved access request also contains the technician's name, the access is listed under the supplier

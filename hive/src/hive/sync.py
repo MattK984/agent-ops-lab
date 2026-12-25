@@ -175,7 +175,9 @@ def run_sync(
 
     def load_cve() -> None:
         with sources.cve() as plant:
-            facts = [cve.assessment(r) for r in plant.analyses()]
+            analyses = plant.analyses()
+            facts = [cve.assessment(r) for r in analyses]
+            facts += [f for r in analyses if (f := cve.priority_reason(r))]
             facts += [cve.event(r) for r in plant.events()]
             named = store.known_cves() | {f.subject.key for f in facts}
             facts += [cve.properties(r) for r in plant.cves(named)]

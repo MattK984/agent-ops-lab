@@ -278,10 +278,18 @@ OVERVIEWS = (
     "overview --as-of 2026-12-22T13:00Z",
     "overview --tier source,approved",
     "overview --tier approved",
+    "overview --tier unconfirmed",
 )
 
 
-@pytest.mark.parametrize("question", [*QUESTIONS, *OVERVIEWS])
+CHANGES_ASKED = (
+    "changes --since 2026-12-22T00:00Z --as-of 2026-12-22T17:30Z",
+    "changes --since 2026-12-22T00:00Z --tier source",
+    "changes --since 2026-12-22T00:00Z --tier unconfirmed",
+)
+
+
+@pytest.mark.parametrize("question", [*QUESTIONS, *OVERVIEWS, *CHANGES_ASKED])
 def test_every_answer_is_the_same_as_in_the_sample(loaded, question):
     with login(READER, HIVE) as conn:
         assert run_ask(PostgresMemory(conn), question) == run_ask(
@@ -289,8 +297,8 @@ def test_every_answer_is_the_same_as_in_the_sample(loaded, question):
         )
 
 
-@pytest.mark.parametrize("question", OVERVIEWS)
-def test_the_overview_as_json_is_the_same(loaded, question):
+@pytest.mark.parametrize("question", [*QUESTIONS[:-1], *OVERVIEWS, *CHANGES_ASKED])
+def test_the_answer_as_json_is_the_same(loaded, question):
     """As data: Postgres does not keep the order of the keys in a value."""
     with login(READER, HIVE) as conn:
         code, text = run_ask(PostgresMemory(conn), question + " --json")
@@ -363,14 +371,14 @@ def test_sync_twice_adds_nothing(writer, capsys):
     count = "SELECT count(*) FROM hive.facts"
     ((first,),) = rows(HIVE, count)
     # d16 is dated 2027-01-20: what counts is when the source knew it, not today's date
-    assert first == 2070
+    assert first == 3320
     assert sync.main([]) == 0
     assert rows(HIVE, count) == [(first,)]
     runs = rows(
         HIVE, "SELECT status, consistency, error, sources FROM hive.runs ORDER BY id"
     )
     assert [r[:3] for r in runs] == [("ok", "passed", None)] * 2
-    assert runs[1][3]["cve"] == {"ok": True, "read": 2004, "new": 0, "error": None}
+    assert runs[1][3]["cve"] == {"ok": True, "read": 3254, "new": 0, "error": None}
     assert "consistency=passed" in capsys.readouterr().err
 
 
@@ -469,6 +477,97 @@ def test_retired_and_reopened_equal_current_findings(writer):
     finally:
         empty(CVE, DOCS, NEWS)
         fill_sources()
+
+
+def test_the_reasons_in_sql(writer, monkeypatch, capsys):
+    """Malformed values keep their type in the SQL and never stop the sync, and no text of the model
+    comes along. As the real source role."""
+    good = "CVSS 9.1 >= 9.0"
+    hidden = {
+        "rejected_output": {"rationale": "MODELTEXT"},
+        "model_error": "MODELTEXT",
+        "cited_fields": ["MODELTEXT"],
+        "compensating_control": "MODELTEXT",
+    }
+    evidence = [
+        {},
+        {"rule_reason": None, "guard_reasons": ["x"]},
+        {"rule_reason": ""},
+        {"rule_reason": 9.1},
+        {"rule_reason": ["CVSS"]},
+        {"rule_reason": {"a": "b"}},
+        {"rule_reason": True},
+        {"rule_reason": good},
+        {"rule_reason": good, "guard_reasons": "agrees"},
+        {"rule_reason": good, "guard_reasons": {"a": "b"}},
+        {"rule_reason": good, "guard_reasons": [1, None, "kept", ["x"], {"a": "b"}]},
+        hidden
+        | {
+            "rule_reason": good,
+            "guard_reasons": [
+                "no usable model output (MODELTEXT)",
+                "cited control 'MODELTEXT' is not listed for bkp-01",
+                "cited_fields not in the input: MODELTEXT",
+            ],
+        },
+    ]
+    with owner(CVE) as conn:
+        ((cve_id, host),) = conn.execute(
+            "SELECT cve_id, host_id FROM cve.current_findings ORDER BY 1, 2 LIMIT 1"
+        ).fetchall()
+        ids = [
+            conn.execute(
+                "INSERT INTO cve.analyses (run_id, cve_id, host_id, rule_priority, final_priority, "
+                "rationale, guard_result, model, evidence) SELECT max(id), %s, %s, 'P1', 'P1', "
+                "'MODELTEXT', 'rejected', 'm', %s FROM cve.runs RETURNING id",
+                (cve_id, host, Jsonb(e)),
+            ).fetchone()[0]
+            for e in evidence
+        ]
+    try:
+        assert sync.main([]) == 0
+        stored = dict(
+            rows(
+                HIVE,
+                "SELECT source_ref, value FROM hive.facts WHERE predicate = 'priority_reason'",
+            )
+        )
+        found = [stored.get(f"cve.analyses#{i}") for i in ids]
+        assert found == [None] * 7 + [
+            {"rule_reason": good, "guard_reasons": reasons}
+            for reasons in (
+                [],
+                [],
+                [],
+                ["kept"],
+                [
+                    "no usable model output",
+                    "cited control is not listed for this asset",
+                    "cited_fields not in the input",
+                ],
+            )
+        ]
+        everything = "SELECT coalesce(string_agg(t::text, ' '), '') FROM hive.facts t"
+        assert "MODELTEXT" not in rows(HIVE, everything)[0][0]
+        settings(monkeypatch, READER)
+        assert ask.main(["cve", cve_id, "--json"]) == 0
+        assert "MODELTEXT" not in capsys.readouterr().out
+    finally:
+        empty(CVE, DOCS, NEWS)
+        fill_sources()
+
+
+def test_a_memory_from_before_gets_the_reasons(writer, monkeypatch):
+    """Filled by the version without reasons: the next sync adds them and changes nothing else."""
+    with monkeypatch.context() as before:
+        before.setattr("hive.sources.cve.priority_reason", lambda row: None)
+        assert sync.main([]) == 0
+    old = "SELECT t.*::text FROM hive.facts t WHERE predicate <> 'priority_reason' ORDER BY id"
+    stored = rows(HIVE, old)
+    assert len(stored) == 2070
+    assert sync.main([]) == 0
+    assert rows(HIVE, old) == stored
+    assert rows(HIVE, "SELECT count(*) FROM hive.facts") == [(3320,)]
 
 
 def test_no_technician_no_telegram_user_and_no_rejected_output_in_any_table(loaded):

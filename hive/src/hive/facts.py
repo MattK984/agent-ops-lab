@@ -14,6 +14,7 @@ DOCUMENT, NEWS_ITEM = "document", "news_item"
 
 HAS_PROPERTIES = "has_properties"
 ASSESSED_ON, FINDING_STATE = "assessed_on", "finding_state"
+PRIORITY_REASON = "priority_reason"
 RISK_DECISION, ANALYSIS_APPROVED = "risk_decision", "analysis_approved"
 SENT_BY, NAMES, DECIDED = "sent_by", "names", "decided"
 ACCESS_GRANTED = "access_granted"
