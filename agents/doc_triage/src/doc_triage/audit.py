@@ -11,7 +11,7 @@ import argparse
 from datetime import datetime
 from typing import Any
 
-from doc_triage import guard
+from doc_triage import briefing, guard
 from doc_triage.dates import BERLIN
 from doc_triage.store import REJECT_REASON, TAP_REFUSED, proposal_hash
 from doc_triage.text import clean
@@ -73,6 +73,21 @@ def _facts(facts: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _memory(facts: dict[str, Any]) -> list[str]:
+    """Proposals from before PROJ-19, and documents without a question, have no such key."""
+    if "memory" not in facts:
+        return ["  no question was asked for this proposal"]
+    known = briefing.Known.from_json(facts["memory"])
+    out = [f"  {text}" for text in briefing.head(known, facts["cves"])]
+    out += [f"  - {line.show()}" for line in briefing.lines(known)]
+    out.append(f"  step without the memory: {known.step_before}")
+    for r in known.rules:
+        out.append(
+            f"  rule {r.rule} applied ({r.step}): {r.reason} [{', '.join(r.sources)}]"
+        )
+    return out if known.rules else [*out, "  no rule applied"]
+
+
 def _event(e: dict[str, Any]) -> str:
     text = f"  {_at(e['created_at'])} {e['kind']}"
     d = e["detail"]
@@ -111,6 +126,9 @@ def render(h: dict[str, Any]) -> str:
         "",
         "Facts",
         *_facts(p["facts"]),
+        "",
+        "Shared memory",
+        *_memory(p["facts"]),
         "",
         "Proposal",
         f"  next step: {p['next_step']}",

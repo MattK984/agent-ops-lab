@@ -108,11 +108,12 @@ def in_berlin(local: datetime) -> datetime:
     return local.replace(tzinfo=BERLIN)
 
 
+def readings(local: datetime) -> list[datetime]:
+    """What a local time can mean. Two different times only when the clock is put back."""
+    return [local.replace(tzinfo=BERLIN, fold=f).astimezone(UTC) for f in (0, 1)]
+
+
 def elapsed(start: datetime, end: datetime) -> timedelta:
     """Real time between two local times. If the clock change makes a time ambiguous, the longer
     reading counts."""
-
-    def readings(local: datetime) -> list[datetime]:
-        return [local.replace(tzinfo=BERLIN, fold=f).astimezone(UTC) for f in (0, 1)]
-
     return max(readings(end)) - min(readings(start))

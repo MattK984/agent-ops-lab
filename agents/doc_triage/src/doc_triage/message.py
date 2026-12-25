@@ -7,7 +7,8 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 
-from doc_triage import decide, model
+from doc_triage import briefing, decide, model
+from doc_triage.briefing import Known
 from doc_triage.dates import BERLIN
 from doc_triage.decide import Decision, Facts
 from doc_triage.draft import NOT_CHECKED, finding_text, local_time
@@ -59,13 +60,18 @@ PATHS = {
 class Limits:
     quote: int | None = None  # characters
     rows: int | None = None  # assets and findings
+    known: int | None = 200  # text from outside in a line of the shared memory
+    value: int | None = None  # values, rows of assets and findings
 
 
-# Quotes get shorter first; only a flood of assets or CVE ids also shortens the lists
+# Quotes get shorter first; only a flood of assets or CVE ids also shortens the lists. The block with what
+# the shared memory knows keeps all its lines and their source rows
 STAGES = (
     Limits(),
     *(Limits(quote=n) for n in (200, 120, 60, 30)),
     *(Limits(quote=30, rows=n) for n in (12, 6, 3)),
+    Limits(quote=30, rows=3, known=60),
+    Limits(quote=30, rows=3, known=30, value=60),
 )
 
 
@@ -94,13 +100,13 @@ def _fact_lines(facts: Facts, limits: Limits) -> list[str]:
             value = local_time(value)
         elif f and name == "path":
             value = PATHS[value]
-        lines.append(f"{LABELS[name]}: {_e(value)}")
+        lines.append(f"{LABELS[name]}: {_e(shorten(value, limits.value))}")
         if f and f.quote:
             lines.append(f"   “{_e(shorten(clean(f.quote), limits.quote))}”")
     return lines
 
 
-def _finding_lines(facts: Facts) -> list[str]:
+def _finding_lines(facts: Facts, limits: Limits) -> list[str]:
     if not facts.cves:
         return ["No CVE id in the document"]
     if not facts.assets:
@@ -108,33 +114,70 @@ def _finding_lines(facts: Facts) -> list[str]:
     if not facts.findings_checked:
         return [f"{', '.join(facts.cves[:10])}: {NOT_CHECKED}"]
     return [
-        f"{f.cve} on {_e(f.asset)}: {_e(shorten(finding_text(f), MAX_ACTION))}"
+        f"{f.cve} on {_e(f.asset)}: {_e(shorten(finding_text(f), limits.value or MAX_ACTION))}"
         for f in facts.findings
     ]
 
 
-def _html(shown_id: str, name: str, facts: Facts, d: Decision, limits: Limits) -> str:
+def _known_lines(
+    shown_id: str, facts: Facts, d: Decision, known: Known, limits: Limits
+) -> list[str]:
+    """At most 6 lines. A draft that stays in the plant has all of them; a reply has none, so there the audit
+    is named."""
+    out = [_e(text) for text in briefing.head(known, facts.cves)]
+    found = briefing.lines(known)
+    out += [f"- {_e(x.show(limits.known))}" for x in found[: briefing.MAX_LINES]]
+    if (more := len(found) - briefing.MAX_LINES) > 0:
+        where = " in the draft"
+        if d.next_step not in (decide.TICKET, decide.MANUAL):
+            audit = f", see the audit: python -m doc_triage.audit {shown_id}"
+            where = audit if shown_id.isdigit() else ""  # a dry run has no id
+        out.append(f"and {more} more{where}")
+    return out
+
+
+def _html(
+    shown_id: str,
+    name: str,
+    facts: Facts,
+    d: Decision,
+    known: Known | None,
+    limits: Limits,
+) -> str:
     lines = [f"📄 <b>Proposal {shown_id} · {TYPES[facts.doc_type]}</b>"]
     if facts.summary:
         lines.append(_e(facts.summary))
     lines += ["", f"<b>Next step: {STEPS[d.next_step]}</b>", f"Rule: {_e(d.rule)}"]
     if d.next_step == decide.ASK:
         lines += [f"- {_e(p)}" for p in d.problems]
+    if known is not None:
+        lines += ["", f"<b>{briefing.TITLE}</b>"]
+        lines += _known_lines(shown_id, facts, d, known, limits)
     if facts.doc_type in FIELDS:
         lines += ["", "<b>Facts</b>", *_fact_lines(facts, limits)]
         assets = [f"{_e(a.id)}: {_e(a.role)}" for a in facts.assets]
         lines += ["", "<b>Assets</b>", *(_rows(assets, limits.rows) or ["none"])]
         if facts.doc_type == model.ADVISORY or facts.cves:
-            lines += ["", "<b>Findings</b>", *_rows(_finding_lines(facts), limits.rows)]
+            lines += [
+                "",
+                "<b>Findings</b>",
+                *_rows(_finding_lines(facts, limits), limits.rows),
+            ]
     lines += ["", f"File: {_e(name)}"]
     return "\n".join(lines)
 
 
-def render(shown_id: str, name: str, facts: Facts, decision: Decision) -> str:
+def render(
+    shown_id: str,
+    name: str,
+    facts: Facts,
+    decision: Decision,
+    known: Known | None = None,
+) -> str:
     """The HTML text, short enough to leave room for the result line."""
     text = ""
     for limits in STAGES:
-        text = _html(shown_id, name, facts, decision, limits)
+        text = _html(shown_id, name, facts, decision, known, limits)
         if visible_length(text) <= MAX_TEXT - ROOM_FOR_RESULT:
             break
     return text

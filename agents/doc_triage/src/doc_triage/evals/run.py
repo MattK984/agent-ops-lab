@@ -88,9 +88,9 @@ def model_target(
         o, verdict = state["outcome"], state["verdict"]
         quotes, found = count_quotes(o, text)
         return {
-            "doc_type": state["facts"].doc_type,
+            "doc_type": state["checked"].doc_type,
             "next_step": state["decision"].next_step,
-            "assets": [a.id for a in state["facts"].assets],
+            "assets": [a.id for a in state["checked"].assets],
             "problems": state["decision"].problems,
             "answer": o.raw,
             "guard_result": verdict.result,

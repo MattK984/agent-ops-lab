@@ -3,10 +3,11 @@
     python -m doc_triage.run            # or: ops/run-job.sh docs-triage-daily --force
     python -m doc_triage.run --dry-run  # print the proposals; writes and sends nothing
 
-    load -> extract -> guard -> decide -> render -> store -> deliver      one graph and trace per document
+    load -> extract -> guard -> facts -> memory -> decide -> render -> store -> deliver
 
-The model only reads. Code checks its answer (guard.py), chooses the next step (decide.py) and writes the
-draft (draft.py). Nothing is released here: that needs a tap, and the approver's own database role.
+One graph and one trace per document. The model only reads. Code checks its answer (guard.py), asks the
+shared memory once (memory.py), chooses the next step (decide.py, then the three rules in briefing.py) and
+writes the draft (draft.py). Nothing is released here: that needs a tap, and the approver's own database role.
 
 Exit codes: 0 done · 1 stopped, or a document could not be processed · 3 stored, but not delivered."""
 
@@ -23,12 +24,13 @@ from typing import Any, TextIO, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from doc_triage import decide, draft, guard, message, outbox
+from doc_triage import briefing, decide, draft, guard, message, outbox
 from doc_triage.dates import BERLIN
 from doc_triage.findings import Findings, PostgresFindings
 from doc_triage.intake import Document, read_inbox
 from doc_triage.inventory import Inventory, load_inventory
 from doc_triage.log import log
+from doc_triage.memory import Memory, memory_from_env, off, question
 from doc_triage.model import PROMPT_VERSION, TAG, LLMReader, Outcome, Reader
 from doc_triage.settings import settings_from_env
 from doc_triage.store import AgentStore, DryRunStore, Proposal, proposal_hash
@@ -44,7 +46,9 @@ class State(TypedDict, total=False):
     text: str
     outcome: Outcome
     verdict: guard.Verdict
-    facts: decide.Facts
+    # not "facts" and "memory": the graph has nodes with these names
+    checked: decide.Facts
+    known: briefing.Known | None  # None: nothing to ask about this document
     decision: decide.Decision
     draft: str
     message: str
@@ -63,6 +67,7 @@ def build_graph(
     reader: Reader | None,
     inventory: Inventory,
     findings: Findings,
+    memory: Memory = off,
 ) -> Any:
     """The graph of one document. Without a `store` (dry run) it ends after rendering."""
     shown_id = DRY_RUN if proposal_id is None else str(proposal_id)
@@ -85,22 +90,33 @@ def build_graph(
             "verdict": guard.check(state["doc_id"], state["text"], state["outcome"])
         }
 
-    def choose(state: State) -> State:
-        facts = decide.collect_facts(
-            state["text"], state["outcome"], state["verdict"], inventory, findings
-        )
+    def collect(state: State) -> State:
         return {
-            "facts": facts,
-            "decision": decide.decide(facts, state["verdict"], intake),
+            "checked": decide.collect_facts(
+                state["text"], state["outcome"], state["verdict"], inventory, findings
+            )
         }
 
+    def remember(state: State) -> State:
+        asked = question(state["checked"])
+        if asked is None:
+            return {"known": None}
+        return {"known": briefing.look_up(memory, asked, intake)}
+
+    def choose(state: State) -> State:
+        decision = decide.decide(state["checked"], state["verdict"], intake)
+        known = state["known"]
+        if known is not None:
+            decision, known = briefing.apply(decision, known, intake)
+        return {"decision": decision, "known": known}
+
     def render(state: State) -> State:
-        facts, decision = state["facts"], state["decision"]
+        facts, decision, known = state["checked"], state["decision"], state["known"]
         return {
             "draft": draft.render(
-                shown_id, document, facts, decision, inventory.organisation
+                shown_id, document, facts, decision, inventory.organisation, known
             ),
-            "message": message.render(shown_id, document.name, facts, decision),
+            "message": message.render(shown_id, document.name, facts, decision, known),
         }
 
     def save(state: State) -> State:
@@ -110,7 +126,9 @@ def build_graph(
             state["verdict"],
             state["decision"],
         )
-        facts = state["facts"].as_json()
+        facts = state["checked"].as_json()
+        if state["known"] is not None:
+            facts["memory"] = state["known"].as_json()
         proposal = Proposal(
             id=proposal_id,
             document=document,
@@ -143,6 +161,8 @@ def build_graph(
         ("load", load),
         ("extract", extract),
         ("guard", check),
+        ("facts", collect),
+        ("memory", remember),
         ("decide", choose),
         ("render", render),
     ]
@@ -168,6 +188,7 @@ def run_triage(
     *,
     dry_run: bool = False,
     intake_time: Callable[[Document], datetime] | None = None,
+    memory: Memory = off,
     out: TextIO | None = None,
 ) -> int:
     """One run over the inbox; returns the exit code. `reader` is None if the model is off.
@@ -209,6 +230,7 @@ def run_triage(
                 reader=reader,
                 inventory=inventory,
                 findings=findings,
+                memory=memory,
             )
             try:
                 state = _invoke(graph, document, proposal_id, trace_id)
@@ -306,6 +328,7 @@ def main(argv: list[str] | None = None) -> None:
             bot,
             lambda: datetime.now(UTC).astimezone(BERLIN),
             dry_run=args.dry_run,
+            memory=memory_from_env(),
         )
     finally:
         conn.close()
