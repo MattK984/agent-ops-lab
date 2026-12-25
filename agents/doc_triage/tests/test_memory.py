@@ -612,6 +612,7 @@ def test_the_block_is_never_dropped(run):
     fields = dict.fromkeys(
         ("sender", "product", "affected_versions", "fix"), ("v" * 200, quote)
     )
+    fields["sender"] = (quote[:200], quote)
     cves = " ".join(f"CVE-2024-{n}" for n in range(1000, 1200))
     text = f"{CASES['d01'].text}\n{quote}\n{'v' * 200} {cves} plc-util-01 plc-pack-01"
     long = [
@@ -623,7 +624,9 @@ def test_the_block_is_never_dropped(run):
     )
     assert visible_length(body) <= MAX_TEXT - ROOM_FOR_RESULT
     assert "What we already know" in body and "Last sync of the shared memory" in body
-    assert len(re.findall(r"^- known exploited", body, re.MULTILINE)) == 6
+    # the sender is too long to ask about, which is a line of its own
+    assert "\n- the supplier is not known to the memory" in body
+    assert len(re.findall(r"^- known exploited", body, re.MULTILINE)) == 5
     assert " more in the draft\n" in body
 
 
