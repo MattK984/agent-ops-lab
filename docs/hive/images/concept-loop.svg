@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 430" width="960" height="430" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
-<title id="t">The hive mind loop</title><desc id="d">Agents work in their own systems. Code copies their facts into one shared memory. People and agents ask it. People decide, and decisions become facts too. Agents reading the memory before they judge is planned, not built.</desc>
+<title id="t">The hive mind loop</title><desc id="d">Agents work in their own systems. Code copies their facts into one shared memory. People and agents ask it. People decide, and decisions become facts too. The first agent that asks the memory before it proposes is the document triage.</desc>
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#52606d"/></marker><marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2f855a"/></marker></defs>
 <rect x="1" y="1" width="958" height="428" rx="12" fill="#fbfcfd" stroke="#d9e2ec"/>
 <rect x="40" y="60" width="220" height="250" rx="8" fill="#f0f3f6" stroke="#7b8794" stroke-width="1.5"/>
@@ -34,6 +34,6 @@
 <path d="M810 310V350H200V312" fill="none" stroke="#2f855a" stroke-width="1.8" marker-end="url(#g)"/>
 <text x="505" y="342" font-size="14" fill="#2f855a" text-anchor="middle">the decision is recorded, and becomes a fact too</text>
 <path d="M480 105V36H150V58" fill="none" stroke="#52606d" stroke-width="1.8" marker-end="url(#a)" stroke-dasharray="6 4"/>
-<text x="315" y="28" font-size="14" fill="#52606d" text-anchor="middle" font-style="italic">planned: agents ask before they judge</text>
+<text x="315" y="28" font-size="14" fill="#52606d" text-anchor="middle" font-style="italic">first agent: the document triage asks</text>
 <text x="480" y="400" font-size="14" fill="#52606d" text-anchor="middle">Solid lines run today. The dashed line is the next step.</text>
 </svg>

@@ -1,10 +1,12 @@
-"""Ask the shared memory (PROJ-16). Read-only, no model.
+r"""Ask the shared memory (PROJ-16). Read-only, no model.
 
     python -m hive.ask overview
     python -m hive.ask asset ra-gw-01
     python -m hive.ask cve CVE-2024-39570 --as-of 2026-12-22T13:00Z
     python -m hive.ask supplier lindtal --tier source,approved
     python -m hive.ask changes --since 2027-01-18T00:00+01:00 --json
+    python -m hive.ask briefing --asset plc-press-01 --supplier auental --cve CVE-2024-5535 \
+        --from 2027-01-19T10:00+01:00 --to 2027-01-19T12:00+01:00
 
 Markdown with the source row and the trust tier on every line, or JSON with everything. Text from outside is
 printed inert.
@@ -38,7 +40,15 @@ from hive.facts import (
     TIERS,
 )
 from hive.memory import Memory
-from hive.questions import EXPLAIN, PRIORITIES, Answer, Asker, moved
+from hive.questions import (
+    EXPLAIN,
+    MAX_ASKED,
+    PRIORITIES,
+    Answer,
+    Asker,
+    Briefing,
+    moved,
+)
 from hive.sources.inventory import FIELDS
 from hive.suppliers import Suppliers
 from hive.text import address, inert
@@ -342,7 +352,7 @@ def _property_lines(item: Answer | None, texts: list[str]) -> list[str]:
     return _section("Properties", [line(item, text) for text in texts])
 
 
-# ---------------------------------------------------------------- the five answers
+# ---------------------------------------------------------------- the six answers
 
 
 def _overview_answer(a: Answer, filtered: bool) -> list[str]:
@@ -469,6 +479,125 @@ def _change(item: Answer) -> list[str]:
     return [line(item, f"{_when(item['known_at'])}: {sentence(item)}"), *why]
 
 
+def _briefing_answer(a: Answer, filtered: bool) -> list[str]:
+    """Facts only. What follows from them is not said here."""
+    assets, server = a["assets"], a["remote_access_server"]
+    counts = [_p1_count(x, x["remote_access_server"], filtered) for x in assets]
+    exploited = [
+        text for x in assets for text in _exploited(x, x["remote_access_server"])
+    ]
+    if server and server["found"]:
+        counts.append(_p1_count(server, True, filtered))
+        exploited.append(_exploited_count(server, True))
+    elif server:
+        counts.append(f"- {server['asset']}, the remote access server: {NOT_FOUND}")
+    return [
+        *_section("Open P1", counts),
+        *_section(
+            "Known exploited (CISA KEV)" + (SHOWN_ONLY if filtered else ""), exploited
+        ),
+        *_section(
+            "Remote access already approved in that time",
+            _per_asset(
+                assets,
+                "access_overlapping",
+                "not asked: no time was given",
+                lambda i: [line(i, _access(i))],
+            ),
+        ),
+        *_section("Earlier requests of this supplier", _earlier_requests(a)),
+        *_section(
+            "Earlier documents on these CVEs",
+            _per_asset(
+                assets,
+                "documents_on_cves",
+                "not asked: no CVE id was given",
+                _short_document,
+            ),
+        ),
+    ]
+
+
+def _name(x: Answer, is_server: bool) -> str:
+    return inert(x["asset"]) + (", the remote access server" if is_server else "")
+
+
+def _counted(counts: Answer, what: str, where: str) -> str:
+    """ "10 open P1 on ra-gw-01 (10 unconfirmed), first: CVE-… [source row, tier]" """
+    text = f"- {counts['count']} {what} on {where}"
+    if counts["count"]:
+        text += f" ({counts['unconfirmed']} unconfirmed)"
+    if first := counts.get("first"):
+        text += f", first: {first['subject']['key']} {ref(first)}"
+    return text
+
+
+def _p1_count(x: Answer, is_server: bool, filtered: bool) -> str:
+    return _counted(
+        x["open_p1"], "open P1" + (SHOWN_ONLY if filtered else ""), _name(x, is_server)
+    )
+
+
+def _exploited_count(x: Answer, is_server: bool) -> str:
+    counts = x["known_exploited"]
+    text = _counted(counts, "open known exploited findings", _name(x, is_server))
+    if unclear := counts["kev_not_known_or_hidden"]:
+        text += f"; KEV date not known or hidden for {unclear} open findings"
+    return text
+
+
+def _exploited(x: Answer, is_server: bool) -> list[str]:
+    """Two references: the KEV date and the assessment. Below it the reason, which has its own tier."""
+    out = [_exploited_count(x, is_server)]
+    for i in x["known_exploited"]["list"]:
+        p = i["properties"]
+        kev = f"in CISA KEV since {p['value']['kev_added']} {ref(p)}"
+        out.append(line(i, f"{kev}: {_assessment(i)}", "  "))
+        out += [f"  {text}" for text in _why(i, pointer=False)]
+    return out
+
+
+def _per_asset(
+    assets: list[Answer],
+    name: str,
+    not_asked: str,
+    lines: Callable[[Answer], list[str]],
+) -> list[str]:
+    if any(x[name] is None for x in assets):
+        return [not_asked]
+    out = []
+    for x in assets:
+        found = x[name]
+        out.append(f"- {inert(x['asset'])}: " + ("" if found else "none"))
+        out[-1] = out[-1].rstrip()
+        out += [f"  {text}" for i in found[:OTHERS_SHOWN] for text in lines(i)]
+        if (more := len(found) - OTHERS_SHOWN) > 0:
+            out.append(f"  - and {more} more, not shown here")
+    return out
+
+
+def _short_document(d: Answer) -> list[str]:
+    p, decided = d["properties"], d["decision"]
+    about = f" (names {', '.join(d['cves'])})" if d.get("cves") else ""
+    undecided = "" if decided else ", no decision yet"
+    out = [line(p, _properties(p) + about + undecided)]
+    return out + ([line(decided, _decided(decided), "  ")] if decided else [])
+
+
+def _earlier_requests(a: Answer) -> list[str]:
+    supplier = a["supplier"]
+    if supplier is None:
+        return ["not asked: no supplier was given"]
+    if supplier["unmatched"]:
+        return ["unmatched: this supplier is not in the memory's list"]
+    head = f"{supplier['id']}: {_text(supplier, 'supplier_name')}"
+    return [
+        head,
+        "",
+        *_per_asset(a["assets"], "earlier_requests", "", _short_document),
+    ]
+
+
 def sentence(item: Answer) -> str:
     return SENTENCES[item["predicate"]](item)
 
@@ -479,6 +608,7 @@ ANSWERS: dict[str, Callable[[Answer, bool], list[str]]] = {
     "cve": _cve_answer,
     "supplier": _supplier_answer,
     "changes": _changes_answer,
+    "briefing": _briefing_answer,
 }
 
 
@@ -488,6 +618,8 @@ def _title(r: Answer) -> str:
         return "# Overview"
     if q["kind"] == "changes":
         return f"# New since {_when(q['since'])}"
+    if q["kind"] == "briefing":
+        return f"# Briefing: {', '.join(inert(a) for a in q['assets'])}"
     title = f"# {q['kind'].upper() if q['kind'] == 'cve' else q['kind'].title()} {inert(q['id'])}"
     if r["found"] and q["kind"] == "supplier":
         title += f": {inert(r['answer']['untrusted_text']['supplier_name'] or q['id'])}"
@@ -509,6 +641,10 @@ def render(r: Answer) -> str:
     out += ["", _title(r), ""]
     if q["as_of"]:
         out.append(f"As known at {_when(q['as_of'])}.")
+    if q["kind"] == "briefing":
+        out += [*_asked(q), *(f"- {inert(a)}: {NOT_FOUND}" for a in r["not_found"])]
+        if not r["found"]:
+            return "\n".join(out) + "\n"
     if not r["found"]:
         return "\n".join([*out, NOT_FOUND]) + "\n"
     filtered = len(q["tiers"]) < len(TIERS)
@@ -521,6 +657,21 @@ def render(r: Answer) -> str:
     if out[-1] == "":
         lines = lines[1:]
     return "\n".join([*out, *lines]) + "\n"
+
+
+def as_json(r: Answer) -> str:
+    """The same text on the command line and from the tool. A briefing is for programs, which get an error
+    above a size limit, so it has no indentation."""
+    if r["question"]["kind"] == "briefing":
+        return json.dumps(r, separators=(",", ":")) + "\n"
+    return json.dumps(r, indent=2) + "\n"
+
+
+def _asked(q: Answer) -> list[str]:
+    parts = [f"supplier {inert(q['supplier'])}"] if q["supplier"] else []
+    parts += [", ".join(q["cves"])] if q["cves"] else []
+    parts += [f"{_when(q['from'])} to {_when(q['to'])}"] if q["from"] else []
+    return [f"Asked about: {'; '.join(parts)}."] if parts else []
 
 
 # ---------------------------------------------------------------- command line
@@ -572,7 +723,39 @@ def _parser() -> argparse.ArgumentParser:
         sub.add_argument("id", nargs="+" if name == "supplier" else None, help=what)
     sub = commands.add_parser("changes", parents=[common], help="new facts")
     sub.add_argument("--since", type=_time, required=True, metavar="TIME")
+    sub = commands.add_parser(
+        "briefing", parents=[common], help="the facts for one decision, without advice"
+    )
+    for name, dest, what in (
+        ("--asset", "assets", "asset id"),
+        ("--cve", "cves", "CVE id"),
+    ):
+        sub.add_argument(
+            name,
+            dest=dest,
+            action="append",
+            default=[],
+            metavar="ID",
+            help=f"{what}; may be repeated, at most {MAX_ASKED}",
+        )
+    sub.add_argument("--supplier", metavar="ID_OR_NAME", help="supplier id or name")
+    for name, dest in (("--from", "start"), ("--to", "end")):
+        sub.add_argument(name, dest=dest, type=_time, metavar="TIME")
     return parser
+
+
+def _checked(argv: list[str] | None) -> argparse.Namespace:
+    """The arguments. A wrong one ends the program with exit code 2."""
+    parser = _parser()
+    args = parser.parse_args(argv)
+    if args.command == "briefing":
+        try:
+            args.asked = Briefing.create(
+                args.assets, args.supplier, args.cves, args.start, args.end
+            )
+        except ValueError as exc:
+            parser.error(str(exc))
+    return args
 
 
 def answer(
@@ -583,6 +766,8 @@ def answer(
         return asker.overview()
     if args.command == "changes":
         return asker.changes(args.since)
+    if args.command == "briefing":
+        return asker.briefing(args.asked)
     if args.command == "supplier":
         return asker.supplier(" ".join(args.id))
     return asker.asset(args.id) if args.command == "asset" else asker.cve(args.id)
@@ -596,14 +781,14 @@ def main(
     out: TextIO | None = None,
 ) -> int:
     """`memory`, `suppliers` and `now` are given by the sample and the tests."""
-    args = _parser().parse_args(argv)
+    args = _checked(argv)
     suppliers = suppliers or Suppliers.from_env()
     now = now or datetime.now(UTC)
     if memory is None:
         result = _from_database(args, suppliers, now)
     else:
         result = answer(args, memory, suppliers, now)
-    text = json.dumps(result, indent=2) + "\n" if args.json else render(result)
+    text = as_json(result) if args.json else render(result)
     print(text, end="", file=out or sys.stdout)
     return 0 if result["found"] else EXIT_NOT_FOUND
 

@@ -229,6 +229,11 @@ def sample_docs() -> docs.DocsRows:
     for case in TAPS:
         proposal = store.proposals[ids[case]]
         assert store.save_decision(tap(proposal.id, proposal.hash, case))
+    return docs_rows(store)
+
+
+def docs_rows(store: Any) -> docs.DocsRows:
+    """What the SQL would read from a document database with the content of this store."""
     proposals = []
     for p in store.proposals.values():
         values = {name: f["value"] for name, f in p.facts["fields"].items()}

@@ -71,6 +71,10 @@ ra-gw-01: Remote access server for machine builders and service partners
   CVE-2024-39570: P1, open. Next step of the CVE agent: Switch off remote access until the update is installed in \
 the next maintenance window
 
+What we already know
+
+shared memory not asked: switched off
+
 From the notice, word for word
 
 Sender: "From: Lindtal Remote Services"
@@ -178,6 +182,9 @@ Nordhang asks for a remote session on plc-press-01 to read the diagnostic buffer
 
 <b>Next step: grant</b>
 Rule: a named person, an asset and a session of at most 8 hours through the plant&#x27;s own remote access server
+
+<b>What we already know</b>
+shared memory not asked: switched off
 
 <b>Facts</b>
 Company: Nordhang Press Systems

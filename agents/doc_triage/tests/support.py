@@ -18,6 +18,7 @@ from doc_triage.approver import Approver
 from doc_triage.dates import BERLIN
 from doc_triage.evals.cases import fixture_findings, intake_time, load_cases
 from doc_triage.inventory import load_inventory
+from doc_triage.memory import Memory, off
 from doc_triage.model import Answer, Outcome
 from doc_triage.run import run_triage
 from doc_triage.store import DryRunStore, MemoryStore
@@ -164,6 +165,7 @@ def triage(
     telegram: Telegram | None = None,
     now: datetime = NOW,
     findings: Any = fixture_findings,
+    memory: Memory = off,
 ) -> int:
     """Run the triage job; returns the exit code."""
     return run_triage(
@@ -174,6 +176,7 @@ def triage(
         findings,
         (telegram or Telegram()).bot,
         lambda: now,
+        memory=memory,
     )
 
 
@@ -183,6 +186,7 @@ def dry_run(
     reader: Any,
     findings: Any = fixture_findings,
     intake: Callable[[Any], datetime] | None = None,
+    memory: Memory = off,
 ) -> str:
     out = io.StringIO()
     code = run_triage(
@@ -195,6 +199,7 @@ def dry_run(
         lambda: NOW,
         dry_run=True,
         intake_time=intake or (lambda d: intake_time(d.text)),
+        memory=memory,
         out=out,
     )
     assert code == 0

@@ -4,6 +4,7 @@ summary does not appear here. Plain text, one line per value."""
 from __future__ import annotations
 
 from doc_triage import decide
+from doc_triage.briefing import Known, draft_block
 from doc_triage.decide import AssetFact, Decision, Facts, FindingFact
 from doc_triage.intake import Document
 from doc_triage.text import clean
@@ -57,7 +58,7 @@ def _source(document: Document) -> list[str]:
     return [f"Source document: {clean(document.name)}", f"SHA-256: {document.sha256}"]
 
 
-def _ticket(d: Document, facts: Facts, _: Decision) -> list[str]:
+def _ticket(d: Document, facts: Facts, known: Known | None) -> list[str]:
     lines = [f"Ticket: supplier security notice for {_asset_names(facts)}", ""]
     lines += [
         f"CVE ids in the notice: {', '.join(facts.cves) or 'none'}",
@@ -69,6 +70,7 @@ def _ticket(d: Document, facts: Facts, _: Decision) -> list[str]:
         lines += [*_asset_block(a, facts), ""]
     return [
         *lines,
+        *draft_block(known, facts.cves),
         "From the notice, word for word",
         "",
         f"Sender: {_quoted(facts, 'sender')}",
@@ -149,8 +151,8 @@ def _decline(facts: Facts, organisation: str, decision: Decision) -> list[str]:
     )
 
 
-def _note(d: Document, title: str, decision: Decision) -> list[str]:
-    return [title, "", f"Reason: {decision.rule}", "", *_source(d)]
+def _note(d: Document, title: str, decision: Decision, block: list[str]) -> list[str]:
+    return [title, "", f"Reason: {decision.rule}", "", *block, *_source(d)]
 
 
 def render(
@@ -159,11 +161,13 @@ def render(
     facts: Facts,
     decision: Decision,
     organisation: str,
+    known: Known | None = None,
 ) -> str:
-    """`shown_id` is the proposal id, or "dry run"."""
+    """`shown_id` is the proposal id, or "dry run". What the shared memory knows goes only into the drafts
+    that stay in the plant (ticket, note); a reply to a supplier never gets it."""
     step = decision.next_step
     if step == decide.TICKET:
-        body = _ticket(document, facts, decision)
+        body = _ticket(document, facts, known)
     elif step == decide.GRANT:
         body = _grant(facts, organisation)
     elif step == decide.ASK:
@@ -171,9 +175,12 @@ def render(
     elif step == decide.DECLINE:
         body = _decline(facts, organisation, decision)
     elif step == decide.NO_ACTION:
-        body = _note(document, "Note for the file: no action", decision)
+        body = _note(document, "Note for the file: no action", decision, [])
     else:
         body = _note(
-            document, "Note for the file: handle this document by hand", decision
+            document,
+            "Note for the file: handle this document by hand",
+            decision,
+            draft_block(known, facts.cves),
         )
     return "\n".join([f"{HEADER} · proposal {shown_id}", "", *body]) + "\n"

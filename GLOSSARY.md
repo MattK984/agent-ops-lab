@@ -170,6 +170,14 @@ _Avoid_: publication, delivery, deployment
 The one stored tap per proposal, approve or reject. Different from a decision event, which a person writes about a finding with `cve_triage.decide`; and approving a proposal releases a draft, while an approval in the CVE triage lets an analysis teach recall.
 _Avoid_: decision event, approval (for the CVE term)
 
+**Memory rule**:
+One of three fixed rules (R1 booked, R2 known exploited, R3 rejected before) that run after the other rules and only while the step is `grant`. They can turn it into `ask` or `manual`, nothing else. See docs/doc-triage/README.md.
+_Avoid_: guard (that checks the model's answer), rule floor (that is the CVE triage)
+
+**Not asked (shared memory)**:
+The memory was switched off, did not answer, or gave an answer that does not fit. The proposal is made without it and says so with the reason. Not good news.
+_Avoid_: clean, nothing found
+
 ## Shared memory
 
 **Shared memory**:
@@ -208,6 +216,10 @@ _Avoid_: chat, agent, API
 A program that may ask the MCP server, known by its name and its own token in `HIVE_MCP_TOKENS`. The model sits in the client. Not a person.
 _Avoid_: user, account
 
+**Briefing**:
+The question for one decision: the facts about these assets, this supplier and this time. Facts, never advice. In `ask` and as the tool `before_you_decide`; the document triage asks it once per document.
+_Avoid_: recommendation, assessment, risk score
+
 **Tool**:
 One fixed question that the MCP server offers. It can only read.
 _Avoid_: function, command, action (that needs approval)
@@ -223,7 +235,7 @@ The hand-written list of frozen recalled rows a human analyst approved (`evals/d
 _Avoid_: approvals dataset, labels
 
 **Arm**:
-One way of producing a priority for every eval case (`rules`, `model-no-recall`, `model-recall`), scored on the same frozen inputs.
+One way of producing a priority for every eval case (`rules`, `model-no-recall`, `model-recall`; in the document triage a next step: `rules`, `model`, `model-memory`, `model-judge`), scored on the same frozen inputs.
 _Avoid_: variant, configuration
 
 **Missed P1**:

@@ -9,7 +9,7 @@ confirmed it. People and agents ask the same memory and get the same answer.
 "Hive mind" is my name for it. The market says "context layer" or "context graph". This page explains the ideas behind the
 [shared memory](README.md) in this repo, which runs on a small server with a fictional plant.
 
-![The loop: agents work in their own systems, code copies their facts into the shared memory, people and a coding assistant ask it, a named person decides, and the decision becomes a fact too. Agents asking the memory before they judge is planned.](images/concept-loop.svg)
+![The loop: agents work in their own systems, code copies their facts into the shared memory, people and a coding assistant ask it, a named person decides, and the decision becomes a fact too. The first agent that asks the memory before it proposes is the document triage.](images/concept-loop.svg)
 
 ## Idea 1: join what is known
 
@@ -55,7 +55,7 @@ Many clients may ask. Nobody writes to the memory directly, and no agent can app
 
 | | Who | How |
 |---|---|---|
-| **Ask** | A chat, a coding assistant, later the agents | [Five fixed questions](mcp.md), read-only, with a token per client |
+| **Ask** | A chat, a coding assistant, the document triage | [Six fixed questions](mcp.md), read-only, with a token per client |
 | **Add facts** | A daily job without a model | Copies from the agents' databases, then checks itself against the source |
 | **Confirm** | A named person | In the agent's own system, for example with a tap in Telegram |
 
@@ -68,7 +68,7 @@ If a model is tricked by a manipulated document, it can still give a bad answer.
 | Shared memory over three automations and the plant inventory | Runs since Dec 24, 2026 |
 | Trust tiers, looking back in time, reasons | Built |
 | Questions from a chat and a coding assistant | Runs since Dec 24, 2026 ([test: 9 of 10 right](case-study.md#the-test)) |
-| Agents ask the shared memory before they judge | Next. I will compare the same cases with and without it |
+| Agents ask the shared memory before they judge | Built for the [document triage](../doc-triage/README.md#what-the-shared-memory-knows). The comparison with and without it is [prepared](../doc-triage/evals.md#the-shared-memory-proj-19) and has not been run yet |
 | Knowledge by voice: a spoken shift note, unconfirmed until a person approves it | Planned |
 | A graph database | Only if a real question needs it. So far plain Postgres has been enough |
 

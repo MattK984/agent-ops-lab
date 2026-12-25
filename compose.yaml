@@ -219,6 +219,9 @@ services:
       DOCS_FINDINGS_USER: ${DOCS_FINDINGS_USER:-docs_findings_reader}
       DOCS_FINDINGS_PASSWORD: ${DOCS_FINDINGS_PASSWORD:-}
       DOCS_FINDINGS_DB: ${CVE_DB:-${POSTGRES_DB:-agent_ops}}
+      # The shared memory over MCP (PROJ-19). Empty = switched off. This job never starts that server
+      DOCS_MEMORY_URL: ${DOCS_MEMORY_URL:-}
+      DOCS_MEMORY_TOKEN: ${DOCS_MEMORY_TOKEN:-}
     volumes:
       # Without DOCS_INBOX: an empty folder of this repo, so other Compose commands keep working
       - ${DOCS_INBOX:-./agents/doc_triage/inbox}:/inbox:ro
