@@ -1,0 +1,11 @@
+.intake
+.venv
+**/__pycache__
+**/*.pyc
+.*_cache
+tests
+db
+*.md
+*.svg
+intake.sh
+compose.yaml

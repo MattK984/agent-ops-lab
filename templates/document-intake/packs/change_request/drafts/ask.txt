@@ -1,0 +1,11 @@
+Dear $company,
+
+thank you for your request. We can't plan the work yet. Please send the request again with these points settled:
+
+$open_points
+
+Next maintenance windows (Europe/Berlin):
+$windows
+
+Kind regards
+$organisation

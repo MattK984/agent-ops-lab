@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}Proposal {{ p.id }}{% endblock %}
+{% macro hidden(verdict) %}
+<input type="hidden" name="token" value="{{ token }}">
+<input type="hidden" name="hash" value="{{ p.hash }}">
+<input type="hidden" name="verdict" value="{{ verdict }}">
+{% endmacro %}
+{% block main %}
+<p><a href="/">All proposals</a></p>
+<h1>{{ p.document_name | visible }}</h1>
+{% if problem %}
+<p class="bad" role="alert">{{ problem }}</p>
+{% endif %}
+<p><span class="badge{{ ' done' if p.decision }}">{{ step_label }}</span> {{ step_meaning }}</p>
+{% if p.facts.summary %}
+<p>{{ p.facts.summary | visible }}</p>
+{% endif %}
+<p class="soft">Proposal {{ p.id }}, {{ source }}. Read {{ p.created_at | real_time }}.</p>
+
+<h2>Reasons</h2>
+<ul class="points">
+{% for h in p.facts.hits %}
+<li>{{ h.text | visible }} <span class="rule">{{ h.rule }}</span></li>
+{% endfor %}
+</ul>
+{% if p.facts.open_points %}
+<h2>Open points</h2>
+<ul class="points">
+{% for h in p.facts.open_points %}
+<li>{{ h.text | visible }} <span class="rule">{{ h.rule }}</span></li>
+{% endfor %}
+</ul>
+{% endif %}
+
+{% if rows %}
+<h2>Fields and the passages they come from</h2>
+<dl class="card fields">
+{% for r in rows %}
+<div class="row">
+<dt>{{ r.label }}</dt>
+{% if r.value is none %}
+<dd class="soft">not in the document</dd>
+{% else %}
+<dd>{{ r.value | visible }}</dd>
+{% endif %}
+{% if r.quote %}
+<dd class="quote">{{ r.quote | visible }}</dd>
+{% elif r.value is not none %}
+<dd class="soft">no passage</dd>
+{% endif %}
+{% if r.note %}
+<dd class="note">{{ r.note }}</dd>
+{% endif %}
+</div>
+{% endfor %}
+</dl>
+{% endif %}
+
+{% if p.facts.entries %}
+<h2>{{ entries_label }}</h2>
+<ul class="cards">
+{% for e in p.facts.entries %}
+<li class="card">
+<h3>{{ e.id }} <span class="soft">{{ e.title }}{{ '' if e.counts else ' (also named, changes nothing)' }}</span></h3>
+{% for d in e.details %}
+<p>{{ d[0] }}: {{ d[1] }}</p>
+{% endfor %}
+</li>
+{% endfor %}
+</ul>
+{% endif %}
+
+{% if p.draft is not none %}
+<h2>Draft</h2>
+{% if not p.decision and not blocked %}
+<p class="soft">This exact text is released if you approve.</p>
+{% endif %}
+<div class="card"><pre>{{ p.draft | visible }}</pre></div>
+{% endif %}
+
+<h2>Original document</h2>
+<div class="card"><pre>{{ p.document_text | visible }}</pre></div>
+
+<h2>Decision</h2>
+{% if p.decision %}
+<div class="card">
+<p><strong>{{ verdict_text[p.decision.verdict] }}</strong> by {{ p.decision.decided_by | visible }}, {{ p.decision.decided_at | real_time }}</p>
+{% if p.decision.reason %}
+<p>Reason: {{ p.decision.reason | visible }}</p>
+{% endif %}
+{% if p.released_at %}
+<p><a class="button" href="/proposal/{{ p.id }}/draft">Download the approved draft</a></p>
+{% endif %}
+</div>
+{% elif by_hand %}
+<form class="card" method="post" action="/proposal/{{ p.id }}/decision">
+{{ hidden('take_over') }}
+<p>There is no draft for this document. The decision is stored with your name: {{ reviewer | visible }}.</p>
+<button type="submit">I'll take care of it</button>
+</form>
+{% else %}
+{% for n in notes %}
+<p class="warn">{{ n }}</p>
+{% endfor %}
+{% if blocked %}
+<p class="warn">{{ blocked }} You can still reject it.</p>
+{% endif %}
+<p class="soft">The decision is stored with your name: {{ reviewer | visible }}. It can't be changed later.</p>
+<div class="decide">
+{% if not blocked %}
+<form class="card" method="post" action="/proposal/{{ p.id }}/decision">
+{{ hidden('approve') }}
+<p>Releases the draft above. You can then download it and send it yourself.</p>
+<button type="submit">Approve</button>
+</form>
+{% endif %}
+<form class="card" method="post" action="/proposal/{{ p.id }}/decision">
+{{ hidden('reject') }}
+<label for="reason">Reason for rejecting</label>
+<textarea id="reason" name="reason" maxlength="1000" required>{{ reason }}</textarea>
+<button type="submit" class="second">Reject</button>
+</form>
+</div>
+{% endif %}
+{% endblock %}

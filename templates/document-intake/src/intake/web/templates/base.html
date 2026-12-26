@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} · Document intake</title>
+<style>{{ style | safe }}</style>
+</head>
+<body>
+<div class="banner">Demo: all data is made up. The demo clock stands at {{ clock }}. Only the rules use it.</div>
+<header>Document intake · {{ pack_title }}</header>
+<main>
+{% block main %}{% endblock %}
+</main>
+</body>
+</html>

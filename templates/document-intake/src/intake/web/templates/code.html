@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Access code{% endblock %}
+{% block main %}
+<h1>Sign in to the review page</h1>
+{% if problem %}
+<p class="bad" role="alert">{{ problem }}</p>
+{% endif %}
+<form class="card" method="post" action="/code">
+<label for="code">Access code from the terminal</label>
+<input type="text" id="code" name="code" value="{{ code }}" autocomplete="off" spellcheck="false" required>
+<button type="submit">Sign in</button>
+</form>
+{% endblock %}
