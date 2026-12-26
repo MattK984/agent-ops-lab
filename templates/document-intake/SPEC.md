@@ -1,7 +1,7 @@
 # Document intake template: spec and architecture
 
-**State:** agreed on 2026-12-26. The skeleton is built ([README](README.md)): the whole way with three documents and answers written by hand. The real
-model follows with version 0.1 ([build order](#build-order)).
+**State:** agreed on 2026-12-26. Version 0.1 is built ([README](README.md)): the demo with 16 documents, real use with the model, `report` and `eval`. **No eval of the
+real model has run yet,** so the stored answers are still written by hand ([build order](#build-order)).
 
 A plant receives documents that ask for something: a supplier wants to update a controller, a partner needs access, a vendor sends a
 form. This template turns such a document into one checked proposal, and a named person decides. You get a working example
@@ -27,7 +27,7 @@ Someone who has to answer four questions before an AI automation may run in a pl
 | D1 | **Example: change and maintenance requests from suppliers** | Every plant gets them, and fixed rules can check them: asset, time window, rollback plan, vendor release |
 | D2 | **Own folder that needs nothing from the rest of this repo** | It can be copied or moved to its own repo. It has its own Compose project, database, dependencies and checks |
 | D3 | **Approval on a small web page on the user's own computer** | Anyone can try it without setting up a bot. Telegram is a [documented option](#other-ways-to-approve) |
-| D4 | **The demo runs without an API key** | Stored model answers go through the real guard, rules and approval. A key switches on the real model |
+| D4 | **The demo runs without an API key** | Stored answers go through the real guard, rules and approval. The real model has its own command, `run`: a key alone switches nothing on |
 | D5 | **The model only reads.** Code checks the answer, chooses the next step and fills in the draft | A document can't approve itself, whatever it says |
 | D6 | **A claim in a document can never skip a rule** | "Already approved" is a sentence somebody wrote, not an approval |
 | D7 | **Fields and rules are plain Python, not a rule language of our own** | Type checks and tests work from the start, and a reader needs to learn nothing new |
@@ -37,7 +37,7 @@ Someone who has to answer four questions before an AI automation may run in a pl
 The live [document triage](../../docs/doc-triage/README.md) stays as it is. The template takes over its ideas and tested parts as a
 copy, not as a shared library.
 
-## Try it (target of version 0.1)
+## Try it
 
 ```bash
 cd templates/document-intake
@@ -50,18 +50,23 @@ with an access code. The page then shows one proposal per document, ready to app
 | Command | What it does |
 |---|---|
 | `./intake.sh demo` | Stored answers, fixed clock, made-up documents. No key, no network access for the worker |
-| `./intake.sh run` | Reads new files from `inbox/` with the real model. Needs `ANTHROPIC_API_KEY` in `.env` |
-| `./intake.sh review` | Starts the page and prints its link |
-| `./intake.sh audit <id>` | Prints the history of one proposal |
-| `./intake.sh report` | Number of documents by step and decision, time to decision, cost per completed document |
-| `./intake.sh eval` | Scores the labelled cases, with stored answers or the real model |
-| `./intake.sh down` | Stops everything. The data stays |
+| `./intake.sh run` | Real use: reads new files from `inbox/` with the real model, then prints a link. Needs `ANTHROPIC_API_KEY` and `REVIEWER_NAME` in `.env` |
+| `./intake.sh review [--real]` | Starts the page and prints its link |
+| `./intake.sh audit <id> [--real]` | Prints the history of one proposal |
+| `./intake.sh report [--real]` | Number of documents by step and decision, time to decision, cost per completed document |
+| `./intake.sh eval [--model [--record]]` | Scores the labelled cases, with stored answers or the real model |
+| `./intake.sh down [--real]` | Stops everything. The data stays |
 | `./intake.sh reset` | Deletes the data of the demo and nothing else. Asks first |
 
-`run`, `report` and `eval` come with version 0.1. `reset` exists because a proposal can be approved for 7 days only and a document is never read twice: without
+`reset` exists because a proposal can be approved for 7 days only and a document is never read twice: without
 it, a demo that is a week old could not be used again. If every open proposal has expired, `demo` says so.
 
-**Demo and real use never mix:** each has its own Compose project and its own database. Real use refuses stored answers.
+**Demo and real use never mix:** each has its own Compose project, database and passwords. Without `--real`, a command means the demo; `reset --real` refuses. The
+mode is always set: without it no program starts. Real use refuses stored answers, and the demo refuses a model. Both pages use port 4030, so only one runs at a
+time.
+
+**The settings of real use come from `.env` only.** The script reads the names in `.env.example` and nothing else, never runs the file as shell code, and ignores the
+values of the shell. The demo never reads `.env`.
 
 ## Architecture
 
@@ -74,8 +79,9 @@ it, a demo that is a week old could not be used again. If every open proposal ha
 | **Database**, Postgres 17 | Refuse whatever breaks the rules below | |
 
 Worker and page are two containers from one image, each with its own database role. Both check their role at the start and refuse to run as the
-owner. In the demo the worker sits only in a Compose network without a way out. The page is in that network and in a second one, because a published port
-needs it.
+owner. In the demo the worker sits only in a Compose network without a way out. **In real use it has a second network,** because it calls the model. Only this container
+gets the key and the way out: `audit` and `report` run with the same database role in a container without both. The page is in the inner network and in one of its
+own, because a published port needs it.
 
 ### The path of one document
 
@@ -88,7 +94,7 @@ intake → read → guard → facts → rules → draft → store        then th
 1. **Intake.** `.txt` and `.md` files, UTF-8, at most 20,000 characters, no symlinks, no subfolders. A document is known by the SHA-256 of its
    content and is never processed twice. A refused file is stored with its reason and shown on the page.
 2. **Read.** One model call with structured output: document type, one-sentence summary, and for each field a value with **the passage it comes
-   from, word for word**. The text goes in as untrusted data.
+   from, word for word**. Prompt and answer format are built from the pack. The model gets the text as untrusted data and nothing else, not even the file name.
 3. **Guard.** Code checks the answer and rejects it as a whole if one check fails. A rejected answer is never shown; the document goes to the
    person as "by hand".
 4. **Facts.** Code finds the assets in the reference data and adds what is known about them.
@@ -115,7 +121,8 @@ It knows kinds of fields, not document types, so a new pack gets all checks with
 
 | What fails | What happens |
 |---|---|
-| Model not reachable, or too slow | Two more tries, then "by hand" with the reason. It is not read again later: the person takes over |
+| Provider refuses or is not reachable: wrong key, no credit, unknown model, a limit, any other error status, no connection | Two more tries if the error can pass, then the run stops. Nothing of this document is stored, and the next run reads it. The line that says why names the file |
+| Model too slow: a timeout while waiting for the answer | Two more tries, then "by hand" with the reason. It is not read again later: the person takes over |
 | Answer unusable or rejected by the guard | "By hand". No second try with the same text, no repair of the content |
 | Demo: no stored answer for a document | "By hand: no stored answer, use the real model for new documents" |
 | Worker stops halfway | Nothing of this document is stored; the next run processes it |
@@ -130,12 +137,14 @@ A pack is one folder and describes one document type.
 
 ```
 packs/change_request/
-  pack.py          fields, rules, name of each next step
-  drafts/          one text file per next step
-  reference.yaml   assets, maintenance windows, limits
-  documents/       example documents
-  cases.yaml       labels for these documents, with a reason
-  answers.jsonl    stored model answers for the demo
+  pack.py                 document types, fields, rules, name of each next step, pass mark
+  drafts/                 one text file per next step
+  reference.yaml          assets, maintenance windows, limits
+  documents/              example documents
+  cases.yaml              labels for these documents, with a reason
+  answers.jsonl           stored answers for the demo; a recording replaces this file
+  answers-by-hand.jsonl   the answers that stay written by hand, here c13
+  baseline_words.txt      the word list of the eval's baseline
 ```
 
 The engine around it (`src/intake/`, `db/`) contains no word of the example. Only the step `by_hand` belongs to the engine. The pack is chosen in one place, the
@@ -160,7 +169,7 @@ agents.
 | Field | Kind | |
 |---|---|---|
 | `company` | name | Who asks |
-| `person` | name | Who will do the work. "One of our technicians" is not a name |
+| `person` | name | Who will do the work. "Somebody from our service team" is not a name |
 | `asset` | text | The passage that names the asset to be changed |
 | `change` | text | What will be changed |
 | `start`, `end` | period | Local time, Europe/Berlin |
@@ -234,8 +243,8 @@ original document and the finished draft.
 - A decision counts only if the proposal still matches its hash and has no decision yet.
 - **An approval has two more limits:** the proposal is at most 7 days old, in real time, and for `schedule` the start still lies ahead. Rejecting and taking over
   release nothing, so they stay possible.
-- "Still lies ahead" uses the clock of the proposal. In the demo this is the fixed one, otherwise nobody could approve a `schedule` after March 2027. **Version 0.1
-  must use the real time for real documents;** with the clock of the proposal a request could be approved after its start.
+- "Still lies ahead" uses the fixed clock in the demo, otherwise nobody could approve a `schedule` after March 2027. **In real
+  use it is the real time at the moment of the approval;** with the time of the intake, a request could be approved after its start.
 - **There is no edit button.** A wrong proposal is rejected with a reason and handled by hand. Otherwise nobody could tell later what the system
   proposed and what the person changed.
 - Decision and release are stored in one transaction.
@@ -280,7 +289,8 @@ Schema `intake`, applied by a one-time setup container as the owner.
 ## Cost
 
 Tokens are stored per document. `report` divides **the cost of all model calls, including failed and rejected ones,** by the number
-of documents a person has decided. Prices come from `.env`; without them the report says "unknown", never 0. It also shows the median time from
+of documents a person has decided. Prices come from `.env`; without them the report says "unknown", never 0. Calls without a token count, a timeout for example, are named next to the cost. The report of
+the demo shows no amount, because no model is called there. It also shows the median time from
 reading to decision, because the person's time usually costs more than the model.
 
 For scale: the document triage in this repo [paid $0.028](../../docs/doc-triage/evals.md#second-run-2026-12-23-passed) for reading its 16 documents three times, about $0.0006 per
@@ -288,12 +298,16 @@ document, with Claude Haiku 5.5.
 
 ## Eval
 
-- **16 made-up documents,** English and German, two of them with instructions for the model. Next steps proposed below; **the labels count only after
-  a person has confirmed them** together with the full texts, before the first run.
-- **Two arms:** `rules` (type by a fixed word list, every change request `ask`, no model) and `model`.
-- **Scores:** correct type, correct step, wrongly proposed `schedule`, missed `escalate`, guard rejections, cost, time per document.
+- **16 made-up documents,** English and German, two of them with instructions for the model. A person confirmed the labels below together with the full texts, before
+  the first run.
+- **Two arms:** `rules` (type by a fixed word list, every change request `ask`, no model) and `model`. The word list comes from an AI agent that saw only the
+  descriptions of the two document types. It is a weak baseline, 3 of 16 right steps, and is not tuned.
+- **Scores:** correct type, correct step, wrongly proposed `schedule`, missed `escalate` (any other step, also `by_hand`), guard rejections, cost, time per document.
 - Results are printed locally. With a LangSmith key they are also stored there as an experiment.
-- **CI replays the stored answers** without a key. That tests guard, rules and drafts, not the model.
+- **CI replays the stored answers** without a key. That tests guard, rules and drafts, not the model. `eval` without `--model` does the same and gives no verdict: one
+  repetition of stored answers can't pass or miss the mark.
+- **`--record` keeps the answers of the first repetition,** always the first, so nobody can pick the best. A recorded answer that leads to another step than the label
+  stays.
 
 **Pass mark, fixed now,** over 3 repetitions of `model`:
 
@@ -329,8 +343,10 @@ plant.
 | Destination | Demo | Real use |
 |---|---|---|
 | Model provider (Anthropic) | nothing | The full text of each new document |
-| LangSmith | nothing | Only if switched on: the same text, the answer and every step |
+| LangSmith | nothing | Only with `LANGSMITH_TRACING=true`, a key alone is not enough: the same text, the answer and every step |
 | Anyone else | nothing | nothing |
+
+`eval` sends nothing. `eval --model` sends the 16 example texts to the model provider and, with a LangSmith key in `.env`, texts, labels, steps and scores to LangSmith.
 
 ## Before you use real documents
 
@@ -365,12 +381,14 @@ Both steps go through the software factory, each as one pull request.
 both; the worker's role can't store a decision and the database refuses a release without an approval, both as tests with 0 skipped; the test with the
 second pack is green.
 
-### 2. Version 0.1 (`Q-2.7-01`): the real model, measured
+### 2. Version 0.1 (`Q-2.7-01`): the real model (built, not measured yet)
 
 - `run`, `report`, `eval`; all 16 documents with confirmed labels; both arms; failure handling as in the table.
-- Stored answers recorded from the real model. Exactly one stays written by hand, with an invented time, so the demo shows the guard at work. The page
-  names it.
+- Exactly one stored answer stays written by hand for good, with an invented time, so the demo shows the guard at work. The page names it.
 - A README for this folder as a case study: what it does, results, cost, limits, how to replace the pack.
 
+**After the merge, by the maintainer,** because the factory has no key: one run of `eval --model --record`; its results in the README and the recorded answers in the
+pack, as a second pull request, also if the pass mark is missed.
+
 **Accepted if** the eval passes, or fails and says so in the README; `demo` still runs without a key; one new document goes from `inbox/` to a released draft
-with the real model; `report` shows the cost per completed document.
+with the real model; `report --real` shows the cost per completed document.

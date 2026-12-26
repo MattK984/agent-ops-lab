@@ -54,3 +54,11 @@ Ja, aber ohne neue Tabellen: Worker, Seite und Datenbank des Skeletts werden erw
 - **Entscheidung:** Aufzeichnung über die Ausgabe des Containers, das Skript schreibt die Datei | **Alternative:** beschreibbarer Ordner im Container | **Abwägung:** Der Container kann auf dem Computer nichts schreiben (2026-12-26)
 - **Entscheidung:** Weicht der Datensatz in LangSmith ab, wird der Lauf dort nicht abgelegt | **Alternative:** trotzdem ablegen | **Abwägung:** Werte gegen andere Labels wären irreführend; lokal steht alles (2026-12-26)
 - **Entscheidung:** Bricht `eval --model` ab, gibt es keine Aufzeichnung | **Alternative:** erste Wiederholung trotzdem behalten | **Abwägung:** Aufgezeichnet wird nur eine vollständige Messung (2026-12-26)
+
+## Umsetzung
+Gebaut wie entworfen, mit diesen Ergänzungen (2026-12-26):
+
+- **Wortliste der Grundlinie:** Ein eigener Agent ohne Werkzeuge und ohne die Dokumente hat sie geschrieben, sie ist unverändert übernommen. Sie ist schwach: 3 von 16 richtigen Schritten. Bedingung 4 der Bestehensgrenze ("mehr als `rules`") ist damit leicht zu erfüllen, die anderen drei nicht.
+- **Beispiel im Prompt:** "somebody from our service team" ersetzt "one of our technicians", weil das alte Beispiel in c07 steht.
+- **Keine Änderung an einem Workflow:** Die vorhandenen CI-Jobs rufen dieselben Skripte auf, deshalb gibt es keine Datei unter `ci/`.
+- **Nicht gemessen:** Kein Modell wurde gerufen. Aufzeichnung und Ergebnisse kommen nach dem Merge vom Menschen.
