@@ -22,6 +22,6 @@
 | PROJ-18 | The shared memory says why a finding is urgent (Hive Mind 3) | Approved | features/PROJ-18-the-shared-memory-says-why-a-finding-is-urgent-hive-mind-3/ |
 | PROJ-19 | The document triage asks the shared memory before it proposes (Hive Mind 4) | Approved | features/PROJ-19-the-document-triage-asks-the-shared-memory-before-it-proposes-hive-mind-4/ |
 | PROJ-20 | Skeleton of the document intake template (Q-2.6-03) | Approved | features/PROJ-20-skeleton-of-the-document-intake-template-q-2-6-03/ |
-| PROJ-21 | Document intake template, version 0.1 (Q-2.7-01) | Planned | features/PROJ-21-document-intake-template-version-0-1-q-2-7-01/ |
+| PROJ-21 | Document intake template, version 0.1 (Q-2.7-01) | Architected | features/PROJ-21-document-intake-template-version-0-1-q-2-7-01/ |
 
 Next free ID: PROJ-22
