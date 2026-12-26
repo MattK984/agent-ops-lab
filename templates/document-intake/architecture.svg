@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 640" width="1120" height="640" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+<title id="t">Architecture of the document intake template</title>
+<desc id="d">A document from the inbox goes through five steps in the worker: intake, read, guard, rules and draft. The worker can only propose and stores documents and proposals in an append-only database. A named person decides on a review page on their own computer. The page stores decisions and releases, and only then is the approved draft available. A replaceable folder, the pack, supplies fields, rules, drafts, reference data and test cases.</desc>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#52606d"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2f855a"/></marker>
+</defs>
+<rect x="1" y="1" width="1118" height="638" rx="12" fill="#fbfcfd" stroke="#d9e2ec"/>
+
+<rect x="334" y="24" width="150" height="58" rx="8" fill="#ffffff" stroke="#7b8794" stroke-width="1.5"/>
+<text x="409" y="48" font-size="15" fill="#1f2933" text-anchor="middle" font-weight="600">Model</text>
+<text x="409" y="68" font-size="13" fill="#52606d" text-anchor="middle">or stored answers</text>
+
+<rect x="24" y="172" width="120" height="76" rx="8" fill="#ffffff" stroke="#7b8794" stroke-width="1.5"/>
+<text x="84" y="206" font-size="15" fill="#1f2933" text-anchor="middle" font-weight="600">Inbox</text>
+<text x="84" y="227" font-size="13" fill="#52606d" text-anchor="middle">text files</text>
+
+<rect x="184" y="118" width="640" height="154" rx="10" fill="#e6f0fa" stroke="#2b6cb0" stroke-width="1.5"/>
+<text x="204" y="146" font-size="16" fill="#1f2933" font-weight="600">Worker: can only propose</text>
+<g fill="#ffffff" stroke="#2b6cb0" stroke-width="1.5">
+<rect x="204" y="172" width="104" height="76" rx="8"/><rect x="357" y="172" width="104" height="76" rx="8"/><rect x="477" y="172" width="104" height="76" rx="8"/><rect x="597" y="172" width="92" height="76" rx="8"/><rect x="705" y="172" width="99" height="76" rx="8"/>
+</g>
+<g font-size="15" fill="#1f2933" text-anchor="middle" font-weight="600">
+<text x="256" y="206">Intake</text><text x="409" y="206">Read</text><text x="529" y="206">Guard</text><text x="643" y="206">Rules</text><text x="754" y="206">Draft</text>
+</g>
+<g font-size="13" fill="#52606d" text-anchor="middle">
+<text x="256" y="227">each once</text><text x="409" y="227">with quotes</text><text x="529" y="227">checks it</text><text x="643" y="227">next step</text><text x="754" y="227">fixed text</text>
+</g>
+<g fill="none" stroke="#52606d" stroke-width="1.8">
+<path d="M144 210H202" marker-end="url(#a)"/><path d="M308 210H355" marker-end="url(#a)"/><path d="M461 210H475" marker-end="url(#a)"/><path d="M581 210H595" marker-end="url(#a)"/><path d="M689 210H703" marker-end="url(#a)"/>
+<path d="M409 84V170" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M504 272V324" marker-end="url(#a)"/>
+</g>
+<text x="516" y="303" font-size="13" fill="#52606d">stores the proposal</text>
+
+<rect x="184" y="326" width="640" height="118" rx="10" fill="#243b53" stroke="#243b53"/>
+<text x="204" y="354" font-size="16" fill="#ffffff" font-weight="600">Database: rows are added, never changed</text>
+<g fill="#334e68" stroke="#829ab1"><rect x="204" y="372" width="136" height="50" rx="6"/><rect x="359" y="372" width="136" height="50" rx="6"/><rect x="514" y="372" width="136" height="50" rx="6"/><rect x="669" y="372" width="136" height="50" rx="6"/></g>
+<g font-size="15" fill="#ffffff" text-anchor="middle"><text x="272" y="402">documents</text><text x="427" y="402">proposals</text><text x="582" y="402">decisions</text><text x="737" y="402">releases</text></g>
+
+<rect x="884" y="118" width="212" height="86" rx="8" fill="#ffffff" stroke="#2f855a" stroke-width="1.5"/>
+<text x="990" y="156" font-size="15" fill="#1f2933" text-anchor="middle" font-weight="600">A named person</text>
+<text x="990" y="178" font-size="13" fill="#52606d" text-anchor="middle">approves or rejects</text>
+
+<rect x="884" y="326" width="212" height="118" rx="10" fill="#e5f5ec" stroke="#2f855a" stroke-width="1.5"/>
+<text x="990" y="358" font-size="16" fill="#1f2933" text-anchor="middle" font-weight="600">Review page</text>
+<text x="990" y="384" font-size="13" fill="#52606d" text-anchor="middle">only on your own computer,</text>
+<text x="990" y="404" font-size="13" fill="#52606d" text-anchor="middle">has no model key and</text>
+<text x="990" y="424" font-size="13" fill="#52606d" text-anchor="middle">can't change a proposal</text>
+<path d="M990 204V324" fill="none" stroke="#2f855a" stroke-width="1.8" marker-end="url(#g)"/>
+<path d="M824 366H882" fill="none" stroke="#52606d" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M884 408H826" fill="none" stroke="#2f855a" stroke-width="1.8" marker-end="url(#g)"/>
+
+<rect x="884" y="520" width="212" height="76" rx="8" fill="#ffffff" stroke="#2f855a" stroke-width="1.5"/>
+<text x="990" y="553" font-size="15" fill="#1f2933" text-anchor="middle" font-weight="600">Approved draft</text>
+<text x="990" y="575" font-size="13" fill="#52606d" text-anchor="middle">the person sends it</text>
+<path d="M990 444V518" fill="none" stroke="#2f855a" stroke-width="1.8" marker-end="url(#g)"/>
+<text x="978" y="478" font-size="13" fill="#2f855a" text-anchor="end">only with a matching</text>
+<text x="978" y="495" font-size="13" fill="#2f855a" text-anchor="end">approval</text>
+
+<rect x="184" y="520" width="640" height="76" rx="10" fill="#fff8e6" stroke="#b7791f" stroke-width="1.5" stroke-dasharray="7 4"/>
+<text x="204" y="551" font-size="16" fill="#1f2933" font-weight="600">Pack: the folder you replace for your own document type</text>
+<text x="204" y="575" font-size="14" fill="#52606d">fields · rules · drafts · reference data · example documents with labels</text>
+<path d="M184 558H164V260H182" fill="none" stroke="#b7791f" stroke-width="1.8" stroke-dasharray="7 4"/>
+<path d="M174 255L184 260L174 265z" fill="#b7791f"/>
+<text x="152" y="400" font-size="13" fill="#975a16" text-anchor="end">tells the worker</text>
+<text x="152" y="418" font-size="13" fill="#975a16" text-anchor="end">what to look for</text>
+</svg>

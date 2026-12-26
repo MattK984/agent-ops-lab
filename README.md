@@ -259,6 +259,7 @@ The same model also answers questions about private notes, fully offline: 8 of 1
 | `docs/news-digest/` | News digest: what it does, setup, limits, evals |
 | `docs/doc-triage/` | Document triage: what it does, rules, roles, setup, limits, evals |
 | `docs/hive/` | Shared memory: the main ideas, a case study, what it stores, questions, roles, setup, limits; the MCP server |
+| `templates/document-intake/` | [Spec and architecture](templates/document-intake/SPEC.md) of a template for others: a document comes in, code checks what the model read, a person approves. Not built yet |
 | `docs/local-ai/` | Case study: a 9B model on a laptop, as the triage model and as an assistant for private notes |
 | `CODING_STANDARDS.md` | Judgement rules for people and coding agents working on this repo |
 | `GLOSSARY.md` | The project's terms (P1 alert, notification, action, pair, open finding …) and the words to avoid |
@@ -335,7 +336,7 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pyt
 | 2.3 | Dec 14 – 27 | Eval set + CI; also risk decisions, trust tiers and prompt-injection checks | Shipped |
 | 2.4 | Dec 28 – Jan 10, 2027 | [News digest](#automation-2-news-digest) (done early, Dec 2026) + local assistant (assistant, [case study](docs/local-ai/README.md) and the [CVE dashboard](#dashboard) done early, Dec 2026) | In progress |
 | 2.5 | Jan 11 – Jan 24 | [Document triage with a human approval gate](#automation-3-document-triage-with-human-approval) (live since Dec 2026) · synthetic plant (OT) estate as the lead demo for CVE triage (plant estate done early, Dec 2026) | In progress |
-| 2.6 | Jan 25 – Feb 7 | Spec + skeleton for an industrial/OT document-intake template | |
+| 2.6 | Jan 25 – Feb 7 | Skeleton of the [document intake template](templates/document-intake/SPEC.md) for industry and OT (spec done early, Dec 2026) | Spec done |
 | 2.7 | Feb 8 – Feb 21 | Template v0.1 end to end | |
 
 ## Stack
