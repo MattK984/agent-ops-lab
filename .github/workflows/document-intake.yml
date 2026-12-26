@@ -1,7 +1,4 @@
 # Checks of the document intake template (PROJ-20).
-#
-# Draft: the factory bot can't write workflows. Before the merge, on the branch of the pull request:
-#   git mv ci/document-intake.yml .github/workflows/document-intake.yml
 name: Document intake template
 
 on:
