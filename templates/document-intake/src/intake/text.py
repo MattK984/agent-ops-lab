@@ -32,7 +32,7 @@ def plain(text: str) -> str:
 
 
 def names_word(text: str, word: str) -> bool:
-    """Whether `text` contains `word` as a whole word. "scada-01" is not in "scada-011"."""
+    """Whether `text` contains `word` as a whole word. "pump-1" is not in "pump-12"."""
     return bool(
         re.search(rf"(?<!\w)(?<!\w-){re.escape(plain(word))}(?!-?\w)", plain(text))
     )

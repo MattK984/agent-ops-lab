@@ -1,5 +1,5 @@
 # A document is known by the SHA-256 of its bytes: never change its line endings
-packs/**/documents/** -text
-packs/**/answers.jsonl text eol=lf
+**/documents/** -text
+**/answers.jsonl text eol=lf
 *.sh text eol=lf
 *.sql text eol=lf

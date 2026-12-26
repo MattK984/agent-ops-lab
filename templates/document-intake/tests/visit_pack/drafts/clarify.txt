@@ -1,0 +1,4 @@
+Dear $guest,
+
+please tell us more:
+$points
