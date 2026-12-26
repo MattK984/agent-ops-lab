@@ -21,6 +21,6 @@
 | PROJ-17 | Read-only MCP server for the shared memory (Hive Mind 2) | Approved | features/PROJ-17-read-only-mcp-server-for-the-shared-memory-hive-mind-2/ |
 | PROJ-18 | The shared memory says why a finding is urgent (Hive Mind 3) | Approved | features/PROJ-18-the-shared-memory-says-why-a-finding-is-urgent-hive-mind-3/ |
 | PROJ-19 | The document triage asks the shared memory before it proposes (Hive Mind 4) | Approved | features/PROJ-19-the-document-triage-asks-the-shared-memory-before-it-proposes-hive-mind-4/ |
-| PROJ-20 | Skeleton of the document intake template (Q-2.6-03) | In Progress | features/PROJ-20-skeleton-of-the-document-intake-template-q-2-6-03/ |
+| PROJ-20 | Skeleton of the document intake template (Q-2.6-03) | Approved | features/PROJ-20-skeleton-of-the-document-intake-template-q-2-6-03/ |
 
 Next free ID: PROJ-21

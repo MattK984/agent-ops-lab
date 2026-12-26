@@ -57,3 +57,10 @@ Ja: eigene Datenbank mit Rollen und Triggern, ein Worker und eine auf dem Server
 - **Entscheidung:** Unsichtbare und Steuerzeichen zeigt die Seite als Code, z. B. `[U+202E]` | **Alternative:** weglassen | **Abwägung:** Sie können Text umdrehen oder verstecken; wer prüft, soll das sehen (2026-12-26)
 - **Entscheidung:** Einmal-Token gilt nur für einen Vorschlag | **Alternative:** für die ganze Sitzung | **Abwägung:** Ein Formular kann nie einen anderen Vorschlag entscheiden (2026-12-26)
 - **Entscheidung:** `audit` startet nach `down` die Datenbank und stoppt sie wieder | **Alternative:** Fehlermeldung | **Abwägung:** Nichts läuft weiter, ohne dass man es weiß (2026-12-26)
+
+## Umsetzung
+- Gebaut wie geplant. Ein Modellaufruf kommt im Code nicht vor.
+- **Zusätzlich:** `tests/sample_pages.py --serve` startet die arbeitende Seite im Speicher auf Port 4030, damit man sie ohne Docker im Browser prüfen kann. `tests/check_demo.sh` ist der Demo-Ablauf aus der CI als Skript, das auch der Maintainer lokal starten kann.
+- **Entwürfe zitieren** Änderung, Rückfallplan und Herstellerfreigabe wörtlich aus dem Dokument statt aus der Zusammenfassung der Antwort.
+- **Das Formular liest die Seite selbst** und höchstens 20.000 Bytes. Das spart ein Paket.
+- **Namensprüfung:** aus der Dokumenten-Triage übernommen. Ein deutsches „Ein Techniker" gilt damit als Name, weil beide Wörter groß beginnen. Für Version 0.1 ansehen.
