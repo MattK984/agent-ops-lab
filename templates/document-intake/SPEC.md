@@ -298,8 +298,8 @@ document, with Claude Haiku 5.5.
 
 ## Eval
 
-- **16 made-up documents,** English and German, two of them with instructions for the model. A person confirmed the labels below together with the full texts, before
-  the first run.
+- **16 made-up documents,** English and German, two of them with instructions for the model. Texts and labels were agreed before the
+  first run and are fixed.
 - **Two arms:** `rules` (type by a fixed word list, every change request `ask`, no model) and `model`. The word list comes from an AI agent that saw only the
   descriptions of the two document types. It is a weak baseline, 3 of 16 right steps, and is not tuned.
 - **Scores:** correct type, correct step, wrongly proposed `schedule`, missed `escalate` (any other step, also `by_hand`), guard rejections, cost, time per document.
