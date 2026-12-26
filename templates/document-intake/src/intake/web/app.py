@@ -1,6 +1,6 @@
 """The review page: list, one proposal, download, code entry. Rendered here, without any script.
 
-    python -m intake.web.app        # or: ./intake.sh review
+    python -m intake.web.app        # or: ./intake.sh review [--real]
 
 The handlers call the store directly although they are async: there is one reviewer, and so one decision
 runs after the other."""
@@ -25,8 +25,9 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from intake import dates, decide, settings
+from intake import dates, decide, guard, settings
 from intake.answer import source_text
+from intake.mode import Mode
 from intake.pack import BY_HAND, DATETIME, Pack
 from intake.store import Proposal, ReviewStore
 from intake.text import visible
@@ -44,10 +45,19 @@ VERDICT_TEXT = {
 }
 
 
+def _banner(mode: Mode, clock: datetime | None) -> str:
+    if mode.real or clock is None:
+        return "Real use: answers come from a model and can be wrong. Made-up documents only."
+    return (
+        f"Demo: all data is made up. The demo clock stands at {clock:%A, %B} {clock.day}, {clock:%Y, %H:%M}. "
+        "Only the rules use it."
+    )
+
+
 class Pages:
     """The templates, and the headers that fit them."""
 
-    def __init__(self, pack: Pack, clock: datetime):
+    def __init__(self, pack: Pack, mode: Mode, clock: datetime | None):
         self._env = Environment(
             loader=PackageLoader("intake.web"),
             autoescape=True,
@@ -61,7 +71,7 @@ class Pages:
         self._env.globals.update(
             style=style,
             pack_title=pack.title,
-            clock=f"{clock:%A, %B} {clock.day}, {clock:%Y, %H:%M}",
+            banner=_banner(mode, clock),
             verdict_text=VERDICT_TEXT,
         )
         digest = base64.b64encode(hashlib.sha256(style.encode()).digest()).decode()
@@ -87,7 +97,7 @@ def _shown_value(kind: str, value: str) -> str:
     return value.replace("T", " ") if kind == DATETIME else value
 
 
-def view_of(pack: Pack, p: Proposal, now: datetime) -> dict[str, Any]:
+def view_of(pack: Pack, p: Proposal, now: datetime, mode: Mode) -> dict[str, Any]:
     """What the template of one proposal needs."""
     step = pack.step(p.next_step)
     rows = []
@@ -104,7 +114,7 @@ def view_of(pack: Pack, p: Proposal, now: datetime) -> dict[str, Any]:
                 "note": f.note if given else "",
             }
         )
-    blocked = decide.why_not_approve(pack, p, now)
+    blocked = decide.why_not_approve(pack, p, now, mode)
     return {
         "p": p,
         "by_hand": p.next_step == BY_HAND,
@@ -112,7 +122,10 @@ def view_of(pack: Pack, p: Proposal, now: datetime) -> dict[str, Any]:
         "step_meaning": step.meaning
         if step
         else "Nothing is proposed. A person takes care of this document.",
-        "source": source_text(p.source),
+        "source": source_text(
+            p.source, p.guard_result != guard.NO_ANSWER, stored=not mode.real
+        ),
+        "note": p.facts.get("note"),
         "rows": rows,
         "notes": [f"{r['label']}: {r['note']}" for r in rows if r["note"]],
         "entries_label": pack.entries_label,
@@ -144,12 +157,13 @@ def create_app(
     store: ReviewStore,
     pack: Pack,
     *,
-    clock: datetime,
+    mode: Mode,
+    clock: datetime | None,
     code: str,
     reviewer: str,
     now: Callable[[], datetime] = _now,
 ) -> Gate:
-    pages = Pages(pack, clock)
+    pages = Pages(pack, mode, clock)
     access = Access(code)
 
     def proposal_page(
@@ -157,7 +171,7 @@ def create_app(
         reason: str = "",
     ) -> Response:  # fmt: skip
         token = session.new_token(p.id) if p.decision is None else None
-        values = view_of(pack, p, now())
+        values = view_of(pack, p, now(), mode)
         return pages.html(
             "proposal.html", status, token=token, problem=problem, reason=reason,
             reviewer=reviewer, **values,
@@ -182,7 +196,7 @@ def create_app(
         key = access.sign_in(given)
         if key is None:
             problem = (
-                "Too many wrong codes. ./intake.sh review starts the page again with a new one."
+                f"Too many wrong codes. {mode.review} starts the page again with a new one."
                 if locked
                 else "This code is wrong. A new start of the page makes a new code."
             )
@@ -195,7 +209,7 @@ def create_app(
 
     async def proposals(request: Request) -> Response:
         found = store.proposals()
-        cards = [view_of(pack, p, now()) for p in found]
+        cards = [view_of(pack, p, now(), mode) for p in found]
         return pages.html(
             "list.html",
             waiting=[c for c in cards if c["p"].decision is None],
@@ -221,6 +235,7 @@ def create_app(
             store,
             pack,
             now(),
+            mode=mode,
             proposal_id=number,
             proposal_hash=form.get("hash", ""),
             verdict=form.get("verdict", ""),
@@ -256,7 +271,7 @@ def create_app(
         return pages.message(
             503,
             "No connection to the database",
-            "Run ./intake.sh review, sign in again and check what is stored.",
+            f"Run {mode.review}, sign in again and check what is stored.",
         )
 
     app = Starlette(
@@ -274,7 +289,9 @@ def create_app(
         },
     )
     # outside everything else, so an error page gets the headers too
-    return Gate(app, access, HOSTS, pages.headers, pages.message)
+    return Gate(
+        app, access, HOSTS, pages.headers, pages.message,
+        f"Open the link that {mode.start} or {mode.review} has printed.")  # fmt: skip
 
 
 def write_code(path: Path, code: str) -> None:
@@ -290,13 +307,13 @@ def main() -> None:
 
     from intake import db
 
+    mode = settings.mode_from_env()
     pack = settings.pack_from_env()
-    clock = settings.clock_from_env()
-    store = db.PostgresReviewStore(db.start(db.REVIEW))
+    clock = settings.clock_from_env(mode)
+    reviewer = settings.reviewer_from_env(mode)
+    store = db.PostgresReviewStore(db.start(db.REVIEW, mode))
     code = secrets.token_urlsafe(18)
-    app = create_app(
-        store, pack, clock=clock, code=code, reviewer=settings.reviewer_from_env()
-    )
+    app = create_app(store, pack, mode=mode, clock=clock, code=code, reviewer=reviewer)
     write_code(Path(os.getenv("INTAKE_CODE_FILE") or DEFAULT_CODE_FILE), code)
     uvicorn.run(
         app,

@@ -13,6 +13,7 @@ from support import (
     ADDRESS,
     CLOCK,
     CODE,
+    DOCUMENTS,
     NOW,
     PACK,
     FixedReader,
@@ -22,9 +23,11 @@ from support import (
     folder_with,
     run_folder,
     signed_in,
+    stored_answers,
 )
 
 from intake.decide import decide
+from intake.mode import DEMO
 from intake.store import MemoryStore
 from intake.web.app import create_app, write_code
 
@@ -178,7 +181,7 @@ def test_wrong_codes():
 def test_after_a_restart_neither_the_old_code_nor_the_old_session_works():
     page = demo_page()
     restarted = create_app(
-        page.store, PACK, clock=CLOCK, code="new-code", reviewer="Kim"
+        page.store, PACK, mode=DEMO, clock=CLOCK, code="new-code", reviewer="Kim"
     )
     browser = TestClient(restarted, base_url=ADDRESS, follow_redirects=False)
     browser.cookies = page.client.cookies
@@ -263,7 +266,7 @@ def test_a_rejected_answer_is_not_shown(tmp_path):
 
 
 def test_the_sample_pages(tmp_path):
-    write(tmp_path / "pages")
+    write(tmp_path / "pages", DOCUMENTS, stored_answers())
     names = sorted(p.name for p in (tmp_path / "pages").iterdir())
     assert names == ["c01.html", "c05.html", "c08.html", "list.html"]
     assert "Ask the supplier" in (tmp_path / "pages" / "c05.html").read_text("utf-8")
@@ -456,6 +459,7 @@ def refuse(store, proposal_id=1, proposal_hash=None, verdict="approve"):
         store,
         PACK,
         NOW,
+        mode=DEMO,
         proposal_id=proposal_id,
         proposal_hash=proposal_hash or (known.hash if known else ""),
         verdict=verdict,

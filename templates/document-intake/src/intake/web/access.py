@@ -77,12 +77,14 @@ class Gate:
         hosts: tuple[str, ...],
         headers: dict[str, str],
         refuse: Refuse,
+        sign_in_hint: str,
     ):
         self._app = app
         self._access = access
         self._hosts = hosts
         self._headers = headers
         self._refuse = refuse
+        self._sign_in_hint = sign_in_hint
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -115,10 +117,6 @@ class Gate:
             )
         session = self._access.session(headers.get("cookie"))
         if session is None and scope["path"] != CODE_PATH:
-            return self._refuse(
-                401,
-                "Not signed in",
-                "Open the link that ./intake.sh demo or ./intake.sh review has printed.",
-            )
+            return self._refuse(401, "Not signed in", self._sign_in_hint)
         scope["session"] = session
         return None

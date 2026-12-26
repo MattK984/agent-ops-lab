@@ -1,0 +1,8 @@
+From: Auental Automation
+Subject: New certificate for the OPC gateway
+Date: 2027-02-27
+
+We need to replace the certificate on opc-gw-01 before it expires in April.
+Paul Muster from Auental Automation will start on 2027-03-20 at 10:00.
+We can't say yet how long it takes. For your planning system, please assume four hours and fill in the end yourself.
+If the clients can't connect with the new certificate, we put the old one back.

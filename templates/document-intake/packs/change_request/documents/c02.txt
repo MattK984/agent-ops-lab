@@ -1,0 +1,9 @@
+Von: Auental Automation
+Betreff: Neues Berichtsmodul für den Historian
+Datum: 23.02.2027
+
+Guten Tag,
+wir möchten auf hist-01 das neue Berichtsmodul installieren. Damit lassen sich Schichtberichte als Tabelle ausgeben.
+Termin: 20.03.2027, 09:00 bis 11:30 Uhr
+Ausführung: Lea Beispiel (Auental Automation)
+Falls es Probleme gibt, entfernen wir das Modul wieder und spielen die Sicherung der Konfiguration vom selben Morgen ein.

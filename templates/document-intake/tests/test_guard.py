@@ -45,7 +45,7 @@ def test_a_good_answer_passes_also_with_other_line_breaks():
 
 
 @pytest.mark.parametrize("doc", read_folder(DOCUMENTS).documents, ids=lambda d: d.name)
-def test_the_stored_answers_pass(doc):
+def test_the_fixed_answers_pass(doc):
     assert guard.check(PACK, doc.text, stored_answers().read(doc)).reasons == ()
 
 

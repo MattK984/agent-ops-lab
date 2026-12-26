@@ -1,0 +1,9 @@
+From: Auental Automation
+Subject: Move of the OPC gateway to new hardware
+Date: 2027-02-27
+
+We want to move opc-gw-01 to the new server that you bought in January.
+Work time: 2027-03-20 from 10:00 to 20:00
+Technician: Paul Muster, Auental Automation
+During the move, scada-01 shows no live values.
+The old server stays untouched. If the new one does not work, we switch the old one on again.

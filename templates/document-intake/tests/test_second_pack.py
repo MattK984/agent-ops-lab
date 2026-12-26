@@ -2,8 +2,6 @@
 type runs from intake to release."""
 
 import ast
-import hashlib
-import json
 import re
 from dataclasses import replace
 from pathlib import Path
@@ -13,6 +11,7 @@ from support import (
     CLOCK,
     PACK,
     ROOT,
+    VISIT,
     FixedReader,
     days,
     folder_with,
@@ -23,7 +22,6 @@ from support import (
 from intake.pack import Field, Pack, Step, load_pack, problems
 from intake.store import MemoryStore, proposal_hash
 
-VISIT = load_pack(Path(__file__).parent / "visit_pack")
 ENGINE = sorted(
     p
     for folder in ("src/intake", "db")
@@ -181,20 +179,3 @@ def test_mistakes_in_a_pack_are_named(tmp_path):
     ]
     with pytest.raises(SystemExit, match="there is no pack in"):
         load_pack(tmp_path)
-
-
-def test_the_answers_belong_to_the_documents():
-    """The hash is that of the raw bytes, so a changed line ending would show here."""
-    for pack in (PACK, VISIT):
-        rows = (pack.folder / "answers.jsonl").read_text("utf-8").splitlines()
-        assert [json.loads(r)["document"] for r in rows] == [
-            hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in sorted((pack.folder / "documents").iterdir())
-        ]
-        for r in rows:
-            row = json.loads(r)
-            assert (row["source"], row["input_tokens"], row["output_tokens"]) == (
-                "by_hand",
-                None,
-                None,
-            )

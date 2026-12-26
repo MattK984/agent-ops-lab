@@ -1,0 +1,230 @@
+"""Score the labelled cases of the pack.
+
+    python -m intake.evaluate                     # or: ./intake.sh eval. Stored answers, no key, no network
+    python -m intake.evaluate --model             # the real model, 3 repetitions, and the pass mark
+    python -m intake.evaluate --model --record    # also hands the answers of the first repetition to intake.sh
+
+Two arms: `rules`, a baseline without a model, and the answers that go the way of a real document up to the
+draft. Every arm uses the clock of the demo. A missed pass mark is a result, not an error: exit 0.
+
+This program can't write to the computer. A recording goes to the standard output, one line per document after
+"record: ", and intake.sh writes the file once it has seen "recorded"."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from collections.abc import Callable, Mapping, Sequence
+from decimal import Decimal
+from statistics import median
+from typing import Any
+
+from intake import experiment, settings
+from intake.answer import KEPT_ANSWERS, Reader, StoredAnswers, answer_lines
+from intake.guard import NO_ANSWER
+from intake.mode import DEMO
+from intake.model import ModelReader, ModelStopped
+from intake.pack import BY_HAND, Pack, Scoring
+from intake.report import show_dollars
+from intake.scoring import (
+    REPETITIONS,
+    Labelled,
+    Scored,
+    is_rejected,
+    load_cases,
+    missed,
+    pass_mark,
+    reader_arm,
+    rules_arm,
+    scoring_of,
+    wrongly_proposed,
+)
+from intake.settings import Prices
+from intake.text import clean
+
+NOT_JUDGED = "pass mark: not judged, it needs 3 repetitions of the real model (--model)"
+Say = Callable[[str], None]
+
+
+def _cost(rows: Sequence[Scored], prices: Prices, live: bool) -> list[str]:
+    called = [r for r in rows if r.called]
+    if not called:
+        return ["  cost: none, no model was called"]
+    if not live:
+        return ["  cost: none now, the answers of a model were recorded earlier"]
+    known = [
+        (r.input_tokens, r.output_tokens)
+        for r in called
+        if r.input_tokens is not None and r.output_tokens is not None
+    ]
+    tokens_in, tokens_out = sum(i for i, _ in known), sum(o for _, o in known)
+    if not known:
+        lines = ["  cost: unknown: no call has a token count"]
+    elif prices.problem:
+        lines = [f"  cost: unknown: {prices.problem}"]
+    else:
+        total: Decimal = prices.cost(tokens_in, tokens_out)
+        lines = [f"  cost: {show_dollars(total)} for {len(known)} calls"]
+    if known:
+        lines.append(f"  tokens: {tokens_in:,} in, {tokens_out:,} out")
+    if missing := len(called) - len(known):
+        lines.append(f"  calls without a token count, not in the cost: {missing}")
+    return lines
+
+
+def summary(
+    name: str,
+    s: Scoring,
+    rows: Sequence[Scored],
+    prices: Prices,
+    *,
+    live: bool,
+) -> list[str]:
+    """Every score of one arm, as counts over all repetitions, and one line per wrong case."""
+    total = len(rows)
+    repetitions = max(r.repetition for r in rows)
+    lost = [r for r in rows if missed(s, r)]
+    seconds = [r.seconds for r in rows if r.seconds is not None]
+    each = f", {repetitions} repetitions" if repetitions > 1 else ""
+    out = [
+        f"{name} ({total // repetitions} documents{each})",
+        f"  right document type: {sum(r.doc_type == r.case.doc_type for r in rows)} of {total}",
+        f"  right next step: {sum(r.right for r in rows)} of {total}",
+        f"  wrongly proposed {s.never_wrong}: {sum(wrongly_proposed(s, r) for r in rows)}",
+        f"  missed {s.never_missed}: {len(lost)} (of these {BY_HAND}: {sum(r.step == BY_HAND for r in lost)})",
+        f"  rejected by the guard: {sum(map(is_rejected, rows))}",
+        *_cost(rows, prices, live),
+        "  time per document: "
+        + (f"{median(seconds):.1f} s (median)" if seconds else "not measured"),
+    ]
+    for r in rows:
+        if not r.right:
+            where = f", repetition {r.repetition}" if repetitions > 1 else ""
+            who = "guard: " if is_rejected(r) else ""
+            reasons = clean("; ".join(r.reasons))
+            out.append(
+                f"  wrong: {r.case.id}{where}: {r.step}, label {r.case.step} ({who}{reasons})"
+            )
+    return out
+
+
+def recording(pack: Pack, first: Sequence[Scored]) -> list[str] | None:
+    """The lines of the first repetition in the format of the pack's answers, without the documents whose answer
+    stays written by hand. None if a call gave no answer at all: a recording has every document or none."""
+    path = pack.folder / KEPT_ANSWERS
+    kept = {row["document"] for row in answer_lines(path)} if path.is_file() else set()
+    rows = [r for r in first if r.case.document.sha256 not in kept]
+    if any(r.guard_result == NO_ANSWER for r in rows):
+        return None
+    return [
+        json.dumps(
+            {
+                "document": r.case.document.sha256,
+                "source": r.source,
+                "prompt_version": r.prompt_version,
+                "input_tokens": r.input_tokens,
+                "output_tokens": r.output_tokens,
+                "step": r.step,
+                "answer": r.raw,
+            },
+            ensure_ascii=False,
+        )
+        for r in rows
+    ]
+
+
+def _ask_the_model(
+    pack: Pack, cases: Sequence[Labelled], reader: Reader, clock: Any, say: Say
+) -> list[Scored]:
+    current = ""
+
+    def before(case: Labelled) -> None:
+        nonlocal current
+        current = f"{case.id}.txt"
+
+    out: list[Scored] = []
+    try:
+        for n in range(1, REPETITIONS + 1):
+            out += reader_arm(pack, cases, reader, clock, n, before)
+            say(f"Repetition {n} of {REPETITIONS} is done.")
+    except ModelStopped as exc:
+        raise SystemExit(
+            f"error: The eval stopped at {current}: {exc}. There is no verdict and no recording."
+        ) from None
+    except Exception as exc:  # noqa: BLE001 - one clear line, without the text of the error
+        raise SystemExit(
+            f"error: The eval stopped at {current}: {type(exc).__name__}. There is no verdict and no recording."
+        ) from None
+    return out
+
+
+def run(
+    pack: Pack,
+    clock: Any,
+    env: Mapping[str, str],
+    *,
+    model: bool = False,
+    record: bool = False,
+    reader: Reader | None = None,
+    client: Any = None,
+    say: Say = print,
+) -> None:
+    s, cases, prices = scoring_of(pack), load_cases(pack), settings.prices_from_env(env)
+    rules = rules_arm(pack, cases)
+    if not model:
+        stored = reader_arm(pack, cases, StoredAnswers.of(pack), clock)
+        for name, rows in (("rules", rules), ("stored answers", stored)):
+            for line in summary(name, s, rows, prices, live=False):
+                say(line)
+        say(NOT_JUDGED)
+        return
+    reader = reader or ModelReader(pack, settings.model_from_env(env))
+    say(
+        f"{len(cases)} example documents go to the model provider (Anthropic), {REPETITIONS} times each."
+    )
+    rows = _ask_the_model(pack, cases, reader, clock, say)
+    source = next(r.source for r in rows)
+    version = next(r.prompt_version for r in rows)
+    for line in summary("rules", s, rules, prices, live=True):
+        say(line)
+    for line in summary(f"model {source}, {version}", s, rows, prices, live=True):
+        say(line)
+    conditions = pass_mark(s, rows, rules)
+    for text, ok in conditions:
+        say(f"{'ok' if ok else 'missed'}: {text}")
+    say(f"pass mark: {'passed' if all(ok for _, ok in conditions) else 'missed'}")
+    if record:
+        lines = recording(pack, [r for r in rows if r.repetition == 1])
+        if lines is None:
+            say(
+                "Nothing was recorded: in the first repetition a call gave no answer in time."
+            )
+        else:
+            for line in lines:
+                say(f"record: {line}")
+            say("recorded")
+    if client or env.get("LANGSMITH_API_KEY"):
+        say(experiment.store(s, cases, rows, prices, env, client))
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = sys.argv[1:] if argv is None else argv
+    if args not in ([], ["--model"], ["--model", "--record"]):
+        raise SystemExit("error: usage: [--model [--record]]")
+    settings.drop_empty()
+    # Pack and clock come from the same place as in the demo
+    pack = settings.pack_from_env()
+    clock = settings.clock_from_env(DEMO)
+    run(
+        pack,
+        clock,
+        os.environ,
+        model="--model" in args,
+        record="--record" in args,
+        say=lambda line: print(line, flush=True),
+    )
+
+
+if __name__ == "__main__":
+    main()

@@ -17,6 +17,10 @@
 {% endif %}
 <p class="soft">Proposal {{ p.id }}, {{ source }}. Read {{ p.created_at | real_time }}.</p>
 
+{% if note %}
+<p class="warn">{{ note | visible }}</p>
+{% endif %}
+
 <h2>Reasons</h2>
 <ul class="points">
 {% for h in p.facts.hits %}

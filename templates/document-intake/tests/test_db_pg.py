@@ -25,6 +25,7 @@ from support import (
 
 from intake import audit, db
 from intake.decide import decide
+from intake.mode import DEMO
 from intake.store import APPROVE, REJECT, TAKE_OVER
 from intake.text import storable
 
@@ -135,7 +136,7 @@ def test_from_the_folder_to_the_audit(demo):
     demo.become("intake_worker")
     first = demo.worker.history(c01)
     assert first.proposal.intact and first.proposal.draft.encode() == download
-    text = audit.render(first)
+    text = audit.render(first, DEMO)
     for part in (
         f"Proposal {c01}\n",
         "  name: c01.txt\n",
@@ -154,7 +155,7 @@ def test_from_the_folder_to_the_audit(demo):
         "Refused decisions\n  none",
     ):
         assert part in text
-    second = audit.render(demo.worker.history(c05))
+    second = audit.render(demo.worker.history(c05), DEMO)
     assert (
         "  reject by Kim Muster" in second and "  reason: No rollback plan\n" in second
     )
@@ -183,7 +184,7 @@ def test_a_rejected_answer_is_stored(pg, tmp_path):
     run_folder(pg.worker, folder, FixedReader(storable(raw)))
     ((pid, summary, guard),) = pg.rows("SELECT id, answer->>'summary', guard_result FROM intake.proposals")  # fmt: skip
     assert (summary, guard) == ("Call 555.", "rejected")
-    assert "rejected by the guard, not shown on the page" in audit.render(pg.worker.history(pid))  # fmt: skip
+    assert "rejected by the guard, not shown on the page" in audit.render(pg.worker.history(pid), DEMO)  # fmt: skip
 
 
 def test_document_and_proposal_are_stored_together(pg):
@@ -208,7 +209,7 @@ def test_two_decisions_at_once(demo):
             return seen
 
     def click(store):
-        return decide(store, PACK, NOW, proposal_id=c01, proposal_hash=seen.hash, verdict=APPROVE, person="Kim")  # fmt: skip
+        return decide(store, PACK, NOW, mode=DEMO, proposal_id=c01, proposal_hash=seen.hash, verdict=APPROVE, person="Kim")  # fmt: skip
 
     assert click(demo.review).stored
     assert click(Late(demo.same_connection)).problem == "This proposal has been decided already."  # fmt: skip
@@ -217,7 +218,7 @@ def test_two_decisions_at_once(demo):
 
 
 def test_an_unknown_proposal_is_an_event_without_a_number(demo):
-    decide(demo.review, PACK, NOW, proposal_id=2**40, proposal_hash="", verdict="x", person="Kim")  # fmt: skip
+    decide(demo.review, PACK, NOW, mode=DEMO, proposal_id=2**40, proposal_hash="", verdict="x", person="Kim")  # fmt: skip
     assert demo.rows("SELECT proposal_id, verdict FROM intake.events") == [(None, "x")]
 
 
@@ -351,16 +352,16 @@ def test_start_with_the_real_passwords(monkeypatch):
     monkeypatch.setenv("PGDATABASE", str(parts["dbname"]))
     monkeypatch.setenv("PGUSER", "intake_review")
     monkeypatch.setenv("PGPASSWORD", PASSWORDS["intake_review"])
-    with db.start(db.REVIEW)() as conn:
+    with db.start(db.REVIEW, DEMO)() as conn:
         assert conn.execute("SELECT current_user").fetchone() == ("intake_review",)
     with pytest.raises(SystemExit, match="INSERT on decisions"):
-        db.start(db.WORKER)
+        db.start(db.WORKER, DEMO)
     monkeypatch.setenv("PGPASSWORD", "wrong")
     with pytest.raises(SystemExit, match="^error: no connection to the database$"):
-        db.start(db.REVIEW)
+        db.start(db.REVIEW, DEMO)
     monkeypatch.delenv("PGPASSWORD")
     with pytest.raises(SystemExit, match="no database credentials"):
-        db.start(db.REVIEW)
+        db.start(db.REVIEW, DEMO)
 
 
 def test_the_schema_applied_twice_keeps_data_and_locks():

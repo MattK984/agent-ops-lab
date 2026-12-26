@@ -1,0 +1,44 @@
+# Real use, on top of compose.yaml: ./intake.sh run. Not a second demo: its own project, volume and passwords.
+#
+#   - only `worker`, which reads the documents, gets the key and a way out
+#   - the values come from .env through ./intake.sh, never from the shell
+#   - no fixed clock: the rules and the approval take the real time
+
+name: document-intake-real
+
+x-real-env: &real-env
+  INTAKE_MODE: real
+  INTAKE_CLOCK: ""
+
+services:
+  worker:
+    image: document-intake-real:local
+    environment:
+      <<: *real-env
+      INTAKE_INBOX: /inbox
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      INTAKE_MODEL: ${INTAKE_MODEL:-}
+      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-}
+      LANGSMITH_PROJECT: document-intake
+    volumes:
+      - ./inbox:/inbox:ro
+    # Added to the internal one
+    networks: [provider]
+
+  history:
+    image: document-intake-real:local
+    environment:
+      <<: *real-env
+      INTAKE_PRICE_INPUT: ${INTAKE_PRICE_INPUT:-}
+      INTAKE_PRICE_OUTPUT: ${INTAKE_PRICE_OUTPUT:-}
+
+  review:
+    image: document-intake-real:local
+    environment:
+      <<: *real-env
+
+networks:
+  # The way out to the model provider
+  provider:

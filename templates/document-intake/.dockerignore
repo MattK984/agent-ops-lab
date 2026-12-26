@@ -1,4 +1,7 @@
 .intake
+.env
+.env.*
+inbox
 .venv
 **/__pycache__
 **/*.pyc
@@ -9,3 +12,4 @@ db
 *.svg
 intake.sh
 compose.yaml
+compose.real.yaml

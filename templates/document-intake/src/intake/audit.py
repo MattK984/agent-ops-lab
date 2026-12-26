@@ -1,6 +1,6 @@
 """The history of one proposal: what came in, what was proposed and why, and who decided.
 
-    python -m intake.audit <proposal id>        # or: ./intake.sh audit <proposal id>
+    python -m intake.audit <proposal id>        # or: ./intake.sh audit <proposal id> [--real]
 
 Runs with the role of the worker and only reads. It also prints an answer that the guard rejected, marked as
 such; the page never shows it."""
@@ -14,10 +14,11 @@ from typing import Any
 
 import psycopg
 
-from intake import guard
-from intake.answer import source_text
+from intake import guard, settings
+from intake.answer import HAND_WRITTEN, source_text
 from intake.dates import show, show_real
 from intake.decide import LARGEST_ID
+from intake.mode import Mode
 from intake.store import History
 from intake.text import clean, visible
 
@@ -43,12 +44,14 @@ def _facts(facts: dict[str, Any]) -> list[str]:
 
 
 def _tokens(h: History) -> str:
-    if h.input_tokens is None or h.output_tokens is None:
+    if h.proposal.source in (None, HAND_WRITTEN):
         return "  tokens: none, no model was called"
+    if h.input_tokens is None or h.output_tokens is None:
+        return "  tokens: not known"
     return f"  tokens: {h.input_tokens} in, {h.output_tokens} out"
 
 
-def render(h: History) -> str:
+def render(h: History, mode: Mode) -> str:
     p = h.proposal
     rejected = p.guard_result == guard.REJECTED
     lines = [
@@ -62,9 +65,15 @@ def render(h: History) -> str:
         "",
         "Answer"
         + (" (rejected by the guard, not shown on the page)" if rejected else ""),
-        f"  source: {source_text(p.source)}",
+        f"  source: {source_text(p.source, p.guard_result != guard.NO_ANSWER, stored=not mode.real)}",
         _tokens(h),
     ]
+    if h.prompt_version:
+        lines.append(f"  prompt version: {h.prompt_version}")
+    if h.trace_id:
+        lines.append(f"  trace in LangSmith: {h.trace_id}")
+    if note := p.facts.get("note"):
+        lines.append(f"  note: {clean(note)}")
     if h.answer is not None:
         lines += _block(json.dumps(h.answer, ensure_ascii=False, indent=2))
     lines += [
@@ -115,14 +124,15 @@ def main(argv: list[str] | None = None) -> None:
     if len(args) != 1 or not re.fullmatch(r"[0-9]{1,30}", args[0]):
         raise SystemExit("error: give the number of one proposal")
     number = int(args[0])
-    store = db.PostgresWorkerStore(db.start(db.WORKER))
+    mode = settings.mode_from_env()
+    store = db.PostgresWorkerStore(db.start(db.WORKER, mode))
     try:
         found = store.history(number) if number <= LARGEST_ID else None
     except psycopg.OperationalError:
         raise SystemExit("error: the connection to the database was lost") from None
     if found is None:
         raise SystemExit(f"error: there is no proposal {number}")
-    print(render(found))
+    print(render(found, mode))
 
 
 if __name__ == "__main__":

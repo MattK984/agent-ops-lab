@@ -1,0 +1,7 @@
+From: Lindtal Remote Services
+Subject: Firmware of the switch in the press cell
+Date: 2027-02-24
+
+Erik Muster from Lindtal Remote Services will update the firmware of sw-cell-01 on 13 March 2027 from 07:00 to 09:00.
+The switch restarts twice, so the cell has no network for about five minutes each time.
+The old firmware stays on the second memory slot. If anything goes wrong, he starts the switch from that slot again.

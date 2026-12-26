@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from intake import dates
+from intake.mode import Mode
 from intake.pack import BY_HAND, Pack
 from intake.store import (
     APPROVE,
@@ -49,16 +50,20 @@ def is_too_old(created_at: datetime, now: datetime) -> bool:
     return now - created_at > MAX_AGE
 
 
-def why_not_approve(pack: Pack, proposal: Proposal, now: datetime) -> str | None:
+def why_not_approve(
+    pack: Pack, proposal: Proposal, now: datetime, mode: Mode
+) -> str | None:
     """The two limits that hold for an approval only: it releases something, the others don't."""
     if is_too_old(proposal.created_at, now):
         return TOO_OLD
     step = pack.step(proposal.next_step)
     if step is not None and step.must_lie_ahead is not None:
-        # measured with the clock of the proposal, so the demo stays usable. See SPEC.md, "Approval"
+        # The demo takes the fixed clock of the proposal, so it stays usable. In real use a time that has passed
+        # since the document was read counts as well
+        clock = now if mode.real else proposal.clock
         given = proposal.facts["fields"].get(step.must_lie_ahead)
         at = dates.parse_local(given["value"]) if given else None
-        if at is None or dates.earliest(at) <= proposal.clock:
+        if at is None or dates.earliest(at) <= clock:
             return START_PASSED
     return None
 
@@ -70,6 +75,7 @@ def _problem(
     verdict: str,
     reason: str,
     now: datetime,
+    mode: Mode,
 ) -> str | None:
     if proposal.decision is not None:
         return ALREADY_DECIDED
@@ -81,7 +87,7 @@ def _problem(
         return NO_REASON
     if len(reason) > MAX_REASON:
         return REASON_TOO_LONG
-    return why_not_approve(pack, proposal, now) if verdict == APPROVE else None
+    return why_not_approve(pack, proposal, now, mode) if verdict == APPROVE else None
 
 
 def decide(
@@ -89,6 +95,7 @@ def decide(
     pack: Pack,
     now: datetime,
     *,
+    mode: Mode,
     proposal_id: int,
     proposal_hash: str,
     verdict: str,
@@ -102,7 +109,7 @@ def decide(
     if proposal is None:
         problem: str | None = f"There is no proposal {proposal_id}."
     else:
-        problem = _problem(pack, proposal, proposal_hash, verdict, reason, now)
+        problem = _problem(pack, proposal, proposal_hash, verdict, reason, now, mode)
     if problem is None:
         row = Decision(proposal_id, proposal_hash, verdict, person, reason or None, now)
         if store.save_decision(row):

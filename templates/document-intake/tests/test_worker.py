@@ -19,7 +19,16 @@ from support import (
 from intake import audit
 from intake.dates import BERLIN
 from intake.documents import RefusedFile, read_file, read_folder
-from intake.settings import clock_from_env, pack_from_env, reviewer_from_env
+from intake.mode import DEMO, REAL
+from intake.settings import (
+    clock_from_env,
+    mode_from_env,
+    model_from_env,
+    pack_from_env,
+    prices_from_env,
+    reviewer_from_env,
+    tracing_from_env,
+)
 from intake.store import MemoryStore, proposal_hash
 from intake.worker import EXPIRED
 
@@ -115,7 +124,7 @@ def test_a_rejected_answer_is_for_the_audit_only(tmp_path):
     assert "555" not in str(p)
     found = store.history(1)
     assert found is not None
-    text = audit.render(found)
+    text = audit.render(found, DEMO)
     assert "Answer (rejected by the guard, not shown on the page)\n" in text
     assert '  |   "summary": "Call 555 now."' in text
 
@@ -153,23 +162,61 @@ def test_without_a_database_the_run_stops():
         def save_proposal(self, p):
             raise psycopg.OperationalError("gone")
 
-    with pytest.raises(psycopg.OperationalError):
-        run_folder(Gone())
+    assert run_folder(Gone()) == (1, ["error: the connection to the database was lost"])
 
 
 def test_expired_proposals_are_mentioned():
     store = MemoryStore()
     run_folder(store)
     assert run_folder(store, now=NOW + days(7)) == (0, [])
-    assert run_folder(store, now=NOW + days(7.01)) == (0, [EXPIRED])
-    assert "./intake.sh reset" in EXPIRED
+    assert run_folder(store, now=NOW + days(7.01)) == (0, [f"{EXPIRED} {DEMO.expired}"])
+    assert "./intake.sh reset" in DEMO.expired
 
 
 def test_settings():
-    assert clock_from_env({"INTAKE_CLOCK": "2027-03-01T08:00"}) == datetime(2027, 3, 1, 8, tzinfo=BERLIN)  # fmt: skip
-    assert reviewer_from_env({}) == "Demo reviewer"
-    assert reviewer_from_env({"REVIEWER_NAME": " Kim\n Muster "}) == "Kim Muster"
+    assert clock_from_env(DEMO, {"INTAKE_CLOCK": "2027-03-01T08:00"}) == datetime(2027, 3, 1, 8, tzinfo=BERLIN)  # fmt: skip
+    assert reviewer_from_env(DEMO, {}) == "Demo reviewer"
+    assert reviewer_from_env(REAL, {"REVIEWER_NAME": " Kim\n Muster "}) == "Kim Muster"
     assert pack_from_env({"INTAKE_PACK": str(PACK.folder)}).name == "change_request"
-    for missing in (clock_from_env, pack_from_env):
+    for call in (
+        lambda: clock_from_env(DEMO, {}),
+        lambda: pack_from_env({}),
+        lambda: mode_from_env({}),
+        lambda: mode_from_env({"INTAKE_MODE": "test"}),
+        # a fixed clock in real use would allow an approval after the start
+        lambda: clock_from_env(REAL, {"INTAKE_CLOCK": "2027-03-01T08:00"}),
+    ):
         with pytest.raises(SystemExit, match="error: INTAKE_"):
-            missing({})
+            call()
+    assert (mode_from_env({"INTAKE_MODE": "demo"}), mode_from_env({"INTAKE_MODE": "real"})) == (DEMO, REAL)  # fmt: skip
+    assert clock_from_env(REAL, {"INTAKE_CLOCK": ""}) is None
+    with pytest.raises(SystemExit, match="error: REVIEWER_NAME is not set"):
+        reviewer_from_env(REAL, {"REVIEWER_NAME": " \n"})
+
+
+def test_settings_of_the_model():
+    with pytest.raises(SystemExit, match="^error: ANTHROPIC_API_KEY is not set$"):
+        model_from_env({"ANTHROPIC_API_KEY": " "})
+    assert model_from_env({"ANTHROPIC_API_KEY": "k"}) == "claude-haiku-5-5"
+    assert model_from_env({"ANTHROPIC_API_KEY": "k", "INTAKE_MODEL": "other"}) == "other"  # fmt: skip
+    # C8: a key alone switches nothing on, and the demo never traces
+    on = {"LANGSMITH_TRACING": "true", "LANGSMITH_API_KEY": "k"}
+    assert tracing_from_env(REAL, on) and not tracing_from_env(DEMO, on)
+    assert not tracing_from_env(REAL, {"LANGSMITH_API_KEY": "k"})
+
+
+@pytest.mark.parametrize(
+    ("given", "problem"),
+    [
+        ((None, None), "no price in .env (INTAKE_PRICE_INPUT and INTAKE_PRICE_OUTPUT)"),
+        (("1", ""), "no price in .env (INTAKE_PRICE_OUTPUT)"),
+        (("1,5", "2"), "INTAKE_PRICE_INPUT in .env must be a number above 0"),
+        (("1", "0"), "INTAKE_PRICE_OUTPUT in .env must be a number above 0"),
+        (("nan", "1"), "INTAKE_PRICE_INPUT in .env must be a number above 0"),
+        (("1.5", "2"), None),
+    ],
+)
+def test_prices(given, problem):
+    names = ("INTAKE_PRICE_INPUT", "INTAKE_PRICE_OUTPUT")
+    env = {n: v for n, v in zip(names, given) if v is not None}
+    assert prices_from_env(env).problem == problem
