@@ -13,13 +13,14 @@
   }
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--page); color: var(--text); font: 16px/1.55 system-ui, sans-serif; }
+body { margin: 0; background: var(--page); color: var(--text); font: 16px/1.55 system-ui, sans-serif;
+  overflow-wrap: anywhere; }
 .banner { background: var(--warn-bg); color: var(--warn); border-bottom: 1px solid var(--line);
   padding: .55rem 1rem; text-align: center; font-size: .92rem; }
 header, main { max-width: 62rem; margin: 0 auto; padding: 0 1rem; }
 header { padding-top: 1.4rem; color: var(--soft); }
 main { padding-bottom: 4rem; }
-h1 { font-size: 1.65rem; line-height: 1.25; margin: .35rem 0 .6rem; overflow-wrap: anywhere; }
+h1 { font-size: 1.65rem; line-height: 1.25; margin: .35rem 0 .6rem; }
 h2 { font-size: 1.12rem; margin: 2.1rem 0 .6rem; }
 p { margin: .4rem 0; }
 a { color: var(--accent); }
@@ -28,7 +29,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visib
 .soft { color: var(--soft); }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.15rem; }
 .cards { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; }
-.cards h3 { margin: 0 0 .2rem; font-size: 1.05rem; overflow-wrap: anywhere; }
+.cards h3 { margin: 0 0 .2rem; font-size: 1.05rem; }
 .cards ul, .points { margin: .4rem 0; padding-left: 1.2rem; }
 .badge { display: inline-block; border: 1px solid var(--accent); color: var(--accent); border-radius: 4px;
   padding: .05rem .5rem; font-size: .88rem; font-weight: 600; }
@@ -39,10 +40,10 @@ a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visib
   border-top: 1px solid var(--line); }
 .row:first-child { border-top: 0; }
 .row dt { font-weight: 600; }
-.row dd { margin: 0; overflow-wrap: anywhere; }
+.row dd { margin: 0; }
 .quote { background: var(--quote); border-left: 3px solid var(--accent); padding: .3rem .65rem; white-space: pre-wrap; }
 .note { grid-column: 2 / -1; color: var(--warn); font-size: .93rem; }
-pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: .9rem/1.55 ui-monospace, monospace; }
+pre { margin: 0; white-space: pre-wrap; font: .9rem/1.55 ui-monospace, monospace; }
 .warn { background: var(--warn-bg); color: var(--warn); border-radius: 8px; padding: .7rem 1rem; margin: .8rem 0; }
 .bad { background: var(--bad-bg); color: var(--bad); border-radius: 8px; padding: .7rem 1rem; margin: .8rem 0; }
 .decide { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem; align-items: start; }

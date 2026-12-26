@@ -36,10 +36,17 @@ Im Factory-Container gibt es **kein Docker** und **kein bash 3.2**. Ersatzweise:
 - Bekannt und in der README genannt: Das zweite Netz der Seite hat einen Weg nach außen.
 
 ## Automatisierte Tests
-- 249 ohne Postgres, 284 mit Postgres; 42 Prüfungen für `intake.sh` laufen in `pytest` mit
+- 249 ohne Postgres, 284 mit Postgres (Stand `3478b68`, seitdem ein Test mehr); 42 Prüfungen für `intake.sh` laufen in `pytest` mit
+
+## Nachtrag: Befund B-1 aus der Abnahme (behoben)
+- Lange Wörter (URL im Ablehnungsgrund, lange Namen in „Refused files“) schoben die Seite seitlich hinaus. Der Umbruch gilt jetzt für die ganze Seite.
+- In Chromium geprüft: Liste und vier Vorschläge, offen und entschieden, bei 1440, 390 und 375 px. Dabei lange Wörter in Dokument, Dateinamen, Name der Person und Grund (auch 400 Zeichen ohne Leerzeichen). Nichts läuft seitlich über.
+- Neuer Test: `test_long_words_wrap_everywhere`. Die Postgres-Tests liefen für diese reine CSS-Änderung nicht erneut.
 
 ## Screenshots
 ![Liste: offene Vorschläge](https://github.com/MattK984/agent-ops-lab/blob/factory-assets/screenshots/issue-72/1798311266-proj20-list.png?raw=true)
 ![c01: Schritt, Felder neben Textstellen, Entwurf, Entscheidung](https://github.com/MattK984/agent-ops-lab/blob/factory-assets/screenshots/issue-72/1798311269-proj20-c01.png?raw=true)
 ![c08 bei 390 px](https://github.com/MattK984/agent-ops-lab/blob/factory-assets/screenshots/issue-72/1798311272-proj20-c08-mobil.png?raw=true)
 ![Liste nach einer Freigabe und einer Ablehnung](https://github.com/MattK984/agent-ops-lab/blob/factory-assets/screenshots/issue-72/1798311276-proj20-entschieden.png?raw=true)
+![375 px: URL als Ablehnungsgrund bricht um](https://github.com/MattK984/agent-ops-lab/blob/factory-assets/screenshots/issue-72/1798312244-fix-langer-grund-375.png?raw=true)
+![375 px: lange Namen in „Refused files“ brechen um](https://github.com/MattK984/agent-ops-lab/blob/factory-assets/screenshots/issue-72/1798312246-fix-refused-files-375.png?raw=true)

@@ -131,6 +131,14 @@ def test_pages_load_nothing_and_run_nothing():
         assert not re.search(r"<script|<img|<link|\son\w+=|style=|https?://", text)
 
 
+def test_long_words_wrap_everywhere():
+    """A URL as a reason or a long file name must not widen the page on a phone."""
+    text = demo_page().client.get("/").text
+    body = re.search(r"^body \{(.*?)\}", text, re.DOTALL | re.MULTILINE)
+    assert body and "overflow-wrap: anywhere" in body[1]
+    assert text.count("overflow-wrap") == 1  # nothing below takes it back
+
+
 # ---------------------------------------------------------------- access code
 
 
