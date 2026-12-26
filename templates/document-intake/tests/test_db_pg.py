@@ -13,19 +13,24 @@ import psycopg
 import pytest
 from psycopg.conninfo import conninfo_to_dict
 from support import (
+    ALL_DOCUMENTS,
+    DOCUMENTS,
     NOW,
     PACK,
     ROOT,
     FixedReader,
+    MadeReader,
     days,
     folder_with,
     run_folder,
     signed_in,
 )
+from test_report import EXPECTED, Rejected, decide_small_set, report
 
 from intake import audit, db
+from intake.answer import StoredAnswers
 from intake.decide import decide
-from intake.mode import DEMO
+from intake.mode import DEMO, REAL
 from intake.store import APPROVE, REJECT, TAKE_OVER
 from intake.text import storable
 
@@ -220,6 +225,40 @@ def test_two_decisions_at_once(demo):
 def test_an_unknown_proposal_is_an_event_without_a_number(demo):
     decide(demo.review, PACK, NOW, mode=DEMO, proposal_id=2**40, proposal_hash="", verdict="x", person="Kim")  # fmt: skip
     assert demo.rows("SELECT proposal_id, verdict FROM intake.events") == [(None, "x")]
+
+
+def test_the_report_reads_the_same_from_postgres(pg, tmp_path):
+    """The same set and the same text as in test_report.py, there in memory."""
+    pg.become("intake_worker")
+    late = MadeReader({"c05.txt": "the model gave no answer in time"})
+    assert run_folder(pg.worker, DOCUMENTS, late, mode=REAL)[0] == 0
+    folder = folder_with(tmp_path / "in", {"x.txt": "Hello"})
+    run_folder(pg.worker, folder, Rejected(), mode=REAL)
+    pg.become("intake_review")
+    page = signed_in(pg.review, mode=REAL)
+    decide_small_set(page)
+    pg.become("intake_worker")
+    assert report(pg.worker) == EXPECTED
+    p = next(p for p in pg.review.proposals() if p.document_name == "c05.txt")
+    history = pg.worker.history(p.id)
+    assert history is not None
+    assert (history.prompt_version, history.input_tokens) == ("intake-v1-made", None)
+    assert "was called but gave no answer" in audit.render(history, REAL)
+
+
+def test_a_database_of_the_skeleton_goes_on(pg):
+    """Facts without anything new, stored before: the page shows them, and a decision still fits the hash."""
+    pg.become("intake_worker")
+    run_folder(pg.worker)
+    old = pg.rows("SELECT facts FROM intake.proposals")
+    assert not any({"note", "mode"} & set(facts) for (facts,) in old)
+    run_folder(pg.worker, ALL_DOCUMENTS, StoredAnswers.of(PACK))
+    pg.become("intake_review")
+    page = signed_in(pg.review)
+    text = page.client.get("/").text
+    assert "Waiting for a decision (16)" in text and "Made on purpose" in text
+    first = pg.review.proposals()[0]
+    assert page.decide(first.id, APPROVE).status_code == 303
 
 
 # ---------------------------------------------------------------- rights

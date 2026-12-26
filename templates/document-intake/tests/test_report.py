@@ -46,20 +46,21 @@ def report(store, mode=REAL, prices=PRICES, now=NOW, pack=PACK):
 @pytest.fixture
 def small_set(tmp_path):
     """c01 approved, c05 without an answer in time and taken over, c08 open, x.txt rejected by the guard and open."""
-    return fill_small_set(MemoryStore(), tmp_path)
-
-
-def fill_small_set(worker, tmp_path, review=None):
+    store = MemoryStore()
     late = MadeReader({"c05.txt": "the model gave no answer in time"})
-    assert run_folder(worker, DOCUMENTS, late, mode=REAL)[0] == 0
-    run_folder(worker, folder_with(tmp_path / "in", {"x.txt": "Hello"}), Rejected(), mode=REAL)  # fmt: skip
-    page = signed_in(review or worker, mode=REAL)
+    assert run_folder(store, DOCUMENTS, late, mode=REAL)[0] == 0
+    folder = folder_with(tmp_path / "in", {"x.txt": "Hello"})
+    run_folder(store, folder, Rejected(), mode=REAL)
+    decide_small_set(signed_in(store, mode=REAL))
+    return store
+
+
+def decide_small_set(page):
     first, second = [p.id for p in page.store.proposals()][:2]
     page.now = NOW + timedelta(minutes=10)
     assert page.decide(first, "approve").status_code == 303
     page.now = NOW + timedelta(minutes=14, seconds=30)
     assert page.decide(second, "take_over").status_code == 303
-    return worker
 
 
 EXPECTED = [
