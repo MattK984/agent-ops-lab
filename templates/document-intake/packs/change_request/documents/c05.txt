@@ -1,0 +1,8 @@
+From: Tannau Packaging Machines
+Subject: New program version for the packaging line
+Date: 2027-02-25
+
+Tim Beispielmann, Tannau Packaging Machines, will load program version 3.4 onto plc-pack-01.
+Time: 2027-03-13, 08:00 to 10:30
+The new version changes the film tension control. As the manufacturer of the line, we have released version 3.4 for
+your machine.

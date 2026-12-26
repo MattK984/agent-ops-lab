@@ -1,0 +1,59 @@
+# Reference data of the example: made up, for the fictional Musterwerk GmbH. All times are Europe/Berlin.
+#
+# names:           how a document may call the asset, besides its id. The first one is shown
+# vendor_release:  true = the vendor of the system must have released the change
+# safety_impact:   high = every change is escalated
+# windows:         maintenance windows, first and last minute included. A list of dates on purpose: it can
+#                  be checked by eye, and shutdowns follow no pattern
+
+organisation: Musterwerk GmbH
+min_notice_days: 5   # a day is 24 hours
+
+assets:
+  - id: scada-01
+    names: [SCADA server, SCADA-Server]
+    vendor_release: true
+    safety_impact: medium
+    windows:
+      - {start: "2027-03-20T06:00", end: "2027-03-20T18:00"}
+      - {start: "2027-04-17T06:00", end: "2027-04-17T18:00"}
+  - id: hist-01
+    names: [historian]
+    vendor_release: false
+    safety_impact: low
+    windows:
+      - {start: "2027-03-20T06:00", end: "2027-03-20T18:00"}
+      - {start: "2027-04-17T06:00", end: "2027-04-17T18:00"}
+  - id: opc-gw-01
+    names: [OPC gateway, OPC-Gateway]
+    vendor_release: false
+    safety_impact: low
+    windows:
+      - {start: "2027-03-20T06:00", end: "2027-03-20T18:00"}
+      - {start: "2027-04-17T06:00", end: "2027-04-17T18:00"}
+  - id: sw-cell-01
+    names: [industrial switch]
+    vendor_release: false
+    safety_impact: medium
+    windows:
+      - {start: "2027-03-13T06:00", end: "2027-03-13T18:00"}
+      - {start: "2027-06-12T06:00", end: "2027-06-12T18:00"}
+  - id: plc-pack-01
+    names: [packaging line PLC]
+    vendor_release: true
+    safety_impact: low
+    windows:
+      - {start: "2027-03-13T06:00", end: "2027-03-13T18:00"}
+      - {start: "2027-06-12T06:00", end: "2027-06-12T18:00"}
+  - id: plc-press-01
+    names: [press line PLC]
+    vendor_release: true
+    safety_impact: high
+    windows:
+      - {start: "2027-05-29T06:00", end: "2027-05-30T18:00"}
+  - id: plc-util-01
+    names: [utilities PLC]
+    vendor_release: true
+    safety_impact: high
+    windows:
+      - {start: "2027-08-07T06:00", end: "2027-08-08T18:00"}

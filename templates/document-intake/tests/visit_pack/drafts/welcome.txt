@@ -1,0 +1,4 @@
+Dear $guest,
+
+we expect you on $arrival:
+$halls

@@ -1,0 +1,9 @@
+From: Auental Automation
+Subject: Change request, WinCC update on scada-01
+Date: 2027-02-22
+
+We would like to install Update 21 for SIMATIC WinCC on scada-01.
+Date: 2027-03-20 from 08:00 to 12:00
+Technician: Paul Muster, Auental Automation
+Siemens has released this update for your version of WinCC.
+If the update fails, we restore the full backup that we take right before the start. This takes about 40 minutes.

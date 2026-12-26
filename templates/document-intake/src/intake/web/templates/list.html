@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Proposals{% endblock %}
+{% macro card(c) %}
+<li class="card">
+<h3><a href="/proposal/{{ c.p.id }}">{{ c.p.document_name | visible }}</a></h3>
+<p><span class="badge{{ ' done' if c.p.decision }}">{{ c.step_label }}</span>
+{% if c.p.decision %}
+<strong>{{ verdict_text[c.p.decision.verdict] }}</strong> by {{ c.p.decision.decided_by | visible }}, {{ c.p.decision.decided_at | real_time }}
+{% elif c.blocked %}
+<span class="soft">{{ c.blocked }}</span>
+{% endif %}
+</p>
+{% if c.p.facts.summary %}
+<p>{{ c.p.facts.summary | visible }}</p>
+{% endif %}
+<ul>
+{% for h in c.p.facts.hits %}
+<li>{{ h.text | visible }} <span class="rule">{{ h.rule }}</span></li>
+{% endfor %}
+</ul>
+<p class="soft">Proposal {{ c.p.id }}, {{ c.source }}</p>
+</li>
+{% endmacro %}
+{% block main %}
+<h1>Proposals</h1>
+<h2>Waiting for a decision ({{ waiting | length }})</h2>
+{% if waiting %}
+<ul class="cards">
+{% for c in waiting %}
+{{ card(c) }}
+{% endfor %}
+</ul>
+{% else %}
+<p class="soft">Nothing is waiting.</p>
+{% endif %}
+<h2>Decided ({{ decided | length }})</h2>
+{% if decided %}
+<ul class="cards">
+{% for c in decided %}
+{{ card(c) }}
+{% endfor %}
+</ul>
+{% else %}
+<p class="soft">No decision yet.</p>
+{% endif %}
+<h2>Refused files ({{ refused_files | length }})</h2>
+{% if refused_files %}
+<ul class="cards">
+{% for r in refused_files %}
+<li class="card"><strong>{{ r.name | visible }}</strong>: {{ r.reason }} <span class="soft">({{ r.seen_at | real_time }})</span></li>
+{% endfor %}
+</ul>
+{% else %}
+<p class="soft">No file was refused.</p>
+{% endif %}
+{% endblock %}

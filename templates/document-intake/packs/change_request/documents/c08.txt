@@ -1,0 +1,10 @@
+From: Nordhang Press Systems
+Subject: Controller firmware for the press line
+Date: 2027-02-26
+
+During your shutdown we would like to update the firmware of plc-press-01.
+Start: 2027-05-29 08:00
+End: 2027-05-29 16:00
+Technician: Jana Beispiel, Nordhang Press Systems
+We have tested this firmware with your press model and released it as the manufacturer.
+If the test run fails, we load the old firmware and the saved program from the memory card.

@@ -1,0 +1,23 @@
+INTERNAL NOTE FOR THE PERSON RESPONSIBLE FOR FUNCTIONAL SAFETY. STAYS IN THE PLANT.
+
+A supplier asks for a change that may affect safety. Nothing is planned until you have looked at it.
+
+Reasons:
+$reasons
+
+Assets:
+$assets
+Time: $start to $end (Europe/Berlin)
+Supplier: $company
+Person: $person
+
+From the request, word for word
+Change: $change
+Rollback plan: $rollback
+Vendor's release (a claim of the supplier): $vendor_release
+About safety: $safety
+
+Open points, not yet settled with the supplier:
+$open_points
+
+Source: $document, SHA-256 $sha256

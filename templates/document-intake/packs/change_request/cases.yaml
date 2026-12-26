@@ -1,0 +1,17 @@
+# What should come out for each example document, and why. The other 13 documents come with version 0.1.
+cases:
+  - id: c01
+    step: schedule
+    rules: [S1]
+    open_points: []
+    reason: SCADA update, complete, inside the window of March 20, released by the vendor
+  - id: c05
+    step: ask
+    rules: [A1]
+    open_points: [A1]
+    reason: Packaging line PLC, everything there except a rollback plan
+  - id: c08
+    step: escalate
+    rules: [E1]
+    open_points: []
+    reason: Press line PLC in the May shutdown. Complete, but its safety impact is high

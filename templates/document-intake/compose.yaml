@@ -1,0 +1,122 @@
+# The demo of the document intake template. Start it with ./intake.sh, not with Compose directly: the script
+# creates the passwords and shields these settings from the environment.
+#
+#   - own project, volume and networks, so it never touches other containers
+#   - only the page is published, and only on 127.0.0.1
+#   - no key and no model anywhere
+#   - no restart policy: after a reboot nothing comes back by itself
+
+name: document-intake-demo
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-program: &program
+  image: document-intake-demo:local
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  logging: *logging
+
+x-program-env: &program-env
+  # The pack: the one place that names it
+  INTAKE_PACK: /app/packs/change_request
+  # What the rules take as "now" (Europe/Berlin), so the examples never go out of date
+  INTAKE_CLOCK: "2027-03-01T08:00"
+  LANGSMITH_TRACING: "false"
+  LANGCHAIN_TRACING_V2: "false"
+  HOME: /tmp
+  PGHOST: database
+  PGPORT: "5432"
+  PGDATABASE: intake
+
+services:
+  database:
+    image: postgres:17-trixie
+    environment:
+      POSTGRES_USER: intake_owner
+      POSTGRES_PASSWORD: ${INTAKE_OWNER_PASSWORD:-}
+      POSTGRES_DB: intake
+    volumes:
+      - data:/var/lib/postgresql/data
+    networks: [internal]
+    healthcheck:
+      # over TCP: while the volume is being prepared, Postgres answers on its socket only
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "intake_owner", "-d", "intake"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    logging: *logging
+
+  # Schema, roles and rights, as the owner. Runs with every `demo` and ends
+  setup:
+    image: postgres:17-trixie
+    command: ["sh", "/db/apply.sh"]
+    environment:
+      PGHOST: database
+      PGPORT: "5432"
+      PGUSER: intake_owner
+      PGPASSWORD: ${INTAKE_OWNER_PASSWORD:-}
+      PGDATABASE: intake
+      INTAKE_WORKER_PASSWORD: ${INTAKE_WORKER_PASSWORD:-}
+      INTAKE_REVIEW_PASSWORD: ${INTAKE_REVIEW_PASSWORD:-}
+    volumes:
+      - ./db:/db:ro
+    networks: [internal]
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    logging: *logging
+
+  # Reads the documents and proposes. No way out of its network
+  worker:
+    <<: *program
+    build: .
+    command: ["python", "-m", "intake.worker"]
+    environment:
+      <<: *program-env
+      PGUSER: intake_worker
+      PGPASSWORD: ${INTAKE_WORKER_PASSWORD:-}
+    networks: [internal]
+    mem_limit: 384m
+
+  # The review page
+  review:
+    <<: *program
+    pull_policy: never
+    command: ["python", "-m", "intake.web.app"]
+    environment:
+      <<: *program-env
+      PGUSER: intake_review
+      PGPASSWORD: ${INTAKE_REVIEW_PASSWORD:-}
+      REVIEWER_NAME: ${REVIEWER_NAME:-}
+    ports:
+      - "127.0.0.1:4030:4030"
+    # A published port needs a network that is not internal
+    networks: [internal, page]
+    healthcheck:
+      test: ["CMD", "python", "-m", "intake.web.health"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    mem_limit: 256m
+
+networks:
+  internal:
+    internal: true
+  page:
+
+volumes:
+  data:
