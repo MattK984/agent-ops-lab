@@ -173,7 +173,7 @@ def test_a_second_run_changes_nothing(demo, tmp_path):
     assert run_folder(demo.worker, now=NOW + days(1)) == (0, [])
     run_folder(demo.worker, folder, now=NOW + days(1))
     assert [demo.rows(s) for s in sql] == before
-    assert demo.rows("SELECT name, reason FROM intake.refused_files") == [("a.pdf", "not a .txt or .md file")]  # fmt: skip
+    assert demo.rows("SELECT name, reason FROM intake.refused_files WHERE name <> 'kept'") == [("a.pdf", "not a .txt or .md file")]  # fmt: skip
 
 
 def test_a_rejected_answer_is_stored(pg, tmp_path):

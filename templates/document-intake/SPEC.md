@@ -1,7 +1,7 @@
 # Document intake template: spec and architecture
 
-**State:** spec, agreed on 2026-12-26. Nothing in this folder is built yet. The skeleton follows first, then version 0.1
-([build order](#build-order)).
+**State:** agreed on 2026-12-26. The skeleton is built ([README](README.md)): the whole way with three documents and answers written by hand. The real
+model follows with version 0.1 ([build order](#build-order)).
 
 A plant receives documents that ask for something: a supplier wants to update a controller, a partner needs access, a vendor sends a
 form. This template turns such a document into one checked proposal, and a named person decides. You get a working example
@@ -56,6 +56,10 @@ with an access code. The page then shows one proposal per document, ready to app
 | `./intake.sh report` | Number of documents by step and decision, time to decision, cost per completed document |
 | `./intake.sh eval` | Scores the labelled cases, with stored answers or the real model |
 | `./intake.sh down` | Stops everything. The data stays |
+| `./intake.sh reset` | Deletes the data of the demo and nothing else. Asks first |
+
+`run`, `report` and `eval` come with version 0.1. `reset` exists because a proposal can be approved for 7 days only and a document is never read twice: without
+it, a demo that is a week old could not be used again. If every open proposal has expired, `demo` says so.
 
 **Demo and real use never mix:** each has its own Compose project and its own database. Real use refuses stored answers.
 
@@ -70,7 +74,8 @@ with an access code. The page then shows one proposal per document, ready to app
 | **Database**, Postgres 17 | Refuse whatever breaks the rules below | |
 
 Worker and page are two containers from one image, each with its own database role. Both check their role at the start and refuse to run as the
-owner. In the demo the worker sits in a Compose network without a way out.
+owner. In the demo the worker sits only in a Compose network without a way out. The page is in that network and in a second one, because a published port
+needs it.
 
 ### The path of one document
 
@@ -102,8 +107,8 @@ It knows kinds of fields, not document types, so a new pack gets all checks with
 | `text` | No more than that: compare value and quote yourself on the page |
 | `name` | The value is in its own quote |
 | `datetime` | Date and time of day are both in the quote, German or English format |
-| `choice` | One of the allowed values |
-| `period` (two `datetime` fields) | The end is after the start |
+| `choice` | One of the allowed values. The field names the one value that needs no quote (here `not_stated`); a missing field counts as that value |
+| `period` (two `datetime` fields) | The end is after the start, not equal to it |
 | Summary | No link, no CVE id and no number that is not in the document; at most 220 characters |
 
 ### When something fails
@@ -133,14 +138,15 @@ packs/change_request/
   answers.jsonl    stored model answers for the demo
 ```
 
-The engine around it (`src/intake/`) contains no word of the example. Two tests hold this up: one searches the engine for the names of the pack,
+The engine around it (`src/intake/`, `db/`) contains no word of the example. Only the step `by_hand` belongs to the engine. The pack is chosen in one place, the
+template's `compose.yaml`. A step can name the field that must still lie ahead when it is approved, and a field can carry a note for the reviewer. Two tests hold this up: one searches the engine for the names of the pack,
 and one runs **a second small pack for another document type** from intake to release without a change in the engine.
 
 **To use the template for your own document type:**
 
 1. Copy the pack folder and rename it.
 2. Describe the fields: name, kind, one sentence for the model.
-3. Write the rules as functions that take checked facts and return a next step with a reason. Write the test first.
+3. Write the rules as functions that take checked facts and return their reasons, in groups with one next step each. Write the test first.
 4. Write one draft per next step.
 5. Collect at least 15 labelled documents and set the pass mark. Then run `eval`, not before.
 
@@ -181,7 +187,7 @@ open points in one reply.
 | B1 | Model off, failed, or answer rejected | `by_hand` |
 | B2 | Document is not a change request | `by_hand` |
 | E1 | The safety impact of an asset is `high` in the reference data | `escalate` |
-| E2 | `safety` is `yes`, or a word from the safety list is in the document ("emergency stop", "light curtain", "Not-Halt", "Lichtgitter" …) | `escalate` |
+| E2 | `safety` is `yes`, or a word from the safety list is in the document (see below) | `escalate` |
 | A1 | `company`, `person`, `change`, `start`, `end` or `rollback` is missing | `ask` |
 | A2 | No asset from the reference data is named in the quote of `asset` | `ask` |
 | A3 | An asset needs the vendor's release and `vendor_release` is missing | `ask` |
@@ -191,6 +197,12 @@ open points in one reply.
 
 - **An escalation also lists the open points of A1 to A5,** so nobody has to ask twice.
 - **A supplier's "safety is not affected" changes nothing.** It is quoted in the note, and the expert decides.
+- **E2 searches the whole document** for names of safety devices only, in singular and plural, with or without a hyphen: emergency stop, e-stop, light curtain,
+  safety door, safety gate, safety relay, safety PLC, safety controller, two-hand control, Not-Halt, Not-Aus, Lichtgitter, Lichtvorhang, Schutztür,
+  Zweihandschaltung, Sicherheitsrelais, Sicherheitssteuerung. "Safety" alone doesn't count, and neither does "not halt" as two words.
+- **An asset counts from the quote of `asset` only,** by its id or a name from the reference data. If the value names another one, the page shows both.
+- **A4 needs start and end;** a missing one is already A1. Without a known asset, A3 and A4 don't apply. Windows include their first and last minute.
+- **A5:** 5 days are 5 times 24 hours. If the clock change makes a time ambiguous, the more careful reading counts.
 - **Other assets named in the document** are shown as "also named" and change no step.
 - **`vendor_release` is a claim.** The page shows the quote and asks the person to check the release before approving.
 
@@ -219,8 +231,11 @@ original document and the finished draft.
 
 - **Approve** releases the draft; the page then offers it as a download. **Reject** needs a reason. A `by_hand` document has one button, "I'll take
   care of it", which is stored too.
-- A decision counts only if the proposal still matches its hash, is at most 7 days old and has no decision yet. For `schedule` the start must still
-  lie ahead.
+- A decision counts only if the proposal still matches its hash and has no decision yet.
+- **An approval has two more limits:** the proposal is at most 7 days old, in real time, and for `schedule` the start still lies ahead. Rejecting and taking over
+  release nothing, so they stay possible.
+- "Still lies ahead" uses the clock of the proposal. In the demo this is the fixed one, otherwise nobody could approve a `schedule` after March 2027. **Version 0.1
+  must use the real time for real documents;** with the clock of the proposal a request could be approved after its start.
 - **There is no edit button.** A wrong proposal is rejected with a reason and handled by hand. Otherwise nobody could tell later what the system
   proposed and what the person changed.
 - Decision and release are stored in one transaction.
@@ -229,7 +244,8 @@ original document and the finished draft.
 address. So the page
 
 - binds to `127.0.0.1:4030` and refuses requests with another host name,
-- wants the access code from the terminal once and keeps the session in a `SameSite=Strict`, `HttpOnly` cookie,
+- refuses a form that another website sends (`Origin`),
+- wants the access code from the terminal once, refuses every code after 10 wrong ones, and keeps the session in a `SameSite=Strict`, `HttpOnly` cookie,
 - wants a one-time token with every decision,
 - renders on the server, runs no script (`Content-Security-Policy`) and shows document text as text only.
 
@@ -257,7 +273,8 @@ Schema `intake`, applied by a one-time setup container as the owner.
 
 - **All six tables are append-only,** by grants and by triggers.
 - **One decision per proposal,** by a unique key.
-- **A trigger refuses a release** without an approval with the same hash, also if the code has a bug.
+- **A trigger refuses a release** without an approval with the same hash, also if the code has a bug, and always for `by_hand`.
+- **Another trigger** allows `take_over` for `by_hand` only, and `approve` and `reject` for the other steps only.
 - The raw answer of a rejected proposal is for `audit` only. The page never shows it, only that the guard rejected it and why.
 
 ## Cost
@@ -335,9 +352,9 @@ several packs at once · a schedule or a server setup · the shared memory. It p
 
 Both steps go through the software factory, each as one pull request.
 
-### 1. Skeleton (`Q-2.6-03`): the thinnest path that works end to end
+### 1. Skeleton (`Q-2.6-03`): the thinnest path that works end to end (built)
 
-- `intake.sh` with `demo`, `audit` and `down`; Compose project, schema, three roles (owner, worker, reviewer), triggers.
+- `intake.sh` with `demo`, `review`, `audit`, `down` and `reset`; Compose project, schema, three roles (owner, worker, reviewer), triggers.
 - Engine and pack separated as described, with all fields and rules, but **three documents** (c01, c05, c08) and answers **written by hand** and marked so
   on the page.
 - Guard with all checks. Review page with approve, reject, download and all protections from [Approval](#approval).

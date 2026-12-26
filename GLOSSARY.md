@@ -178,6 +178,34 @@ _Avoid_: guard (that checks the model's answer), rule floor (that is the CVE tri
 The memory was switched off, did not answer, or gave an answer that does not fit. The proposal is made without it and says so with the reason. Not good news.
 _Avoid_: clean, nothing found
 
+## Document intake template
+
+These terms belong to `templates/document-intake/` only. See its [SPEC.md](templates/document-intake/SPEC.md).
+
+**Pack**:
+The one folder that describes a document type: fields, rules, steps, drafts, reference data and examples. The part a user of the template replaces.
+_Avoid_: plugin, module, configuration
+
+**Engine**:
+Everything around the pack (`src/intake/`, `db/`). It knows kinds of fields and the step `by_hand`, and no word of a pack.
+_Avoid_: core, framework
+
+**Step**:
+The next step that the rules choose for one document. The pack names its steps; `by_hand` belongs to the engine and means that no draft exists and a person handles the document. On the page: "By hand".
+_Avoid_: decision (that is the person's), status, action
+
+**Answer written by hand**:
+The source of an answer (`source = by_hand`): a person wrote it instead of a model. Different from the step `by_hand`; such an answer can lead to any step. On the page: "answer written by hand, not by a model".
+_Avoid_: by hand (alone, for the source), mock, fake answer
+
+**Take over**:
+The one decision on a `by_hand` document: the person will take care of it. Stored like an approval, but it releases nothing.
+_Avoid_: approve, assign, close
+
+**Reviewer**:
+The named person who decides on the review page (`REVIEWER_NAME`). In the document triage the word is avoided, because there a service, the approver, takes the taps.
+_Avoid_: approver, user, operator
+
 ## Shared memory
 
 **Shared memory**:
