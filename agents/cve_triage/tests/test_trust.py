@@ -339,11 +339,14 @@ def test_analysis_of_a_retired_pair_can_be_approved(world, capsys, tmp_path):
     assert store.current_findings()[TOMCAT]["status"] == "retired"
 
 
-def test_approve_refuses_without_agent_credentials(monkeypatch):
-    for var in ("DATABASE_URL", "PGUSER", "PGPASSWORD"):
-        monkeypatch.delenv(var, raising=False)
-    with pytest.raises(SystemExit, match="no agent database credentials"):
-        decide.main(["approve", "--analysis", "1", "--by", "x"])
+def test_approve_refuses_the_agent_credentials(monkeypatch, capsys):
+    """An agent can't approve its own answers: its password in the environment is refused."""
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("PGUSER", "cve_agent")
+    monkeypatch.setenv("PGPASSWORD", "throwaway")
+    assert decide.main(["approve", "--analysis", "1", "--by", "x"]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("refusing: PGPASSWORD is set") and "cve-decide" in err
 
 
 # ---------------------------------------------------------------- approvals change nothing else
@@ -427,7 +430,7 @@ def test_explain_shows_tiers_and_the_approval(world, capsys):
         in md
     )
     assert (
-        f"decision: approved analysis #{a} by demo: analyst [src: cve.finding_events#{event_id}]"
+        f"decision: approved analysis #{a} by demo: analyst (login cve_risk_owner) [src: cve.finding_events#{event_id}]"
     ) in md
     _, r = explain_json(capsys, store, inv)
     analyses = [h for h in r["history"] if h["kind"] == "analysis"]

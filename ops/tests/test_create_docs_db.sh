@@ -55,7 +55,8 @@ check "CVE_DB empty -> the main database" '[[ "$out" == *"findings in main_db" ]
 for line in DOCS_DB=main_db DOCS_DB=plant_db DOCS_DB=agent_ops_news DOCS_DB=agent_ops_hive DOCS_DB=postgres 'DOCS_DB=x;drop' \
   DOCS_AGENT_USER=owner DOCS_AGENT_USER=postgres DOCS_AGENT_USER=cve_agent DOCS_APPROVER_USER=docs_agent \
   DOCS_APPROVER_USER=news_agent DOCS_APPROVER_USER=hive_writer DOCS_FINDINGS_USER=dash DOCS_FINDINGS_USER=docs_approver \
-  CVE_AGENT_USER=owner DOCS_AGENT_USER=Bad-Name; do
+  CVE_AGENT_USER=owner DOCS_AGENT_USER=Bad-Name DOCS_AGENT_USER=cve_risk_owner \
+  DOCS_APPROVER_USER=cve_risk_owner DOCS_FINDINGS_USER=cve_risk_owner; do
   reset; { printf "$BASE"; echo "$line"; } > "$T/.env"
   out="$("$SCRIPT" 2>&1)"; rc=$?
   check "$line refused before docker" '[[ $rc -eq 2 && ! -e "$T/argv" ]]'

@@ -13,7 +13,7 @@ import fixtures as fx
 import pytest
 from test_checkpoint_b import FakeAssessor, go
 from test_deferred import DEFERRED, backlog_pass, keys
-from test_reconcile import day, drop_host, inventory
+from test_reconcile import day, drop_host, inventory, tomcat_past_fix
 
 from cve_triage import decide, reconcile
 from cve_triage.assess import host_facts, host_hash
@@ -46,18 +46,20 @@ def decisions(store):
 
 
 def _argv(pair=TOMCAT, options=("Patch now", "Wait for the monthly window"), **over):
-    """accept argv; `over` maps flag names (by, until, risk, note) to values (None drops it)."""
+    """accept argv; `over` maps flag names (by, until, risk, note, control, no_control) to values
+    (None drops it)."""
     flags = {
         "by": "demo: risk owner",
         "until": ahead(90),
         "risk": "Request smuggling behind the WAF until the next window.",
         "note": None,
+        "control": "1",
         **over,
     }
     argv = ["accept", "--cve", pair[0], "--host", pair[1]]
     for k, v in flags.items():
         if v is not None:
-            argv += [f"--{k}", v]
+            argv += [f"--{k.replace('_', '-')}", v]
     for o in options:
         argv += ["--option", o]
     return argv
@@ -89,12 +91,24 @@ def test_accept_writes_one_decision_event_with_its_basis(world, capsys):
         "risk": "Request smuggling behind the WAF until the next window.",
         "note": "Synthetic demo.",
         "synthetic": False,
+        "control": "WAF in blocking mode in front of the application",
+        "no_control_reason": None,
         "basis": {
             "analysis_id": 1,
             "final_priority": "P1",
             "cvss": 9.8,
             "kev": False,
             "host_hash": host_hash(host_facts(host.meta)),
+            "software": ["cpe:2.3:a:apache:tomcat:9.0.80:*:*:*:*:*:*:*"],
+            "rule": {
+                "version": "rules-v1",
+                "priority": "P1",
+                "reason": "CVSS 9.8 >= 9.0 on a internet-facing host "
+                "(zone=dmz, criticality=critical)",
+            },
+            "guard_result": "passed",
+            "model": "fake-model",
+            "prompt_version": "assess-v4",
         },
     }
     assert store.current_decision(*TOMCAT)["id"] == e["id"]
@@ -164,13 +178,14 @@ def test_unknown_pair_is_refused(world, capsys):
 
 
 def test_retired_pair_is_refused(world, capsys, tmp_path):
+    """The host is still in the inventory: a missing host is refused before the pair is looked up."""
     store, _ = world
-    gone = inventory(tmp_path, drop_host("dc-ad-01"), name="gone.yaml")
-    day(store, gone)
-    assert store.current_findings()[DC]["status"] == "retired"
-    rc, _, err = run(capsys, _argv(pair=DC), store, gone)
+    patched = inventory(tmp_path, tomcat_past_fix, name="patched.yaml")
+    day(store, patched)
+    assert store.current_findings()[TOMCAT]["status"] == "retired"
+    rc, _, err = run(capsys, _argv(), store, patched)
     assert rc == 2 and err == (
-        "refusing: CVE-2026-1008 on dc-ad-01 is not open (retired: host_removed)\n"
+        "refusing: CVE-2026-1001 on web-ob-01 is not open (retired: not_affected)\n"
     )
     assert decisions(store) == []
 
@@ -332,16 +347,11 @@ def test_a_decision_after_retirement_leaves_the_pair_retired(world, capsys, tmp_
     assert store.current_findings()[DC]["status"] == "retired"
 
 
-@pytest.mark.parametrize("module", ["decide", "explain"])
-def test_clis_refuse_to_start_without_agent_credentials(monkeypatch, module):
+def test_explain_refuses_to_start_without_agent_credentials(monkeypatch):
+    """decide has a login of its own: test_risk_owner.py."""
     from cve_triage import explain
 
     for var in ("DATABASE_URL", "PGUSER", "PGPASSWORD"):
         monkeypatch.delenv(var, raising=False)
-    cli = {"decide": decide, "explain": explain}[module]
-    argv = {
-        "decide": _argv(),
-        "explain": list(TOMCAT),
-    }[module]
     with pytest.raises(SystemExit, match="no agent database credentials"):
-        cli.main(argv)
+        explain.main(list(TOMCAT))

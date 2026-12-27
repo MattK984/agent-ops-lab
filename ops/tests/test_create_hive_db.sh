@@ -61,7 +61,8 @@ check "CVE_DB empty -> the main database" '[[ $rc -eq 0 && "$out" == *"columns i
 for line in HIVE_DB=main_db HIVE_DB=plant_db HIVE_DB=agent_ops_docs HIVE_DB=agent_ops_news HIVE_DB=postgres 'HIVE_DB=x;drop' \
   HIVE_WRITER_USER=owner HIVE_WRITER_USER=postgres HIVE_READER_USER=hive_writer HIVE_SOURCE_USER=hive_reader \
   HIVE_SOURCE_USER=cve_agent HIVE_SOURCE_USER=docs_findings_reader HIVE_READER_USER=dash HIVE_READER_USER=news_agent \
-  HIVE_WRITER_USER=docs_agent HIVE_WRITER_USER=Bad-Name; do
+  HIVE_WRITER_USER=docs_agent HIVE_WRITER_USER=Bad-Name \
+  HIVE_WRITER_USER=cve_risk_owner HIVE_READER_USER=cve_risk_owner HIVE_SOURCE_USER=cve_risk_owner; do
   reset; { printf "$BASE"; echo "$line"; } > "$T/.env"
   out="$("$SCRIPT" 2>&1)"; rc=$?
   check "$line refused before docker" '[[ $rc -eq 2 && ! -e "$T/argv" ]]'

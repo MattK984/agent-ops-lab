@@ -103,11 +103,11 @@ export const CASES: SeedRow[] = [
   event(3, "CVE-2026-2007", "hist-01", { event: "reopened", reason: "affected_again", run_id: 2 }),
   event(4, "CVE-2026-2007", "hist-01", {
     event: "decision", reason: "risk_accepted", actor: "A. Person", valid_until: "2027-02-01",
-    rationale: { options: ["Wait"], risk: "Some risk", note: null, synthetic: false },
+    rationale: { options: ["Wait"], risk: "Some risk", note: null, synthetic: false }, recorded_by: null,
   }),
   event(5, "CVE-2026-2007", "hist-01", {
     event: "decision", reason: "acceptance_revoked", actor: "A. Person",
-    rationale: { options: [], risk: null, note: "No longer needed", synthetic: false },
+    rationale: { options: [], risk: null, note: "No longer needed", synthetic: false }, recorded_by: null,
   }),
   // on an asset that is not in the inventory; order within P1: known exploited, score, no score last
   cveRow("CVE-2026-2002", { cvss_score: null }),

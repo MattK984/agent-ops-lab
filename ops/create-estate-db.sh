@@ -8,6 +8,7 @@
 #   - schema and migrations run in one transaction: the database ends up fully migrated or unchanged.
 #   - safe to run twice: a database that already has the schema is left alone. Re-applying migration
 #     006 would fail on stored approvals, so later migrations are applied by hand, as on the main one.
+#   - refuses cve_risk_owner as the agent's role: that login belongs to a person (migration 008).
 #   - the agent password goes to psql on stdin, never on a command line and never into the output.
 set -euo pipefail
 
@@ -53,6 +54,8 @@ agent_user="$(env_value CVE_AGENT_USER)"
 agent_pw="$(env_value CVE_AGENT_PASSWORD)"
 [[ -n "$agent_user" && -n "$agent_pw" ]] ||
   die "CVE_AGENT_USER and CVE_AGENT_PASSWORD must be set in $ENV_FILE"
+[[ "$agent_user" != cve_risk_owner ]] ||
+  die "refused: CVE_AGENT_USER must not be cve_risk_owner, the login that accepts risks" 2
 # Compose reads these characters differently than this script. The role is shared by all estates,
 # so a misread password would lock the running agent out.
 [[ "$agent_user$agent_pw" != *[\$\#\\]* ]] ||
@@ -67,10 +70,11 @@ else
   echo "database $db created"
 fi
 
-# The last migration's view: present only if the transaction below has committed
+# A view of migration 007: present only if the transaction below has committed. It does not say whether
+# later migrations are there; on an existing database those are applied by hand.
 migrated="$(owner_psql "$db" -At <<<"SELECT 1 WHERE to_regclass('cve.analysis_tiers') IS NOT NULL;")"
 if [[ "$migrated" == 1 ]]; then
-  echo "schema cve already migrated in $db, nothing to do"
+  echo "schema cve already migrated in $db, nothing changed; apply migrations after 007 by hand (each file's header has the command)"
   exit 0
 fi
 {

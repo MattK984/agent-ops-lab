@@ -43,7 +43,7 @@ check "system database refused" '[[ $rc -eq 2 && "$out" == refused:* && ! -e "$T
 out="$("$SCRIPT" agent_ops_plant 2>&1)"; rc=$?
 check "first run creates and migrates" '[[ $rc -eq 0 && "$out" == *"database agent_ops_plant created"* && -e "$T/migrated" ]]'
 order="$(grep -oE '^\\echo applying db/migrations/[0-9]+' "$T/sql" | grep -oE '[0-9]+$' | tr '\n' ' ')"
-check "migrations 002 to 007 in order" '[[ "$order" == "002 003 004 005 006 007 " ]]'
+check "migrations 002 to 008 in order" '[[ "$order" == "002 003 004 005 006 007 008 " ]]'
 check "init script comes first" '[[ $(grep -n "CREATE TABLE IF NOT EXISTS cve.runs" "$T/sql" | cut -d: -f1) -lt $(grep -n "applying db/migrations/002" "$T/sql" | cut -d: -f1) ]]'
 check "agent role and password from .env reach psql on stdin" 'grep -qx "\\\\set agent_user .cve_agent." "$T/sql" && grep -qx "\\\\set agent_pw .S3CRET-pw." "$T/sql"'
 check "password never in the arguments or the output" '! grep -q S3CRET "$T/argv" && [[ "$out" != *S3CRET* ]]'
@@ -51,7 +51,7 @@ check "one transaction, as the owner" 'grep -q -- "agent_ops_plant --single-tran
 
 rm -f "$T/argv" "$T/sql"
 out="$("$SCRIPT" agent_ops_plant 2>&1)"; rc=$?
-check "second run changes nothing" '[[ $rc -eq 0 && "$out" == *"already migrated"* ]] && ! grep -qE "CREATE|ALTER|GRANT" "$T/sql"'
+check "second run changes nothing" '[[ $rc -eq 0 && "$out" == *"already migrated"* && "$out" == *"after 007 by hand"* ]] && ! grep -qE "CREATE|ALTER|GRANT" "$T/sql"'
 
 reset
 out="$(FAKE_MIGRATE_RC=3 "$SCRIPT" agent_ops_plant 2>&1)"; rc=$?
@@ -65,6 +65,9 @@ out="$("$SCRIPT" agent_ops_plant 2>&1)"; rc=$?
 check "missing agent password -> stop before docker" '[[ $rc -eq 1 && "$out" == *CVE_AGENT_PASSWORD* && ! -e "$T/argv" ]]'
 out="$("$SCRIPT" agent_ops 2>&1)"; rc=$?
 check "POSTGRES_DB missing -> its default is refused" '[[ $rc -eq 2 && "$out" == refused:* ]]'
+printf 'CVE_AGENT_USER=cve_risk_owner\nCVE_AGENT_PASSWORD=S3CRET-pw\n' > "$T/.env"
+out="$("$SCRIPT" agent_ops_plant 2>&1)"; rc=$?
+check "the risk owner's login as the agent refused before docker" '[[ $rc -eq 2 && "$out" == *cve_risk_owner* && "$out" != *S3CRET* && ! -e "$T/argv" ]]'
 printf 'CVE_AGENT_USER=cve_agent\nCVE_AGENT_PASSWORD=S3CRET$x\n' > "$T/.env"
 out="$("$SCRIPT" agent_ops_plant 2>&1)"; rc=$?
 check "password compose would read differently -> stop, not shown" '[[ $rc -eq 1 && "$out" == *"hex password"* && "$out" != *S3CRET* && ! -e "$T/argv" ]]'

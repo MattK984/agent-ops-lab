@@ -277,7 +277,7 @@ def test_triage_job_refuses_unknown_provider_without_offering_ollama(
     assert "ollama" not in message
 
 
-AGENT_TABLES = {  # what db/migrations/002-005 grant cve_agent: (owns, delete, truncate, update, trigger)
+AGENT_TABLES = {  # what db/migrations/002-008 grant cve_agent: (owns, delete, truncate, update, trigger)
     "analyses": (False, False, False, False, False),
     "matches": (False, False, False, False, False),
     "runs": (False, False, False, True, False),
@@ -290,10 +290,28 @@ AGENT_TABLES = {  # what db/migrations/002-005 grant cve_agent: (owns, delete, t
 }
 
 
-class FakeConn:
-    """Answers the three privilege queries: role flags, cve relations, the append-only trigger."""
+# cve.finding_events after 008: column -> may cve_agent INSERT it
+AGENT_COLUMNS = {
+    "id": False,
+    "run_id": True,
+    "cve_id": True,
+    "host_id": True,
+    "event": True,
+    "reason": True,
+    "detail": True,
+    "created_at": False,
+    "actor": False,
+    "rationale": False,
+    "valid_until": False,
+    "recorded_by": False,
+}
 
-    def __init__(self, tables=None, trigger=True, **flags):
+
+class FakeConn:
+    """Answers the four privilege queries: role flags, cve relations, the append-only trigger, and
+    the columns of cve.finding_events the role may INSERT."""
+
+    def __init__(self, tables=None, trigger=True, columns=None, **flags):
         # trigger: True/False for every append-only trigger, or {trigger name: present}
         self.row = {
             "current_user": "cve_agent",
@@ -309,6 +327,7 @@ class FakeConn:
         }
         self.tables = {**AGENT_TABLES, **(tables or {})}
         self.trigger = trigger
+        self.columns = AGENT_COLUMNS if columns is None else columns
 
     def cursor(self):
         conn = self
@@ -333,6 +352,8 @@ class FakeConn:
                 return tuple(conn.row.values())
 
             def fetchall(self):
+                if "pg_attribute" in self.sql:
+                    return list(conn.columns.items())
                 return [(name, *flags) for name, flags in conn.tables.items()]
 
         return Cur()
@@ -405,6 +426,26 @@ def test_missing_finding_events_trigger_is_refused():
             FakeConn(trigger={"finding_events_append_only": False})
         )
     assert "analyses_append_only" not in str(exc.value)
+
+
+def test_role_that_could_write_a_decision_is_refused():
+    """PROJ-22: 005 applied again after 008 gives the table-wide INSERT back."""
+    with pytest.raises(
+        SystemExit,
+        match=r"finding_events\.actor.*apply db/migrations/008_risk_owner\.sql",
+    ):
+        db.require_least_privilege(FakeConn(columns=dict.fromkeys(AGENT_COLUMNS, True)))
+
+
+@pytest.mark.parametrize("missing", [("recorded_by",), ("actor", "recorded_by")])
+def test_database_without_008_is_refused(missing):
+    columns = {c: False for c in AGENT_COLUMNS if c not in missing}
+    with pytest.raises(SystemExit) as exc:
+        db.require_least_privilege(FakeConn(columns=columns))
+    assert (
+        f"no column {' and '.join(missing)}: apply db/migrations/008_risk_owner.sql"
+        in str(exc.value)
+    )
 
 
 def test_agent_role_is_accepted():

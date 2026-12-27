@@ -32,6 +32,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+# Stored with every risk decision (decide.py). Raise it when the rule floor or the guard changes.
+RULES_VERSION = "rules-v1"
 PRIORITIES = ("P1", "P2", "P3", "P4")
 EXPOSED_ZONES = {"internet", "dmz"}
 PASSED, CORRECTED, REJECTED = "passed", "corrected", "rejected"

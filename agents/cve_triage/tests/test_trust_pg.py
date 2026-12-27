@@ -1,6 +1,6 @@
-"""Trust tiers and approvals in Postgres (PROJ-9, migration 007), run as cve_agent like the PROJ-8 tests.
+"""Trust tiers and approvals in Postgres (PROJ-9, migration 007), with the logins of the PROJ-8 tests.
 
-Skipped unless TEST_DATABASE_URL points at a throwaway database with 001-007 applied (CI does).
+Skipped unless TEST_DATABASE_URL points at a throwaway database with 001-008 applied (CI does).
 Every test runs inside a rolled-back transaction.
 """
 
@@ -11,11 +11,16 @@ import fixtures as fx
 import pytest
 from test_checkpoint_b import NOW, FakeAssessor, embed
 from test_decisions_pg import (
+    AGENT,
     DSN,
+    OWNER,
+    RISK_OWNER,
     TOMCAT,
     as_agent,
+    become,
     decision,
     insert,
+    login,
     pgstore,  # noqa: F401  (fixture)
     seed,
 )
@@ -40,7 +45,7 @@ def analysis_id(conn, run_id, model="test"):
         return cur.fetchone()[0]
 
 
-def approval(conn, aid, **over):
+def approval(conn, aid, by=RISK_OWNER, **over):
     cols = {
         "cve_id": TOMCAT[0],
         "host_id": TOMCAT[1],
@@ -51,7 +56,8 @@ def approval(conn, aid, **over):
         "valid_until": None,
         **over,
     }
-    return insert(conn, **cols)
+    with login(conn, by):
+        return insert(conn, **cols)
 
 
 def tiers(conn):
@@ -62,22 +68,24 @@ def tiers(conn):
         return {a: (t, e) for a, t, e in cur.fetchall()}
 
 
-def test_agent_can_insert_an_approval_but_not_change_it(pgstore):  # noqa: F811
+def test_risk_owner_can_insert_an_approval_but_nobody_can_change_it(pgstore):  # noqa: F811
     conn = pgstore.conn
     as_agent(conn)
     run_id = seed(pgstore)
     aid = analysis_id(conn, run_id)
     eid = approval(conn, aid)
-    for sql in (
-        "UPDATE cve.finding_events SET actor = 'someone else' WHERE id = %s",
-        "DELETE FROM cve.finding_events WHERE id = %s",
-    ):
-        with (
-            pytest.raises(Exception, match="permission denied"),
-            conn.transaction(),
-            conn.cursor() as cur,
+    for name in (AGENT, RISK_OWNER):
+        become(conn, name)
+        for sql in (
+            "UPDATE cve.finding_events SET actor = 'someone else' WHERE id = %s",
+            "DELETE FROM cve.finding_events WHERE id = %s",
         ):
-            cur.execute(sql, (eid,))
+            with (
+                pytest.raises(Exception, match="permission denied"),
+                conn.transaction(),
+                conn.cursor() as cur,
+            ):
+                cur.execute(sql, (eid,))
 
 
 @pytest.mark.parametrize("case", ["with_run", "with_until", "without_analysis_id"])
@@ -87,7 +95,7 @@ def test_kind_shape_rejects_malformed_approvals(pgstore, case):  # noqa: F811
     run_id = seed(pgstore)
     aid = analysis_id(conn, run_id)
     over = {
-        "with_run": {"run_id": run_id},
+        "with_run": {"run_id": run_id, "by": OWNER},  # only the owner may name it
         "with_until": {"valid_until": datetime(2027, 1, 1).date()},
         "without_analysis_id": {"rationale": json.dumps({"note": "no id"})},
     }[case]
@@ -301,7 +309,7 @@ def test_recall_order_approved_first_looks_at_two_k(pgstore):  # noqa: F811
     ]
 
 
-def test_least_privilege_after_007(pgstore):  # noqa: F811
+def test_least_privilege_and_the_tier_view(pgstore):  # noqa: F811
     from cve_triage.db import require_least_privilege
 
     conn = pgstore.conn
@@ -323,7 +331,8 @@ def test_approve_and_explain_against_postgres(pgstore, capsys):  # noqa: F811
     aid = analysis_id(conn, run_id, model="anthropic:m")
     rule_only = analysis_id(conn, run_id, model="rule-only")
     argv = ["approve", "--analysis", str(aid), "--by", "demo: analyst", "--synthetic"]
-    assert decide.main(argv, store=pgstore, inventory=inv) == 0
+    with login(conn, RISK_OWNER):
+        assert decide.main(argv, store=pgstore, inventory=inv) == 0
     eid = int(capsys.readouterr().out)
     with conn.cursor() as cur:
         cur.execute(
@@ -341,7 +350,8 @@ def test_approve_and_explain_against_postgres(pgstore, capsys):  # noqa: F811
     n = len(pgstore.pair_history(*TOMCAT)["events"])
     for refused in (aid, rule_only, 10**12):
         argv = ["approve", "--analysis", str(refused), "--by", "x"]
-        assert decide.main(argv, store=pgstore, inventory=inv) == 2
+        with login(conn, RISK_OWNER):
+            assert decide.main(argv, store=pgstore, inventory=inv) == 2
     assert len(pgstore.pair_history(*TOMCAT)["events"]) == n
     capsys.readouterr()
     assert explain.main([*TOMCAT, "--json"], store=pgstore, inventory=inv) == 0

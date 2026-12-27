@@ -148,7 +148,7 @@ check "grant applies the role file to the database in .env" '[[ $rc -eq 0 && "$o
 check "role and password reach psql on stdin" 'grep -qx "\\\\set reader_user .dash_reader." "$T/sql" && grep -qx "\\\\set reader_pw .S3CRETpw." "$T/sql"'
 run grant bank
 check "grant bank uses the main database" '[[ $rc -eq 0 ]] && tail -n 1 "$T/argv" | grep -q " main_db$"'
-for name in owner cve_agent postgres 'x;drop' Dash; do
+for name in owner cve_agent cve_risk_owner postgres 'x;drop' Dash; do
   reset; sed -i "s/^DASHBOARD_DB_USER=.*/DASHBOARD_DB_USER=$name/" "$T/.env"; run grant
   check "grant refuses the role '$name'" '[[ $rc -eq 1 && ! -e "$T/sql" ]]'
 done

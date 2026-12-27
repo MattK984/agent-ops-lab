@@ -134,6 +134,9 @@ grant() {
   # The file takes rights away from the role it names. That must never hit the owner or the agent.
   [[ "$user" != "$owner" && "$user" != "$agent" && "$user" != postgres ]] ||
     die "refused: DASHBOARD_DB_USER must be a role of its own, not the owner or the agent"
+  # It would also set a password from .env on the login that accepts risks, and switch it on
+  [[ "$user" != cve_risk_owner ]] ||
+    die "refused: DASHBOARD_DB_USER must not be cve_risk_owner, the login that accepts risks"
   choose_estate "$1"
   require_postgres
   {
