@@ -36,7 +36,7 @@ def test_the_prompt_of_the_second_pack_has_its_fields_and_none_of_the_first():
         "- registration: Somebody registers for a visit.",
         "  - guest (name): Who comes.",
         "  - departure (datetime): Until. It lies after arrival.",
-        "  - escort (choice): Whether an escort is asked for. One of: wanted, unknown. unknown needs no quote.",
+        "  - escort (choice): Whether an escort is asked for. One of: wanted, unknown. For unknown the quote is null.",
         "- unrelated: Anything else.\n  (no fields)",
     ):
         assert part in text

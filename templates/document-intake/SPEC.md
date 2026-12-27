@@ -123,7 +123,7 @@ It knows kinds of fields, not document types, so a new pack gets all checks with
 |---|---|
 | Provider refuses or is not reachable: wrong key, no credit, unknown model, a limit, any other error status, no connection | Two more tries if the error can pass, then the run stops. Nothing of this document is stored, and the next run reads it. The line that says why names the file |
 | Model too slow: a timeout while waiting for the answer | Two more tries, then "by hand" with the reason. It is not read again later: the person takes over |
-| Answer unusable or rejected by the guard | "By hand". No second try with the same text, no repair of the content |
+| Answer unusable or rejected by the guard | "By hand". No second try with the same text, no repair of the content. Three slips of form are accepted, because nothing is lost or guessed: the whole answer in one extra object `answer`, a value without the object around it (it counts as a value without a quote), and `null` instead of an empty `fields` |
 | Demo: no stored answer for a document | "By hand: no stored answer, use the real model for new documents" |
 | Worker stops halfway | Nothing of this document is stored; the next run processes it |
 | Database not reachable | The program stops with a clear message and stores nothing |
@@ -170,7 +170,7 @@ agents.
 |---|---|---|
 | `company` | name | Who asks |
 | `person` | name | Who will do the work. "Somebody from our service team" is not a name |
-| `asset` | text | The passage that names the asset to be changed |
+| `asset` | text | The asset to be changed, by its id or its name. The quote has to contain it |
 | `change` | text | What will be changed |
 | `start`, `end` | period | Local time, Europe/Berlin |
 | `rollback` | text | How the old state is restored if it goes wrong |

@@ -32,7 +32,7 @@ def _field_line(f: Field) -> str:
     if f.choices:
         line += f" One of: {', '.join(f.choices)}."
     if f.unquoted_choice is not None:
-        line += f" {f.unquoted_choice} needs no quote."
+        line += f" For {f.unquoted_choice} the quote is null."
     if f.after is not None:
         line += f" It lies after {f.after}."
     return line
@@ -67,6 +67,7 @@ def system_prompt(pack: Pack) -> str:
                 f"copied word for word, at most {MAX_QUOTE} characters. If the document does not state a fact, the "
                 "field is null. Never guess."
             ),
+            "- A field is null or an object with value and quote, never a value alone. `fields` is always an object.",
             *rules,
             (
                 f"- summary: one English sentence, at most {MAX_SUMMARY} characters, without links, domain names or "

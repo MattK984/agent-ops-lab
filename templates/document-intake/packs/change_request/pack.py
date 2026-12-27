@@ -340,7 +340,7 @@ PACK = Pack(
                 Field(
                     "asset",
                     TEXT,
-                    "The passage that names the asset to be changed.",
+                    "The asset to be changed, by its id or its name. The quote has to contain that id or name.",
                     "Asset",
                 ),
                 Field("change", TEXT, "What will be changed.", "Change"),

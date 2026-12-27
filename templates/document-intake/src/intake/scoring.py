@@ -47,6 +47,7 @@ class Scored:
     input_tokens: int | None = None
     output_tokens: int | None = None
     seconds: float | None = None
+    form_errors: tuple[str, ...] = ()
 
     @property
     def right(self) -> bool:
@@ -135,6 +136,9 @@ def reader_arm(
                 outcome.input_tokens,
                 outcome.output_tokens,
                 seconds if reader.calls_model else None,
+                tuple(outcome.form_errors())
+                if verdict.result == guard.REJECTED
+                else (),
             )
         )
     return out

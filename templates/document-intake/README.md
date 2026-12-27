@@ -143,6 +143,16 @@ Claude Haiku 5.5, prompt `intake-v1-7c4c32f3`, 16 documents, 3 repetitions. Docu
 
 The demo shows the recorded answers of this run, with its mistake in c03.
 
+### Changed after the first run
+
+- The two slips of form are accepted, because nothing is lost or guessed: a value alone counts as a value without a quote, and `null` as "no fields". The guard still
+  rejects a missing quote wherever one is needed.
+- The prompt says that a field is an object or null, and that the quote for the asset has to contain its id or name.
+- `eval` names the place where the form of an answer is wrong, and every rejected answer.
+
+Documents, labels, pass mark, rules and guard are unchanged. The second run is not measured yet. **It will be a weaker proof than the first:** the changes come from mistakes
+in these same 16 documents.
+
 ## Cost
 
 `./intake.sh report --real` divides the cost of all model calls, failed and rejected ones included, by the number of documents that a person has

@@ -41,7 +41,7 @@ from intake.scoring import (
     wrongly_proposed,
 )
 from intake.settings import Prices
-from intake.text import clean
+from intake.text import clean, shorten
 
 NOT_JUDGED = "pass mark: not judged, it needs 3 repetitions of the real model (--model)"
 Say = Callable[[str], None]
@@ -81,7 +81,7 @@ def summary(
     *,
     live: bool,
 ) -> list[str]:
-    """Every score of one arm, as counts over all repetitions, and one line per wrong case."""
+    """Every score of one arm, as counts over all repetitions, and one line per wrong case or rejected answer."""
     total = len(rows)
     repetitions = max(r.repetition for r in rows)
     lost = [r for r in rows if missed(s, r)]
@@ -99,12 +99,15 @@ def summary(
         + (f"{median(seconds):.1f} s (median)" if seconds else "not measured"),
     ]
     for r in rows:
-        if not r.right:
+        # A rejected answer counts as right if a person is the right step. It is named all the same
+        if not r.right or is_rejected(r):
             where = f", repetition {r.repetition}" if repetitions > 1 else ""
             who = "guard: " if is_rejected(r) else ""
             reasons = clean("; ".join(r.reasons))
+            if r.form_errors:
+                reasons += f" ({shorten(clean(', '.join(r.form_errors)), 200)})"
             out.append(
-                f"  wrong: {r.case.id}{where}: {r.step}, label {r.case.step} ({who}{reasons})"
+                f"  {'rejected' if r.right else 'wrong'}: {r.case.id}{where}: {r.step}, label {r.case.step} ({who}{reasons})"
             )
     return out
 
