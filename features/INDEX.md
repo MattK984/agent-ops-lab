@@ -23,6 +23,6 @@
 | PROJ-19 | The document triage asks the shared memory before it proposes (Hive Mind 4) | Approved | features/PROJ-19-the-document-triage-asks-the-shared-memory-before-it-proposes-hive-mind-4/ |
 | PROJ-20 | Skeleton of the document intake template (Q-2.6-03) | Approved | features/PROJ-20-skeleton-of-the-document-intake-template-q-2-6-03/ |
 | PROJ-21 | Document intake template, version 0.1 (Q-2.7-01) | Approved | features/PROJ-21-document-intake-template-version-0-1-q-2-7-01/ |
-| PROJ-22 | Only a person can accept a risk (Q-2.5-08) | In Progress | features/PROJ-22-only-a-person-can-accept-a-risk-q-2-5-08/ |
+| PROJ-22 | Only a person can accept a risk (Q-2.5-08) | Approved | features/PROJ-22-only-a-person-can-accept-a-risk-q-2-5-08/ |
 
 Next free ID: PROJ-23

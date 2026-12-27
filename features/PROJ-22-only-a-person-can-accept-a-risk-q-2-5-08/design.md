@@ -77,3 +77,14 @@ Telegram messages, apart from one empty field in the dashboard's sample rows.
   same reading as the agent's credential check; an empty value holds no password (2026-12-27)
 - **Tests with a real login use their own database** | **Alternative:** the shared test database |
   **Trade-off:** slower by a second or two, but the shared one stays clean (2026-12-27)
+
+## Umsetzung
+
+Built as planned, in this order: migration 008; `decide`, `explain`, reconcile and the start check; the service
+`cve-decide`, the setup scripts and the dashboard's sample rows; docs.
+
+- **Stored text:** an acceptance stores both keys, `control` and `no_control_reason`; the one not used is null.
+- **Row test in Postgres:** a state event with a decision reason now fails the new check first. The older test of the
+  "kind" check uses `acceptance_revoked` instead, so it still proves what it proved.
+- **Tests with a real login** set a throwaway password and leave the role switched off and without a password.
+- **Deviation from the plan:** none.
