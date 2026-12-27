@@ -13,6 +13,9 @@ in cve.cves (read in batches of BATCH ids, never kept in graph state):
               newest fingerprint's "host"
     open      affected, in KEV, but the newest       pair goes to `select` (re-assessed,
               analysis is below P1 (PROJ-12)           every result for a KEV pair is P1)
+    open      affected, but a CPE name in the newest     pair goes to `select` (re-assessed once)
+              analysis is no longer in the host's
+              inventory entry (PROJ-22)
     retired   affected again                             reopened, reason affected_again;
                                                          pair goes to `select` as new
     anything else                                        nothing
@@ -46,7 +49,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
-from cve_triage.assess import host_facts, host_hash
+from cve_triage.assess import host_facts, host_hash, software_gone
 from cve_triage.db import Store
 from cve_triage.matcher import AFFECTED, NEEDS_REVIEW, Inventory, MatchResult, match_cve
 from cve_triage.normalize import NormalizedCve, normalize
@@ -114,6 +117,12 @@ class Plan:
     kev_restore: list[Key] = field(
         default_factory=list
     )  # open, in KEV, newest analysis below P1
+    software_changed: list[Key] = field(
+        default_factory=list
+    )  # open, software changed, in none of the two lists above
+    # every open pair whose software (and not its host facts) changed, also one planned for
+    # retirement: today's NVD data may keep it open
+    software_gone: set[Key] = field(default_factory=set)
     resume: list[Key] = field(
         default_factory=list
     )  # reopened earlier, not assessed since
@@ -157,6 +166,20 @@ def plan(store: Store, inventory: Inventory, batch_size: int = BATCH) -> Plan:
                         out.cves[cve_id] = n
                     continue
                 out.open_keys.add(key)
+                host = hosts.get(p["host_id"])
+                fp = p.get("fingerprint") or {}
+                host_changed = (
+                    host is not None
+                    and "host" in fp
+                    and fp["host"] != host_hash(host_facts(host.meta))
+                )
+                if (
+                    host
+                    and not host_changed
+                    and not p.get("pending")
+                    and software_gone(p["cpes"], host)
+                ):
+                    out.software_gone.add(key)
                 if reason is not None:
                     out.retire.append(
                         retire_event(cve_id, p["host_id"], reason, results, inventory)
@@ -168,12 +191,12 @@ def plan(store: Store, inventory: Inventory, batch_size: int = BATCH) -> Plan:
                     out.matches += affected
                     out.cves[cve_id] = n
                 else:
-                    fp = p.get("fingerprint") or {}
-                    meta = hosts[p["host_id"]].meta
-                    if "host" in fp and fp["host"] != host_hash(host_facts(meta)):
+                    if host_changed:
                         out.reassess.append(key)
                     elif p["kev_below_p1"]:
                         out.kev_restore.append(key)
+                    elif key in out.software_gone:
+                        out.software_changed.append(key)
                     else:
                         continue
                     out.matches += affected
@@ -187,6 +210,8 @@ class Merged:
     normalized: list[NormalizedCve]
     events: list[dict[str, Any]]
     counts: dict[str, Any]
+    # affected pairs to assess again because their software changed (same fingerprint)
+    software_changed: list[Key]
 
 
 def empty_counts(checked: int = 0) -> dict[str, Any]:
@@ -196,6 +221,7 @@ def empty_counts(checked: int = 0) -> dict[str, Any]:
         "reopened": 0,
         "host_changed": 0,
         "kev_restored": 0,
+        "software_changed": 0,
     }
 
 
@@ -253,11 +279,16 @@ def merge(
     # match is used, and select still sees the new host hash)
     counts["host_changed"] = len(p.reassess)
     counts["kev_restored"] = len(p.kev_restore)
-    return Merged(matches, normalized, events, counts)
+    # looked up in the combined matches, so the NVD window neither hides nor invents a change.
+    # A pair below P1 in KEV is assessed for that reason too and counts only as kev_restored.
+    software = sorted(k for k in p.software_gone if k in cpes)
+    counts["software_changed"] = len(set(software) - set(p.kev_restore))
+    return Merged(matches, normalized, events, counts, software)
 
 
 def any_change(counts: dict[str, Any]) -> bool:
-    """True if reconcile changed anything (the run digest shows its line only then)."""
+    """True if reconcile changed anything (the run digest shows its line only then). The digest does
+    not show `software_changed`, so that count is left out here too."""
     return bool(
         sum(counts.get("retired", {}).values())
         or counts.get("reopened")
@@ -298,6 +329,7 @@ def report(p: Plan) -> dict[str, Any]:
     counts["reopened"] = len(p.reopen)
     counts["host_changed"] = len(p.reassess)
     counts["kev_restored"] = len(p.kev_restore)
+    counts["software_changed"] = len(p.software_changed)
     pairs = (
         [
             {
@@ -319,6 +351,15 @@ def report(p: Plan) -> dict[str, Any]:
         + [
             {"action": "reassess", "cve_id": c, "host_id": h, "reason": "kev_below_p1"}
             for c, h in p.kev_restore
+        ]
+        + [
+            {
+                "action": "reassess",
+                "cve_id": c,
+                "host_id": h,
+                "reason": "software_changed",
+            }
+            for c, h in p.software_changed
         ]
         + [
             {

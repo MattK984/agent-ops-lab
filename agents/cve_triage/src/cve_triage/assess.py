@@ -4,7 +4,8 @@ Which (CVE, host) pairs are assessed:
   - only matcher result `affected` (needs_review is counted in the digest, never sent to the LLM)
   - only if there is no analysis yet, or its fingerprint (result, CVSS, KEV, host facts) changed;
     a previous fingerprint without the host hash (written before PROJ-7) counts as equal on it;
-    a KEV pair whose newest analysis is below P1 is assessed again (PROJ-12)
+    a KEV pair whose newest analysis is below P1 is assessed again (PROJ-12), and so is a pair
+    whose software changed since (PROJ-22, found by reconcile)
   - route `llm` if CVSS >= TRIAGE_LLM_MIN_CVSS (default 7.0), KEV, or no CVSS yet;
     otherwise `rule-only` (rule floor stored as the final priority, no model call)
   - before that, route `bundle` (PROJ-11) if the vendor fixes every affected product of the pair in
@@ -22,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
 
@@ -30,6 +32,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from cve_triage.matcher import (
     AFFECTED,
     SECTOR_OT,
+    Host,
     Inventory,
     MatchResult,
     parse_cpe,
@@ -138,6 +141,21 @@ def host_hash(facts: dict[str, Any]) -> str:
     return hashlib.sha256(canon.encode()).hexdigest()[:16]
 
 
+def host_controls(host: Host) -> list[str]:
+    """The compensating controls the inventory lists for a host, in its order."""
+    return [str(c) for c in host.meta.get("compensating_controls") or []]
+
+
+def software_gone(cpes: Any, host: Host | None) -> list[str]:
+    """The stored CPE names (`evidence.cpes`) that are no longer in the host's inventory entry: its
+    software changed since they were stored (PROJ-22). Empty if nothing was stored. The one
+    definition for `decide accept`, the check `Software` in explain, and reconcile."""
+    if not isinstance(cpes, list):
+        return []
+    now = {s.cpe.raw for s in host.software} if host else set()
+    return [c for c in cpes if c not in now]
+
+
 def fingerprint(
     result: str, cve: NormalizedCve, facts: dict[str, Any]
 ) -> dict[str, Any]:
@@ -226,7 +244,10 @@ def select_candidates(
     min_cvss: float = 7.0,
     cap: int = 40,
     llm_enabled: bool = True,
+    reassess: Collection[tuple[str, str]] = (),
 ) -> tuple[list[Candidate], dict[str, int]]:
+    """`reassess`: pairs to assess again although their fingerprint is the same (reconcile found
+    that their software changed, PROJ-22)."""
     hosts = {h.id: h for h in inventory.hosts}
     bundles = {
         h.id: {s.cpe.raw: s.patch_bundle for s in h.software} for h in inventory.hosts
@@ -251,7 +272,7 @@ def select_candidates(
         facts = host_facts(meta)
         fp = fingerprint(AFFECTED, cve, facts)
         prev = previous.get((cve_id, host_id))
-        if same_assessment_input(prev, fp):
+        if same_assessment_input(prev, fp) and (cve_id, host_id) not in reassess:
             stats["unchanged"] += 1
             continue
         if host_changed_only(prev, fp):

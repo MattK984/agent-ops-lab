@@ -1,11 +1,13 @@
-"""Decision events in Postgres (PROJ-8, migration 006), run as cve_agent like the PROJ-7 tests.
+"""Decision events in Postgres (PROJ-8, migration 006), as the logins that
+write them: cve_agent the runs, cve_risk_owner the decisions (migration 008, test_risk_owner_pg.py).
 
-Skipped unless TEST_DATABASE_URL points at a throwaway database with 001-006 applied (CI does).
+Skipped unless TEST_DATABASE_URL points at a throwaway database with 001-008 applied (CI does).
 Every test runs inside a rolled-back transaction.
 """
 
 import json
 import os
+from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 
 import fixtures as fx
@@ -19,9 +21,23 @@ DSN = os.getenv("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DSN, reason="TEST_DATABASE_URL not set")
 TOMCAT = ("CVE-2026-1001", "web-ob-01")
 TODAY = datetime.now(UTC).date()
-RATIONALE = (
-    '{"options": ["a"], "risk": "r", "note": null, "synthetic": true, "basis": {}}'
+RATIONALE = json.dumps(
+    {
+        "options": ["a"],
+        "risk": "r",
+        "note": None,
+        "synthetic": True,
+        "control": "c",
+        "basis": {
+            "cvss": 9.8,
+            "kev": False,
+            "software": [],
+            "rule": {},
+            "prompt_version": None,
+        },
+    }
 )
+OWNER, AGENT, RISK_OWNER = "DEFAULT", "cve_agent", "cve_risk_owner"
 
 
 @pytest.fixture
@@ -36,9 +52,22 @@ def pgstore():
         store.close()
 
 
+def become(conn, login):
+    """SET ROLE would leave session_user, and so recorded_by, on the owner."""
+    conn.execute(f"SET LOCAL SESSION AUTHORIZATION {login}")
+
+
 def as_agent(conn):
-    with conn.cursor() as cur:
-        cur.execute("SET LOCAL ROLE cve_agent")
+    become(conn, AGENT)
+
+
+@contextmanager
+def login(conn, name):
+    """Another login for a few statements. After an error the savepoint of the caller restores it."""
+    before = conn.execute("SELECT session_user::text").fetchone()[0]
+    become(conn, name)
+    yield
+    become(conn, f'"{before}"')
 
 
 def seed(store):
@@ -68,7 +97,9 @@ def insert(conn, **cols):
         return cur.fetchone()[0]
 
 
-def decision(conn, reason="risk_accepted", until=date(2027, 3, 1), **over):
+def decision(
+    conn, reason="risk_accepted", until=date(2027, 3, 1), by=RISK_OWNER, **over
+):
     cols = {
         "cve_id": TOMCAT[0],
         "host_id": TOMCAT[1],
@@ -79,7 +110,8 @@ def decision(conn, reason="risk_accepted", until=date(2027, 3, 1), **over):
         "valid_until": until,
         **over,
     }
-    return insert(conn, **cols)
+    with login(conn, by):
+        return insert(conn, **cols)
 
 
 def status(conn):
@@ -91,7 +123,7 @@ def status(conn):
         return cur.fetchone()[0]
 
 
-def test_agent_can_insert_a_decision_but_not_change_it(pgstore):
+def test_risk_owner_can_insert_a_decision_but_nobody_can_change_it(pgstore):
     conn = pgstore.conn
     as_agent(conn)
     seed(pgstore)
@@ -108,16 +140,18 @@ def test_agent_can_insert_a_decision_but_not_change_it(pgstore):
             "demo: risk owner",
             date(2027, 3, 1),
         )
-    for sql in (
-        "UPDATE cve.finding_events SET actor = 'someone else' WHERE id = %s",
-        "DELETE FROM cve.finding_events WHERE id = %s",
-    ):
-        with (
-            pytest.raises(Exception, match="permission denied"),
-            conn.transaction(),
-            conn.cursor() as cur,
+    for name in (AGENT, RISK_OWNER):
+        become(conn, name)
+        for sql in (
+            "UPDATE cve.finding_events SET actor = 'someone else' WHERE id = %s",
+            "DELETE FROM cve.finding_events WHERE id = %s",
         ):
-            cur.execute(sql, (eid,))
+            with (
+                pytest.raises(Exception, match="permission denied"),
+                conn.transaction(),
+                conn.cursor() as cur,
+            ):
+                cur.execute(sql, (eid,))
 
 
 @pytest.mark.parametrize(
@@ -130,6 +164,7 @@ def test_agent_can_insert_a_decision_but_not_change_it(pgstore):
     ],
 )
 def test_kind_shape_rejects_malformed_events(pgstore, case):
+    """The first two as the owner: no other login may insert these columns together."""
     conn = pgstore.conn
     as_agent(conn)
     run_id = seed(pgstore)
@@ -144,13 +179,14 @@ def test_kind_shape_rejects_malformed_events(pgstore, case):
         conn.transaction(),
     ):
         if case == "decision_with_run":
-            decision(conn, run_id=run_id)
+            decision(conn, by=OWNER, run_id=run_id)
         elif case == "state_event_with_actor":
+            become(conn, OWNER)
             insert(conn, **state, reason="not_affected", actor="someone")
         elif case == "accept_without_until":
             decision(conn, until=None)
         else:
-            insert(conn, **state, reason="risk_accepted")
+            insert(conn, **state, reason="acceptance_revoked")
 
 
 def test_kind_shape_accepts_well_formed_events(pgstore):
@@ -210,7 +246,7 @@ def test_current_decisions_returns_the_latest_per_pair(pgstore):
     assert pgstore.current_decision(*TOMCAT)["id"] == last
 
 
-def test_least_privilege_after_006(pgstore):
+def test_least_privilege_of_the_agent(pgstore):
     from cve_triage.db import require_least_privilege
 
     conn = pgstore.conn
@@ -222,7 +258,8 @@ def test_least_privilege_after_006(pgstore):
 
 
 def test_decide_and_explain_against_postgres(pgstore, capsys):
-    """Both CLIs end to end on PostgresStore as cve_agent: accept, explain, revoke, explain."""
+    """Both CLIs end to end on PostgresStore: accept and revoke as cve_risk_owner, explain as
+    cve_agent."""
     conn = pgstore.conn
     as_agent(conn)
     inv = Inventory.load(fx.INVENTORY)
@@ -244,9 +281,12 @@ def test_decide_and_explain_against_postgres(pgstore, capsys):
         "Behind the WAF.",
         "--option",
         "Patch now",
+        "--control",
+        "1",
         "--synthetic",
     ]
-    assert decide.main(accept, store=pgstore, inventory=inv) == 0
+    with login(conn, RISK_OWNER):
+        assert decide.main(accept, store=pgstore, inventory=inv) == 0
     eid = int(capsys.readouterr().out)
     state = pgstore.pair_state(*TOMCAT)
     e = pgstore.current_decision(*TOMCAT)
@@ -274,7 +314,8 @@ def test_decide_and_explain_against_postgres(pgstore, capsys):
         "--note",
         "Patched.",
     ]
-    assert decide.main(revoke, store=pgstore, inventory=inv) == 0
+    with login(conn, RISK_OWNER):
+        assert decide.main(revoke, store=pgstore, inventory=inv) == 0
     capsys.readouterr()
     assert explain.main(list(TOMCAT), store=pgstore, inventory=inv) == 0
     assert "Open: acceptance revoked by demo: ciso on " in capsys.readouterr().out

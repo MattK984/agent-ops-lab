@@ -2,7 +2,7 @@
 
 Offline: the daily run and the backlog pass through `triage.run` with MemoryStore, the fixture
 estate and a fake model (as test_checkpoint_b / test_deferred); inventory changes are made by
-running again with a modified copy of the inventory file. Postgres (TEST_DATABASE_URL, 001-005
+running again with a modified copy of the inventory file. Postgres (TEST_DATABASE_URL, 001-008
 applied): grants, triggers, `cve.findings_as_of`, the backlog and the weekly digest as cve_agent,
 each inside a rolled-back transaction.
 
@@ -126,6 +126,7 @@ def test_host_removed_retires_its_pairs(base, tmp_path):
         "reopened": 0,
         "host_changed": 0,
         "kev_restored": 0,
+        "software_changed": 0,
     }
     assert status(store)[DC] == "retired" and llm.calls == []
     assert s["stored_analyses"] == 0  # retiring writes no analysis
@@ -498,6 +499,7 @@ def test_dry_run_reports_and_writes_nothing(base, tmp_path, capsys):
         "reopened": 1,
         "host_changed": 1,
         "kev_restored": 0,
+        "software_changed": 0,
         "pairs": [
             {
                 "action": "retire",
@@ -667,12 +669,15 @@ def test_findings_as_of_status_rules(pgstore):
             )
 
     def event(run_id, kind, reason, at):
+        """As the owner: since 008 the agent may not set created_at."""
         with conn.cursor() as cur:
+            cur.execute("RESET ROLE")
             cur.execute(
                 """INSERT INTO cve.finding_events (run_id, cve_id, host_id, event, reason, created_at)
                    VALUES (%s, %s, %s, %s, %s, %s)""",
                 (run_id, *TOMCAT, kind, reason, at),
             )
+        as_agent(conn)
 
     def state(at):
         with conn.cursor() as cur:

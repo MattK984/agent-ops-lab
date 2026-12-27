@@ -195,6 +195,11 @@ def accept(
         (until or TODAY + timedelta(days=90)).isoformat(),
         "--risk",
         kw.get("risk", "Request smuggling behind the WAF."),
+        *(
+            ["--no-control", kw["no_control"]]
+            if "no_control" in kw
+            else ["--control", "1"]
+        ),
         "--option",
         "Patch now",
         "--option",
@@ -363,8 +368,8 @@ def test_every_markdown_fact_line_has_a_source(world, capsys, tmp_path):
     _, md = explain_md(capsys, store, inv)
     facts = [line for line in md.splitlines() if line.startswith(("- ", "**Answer:**"))]
     assert (
-        len(facts) == 1 + 8 + 8 + 6 + 2 + 5
-    )  # answer, state, decision, checks, history, host
+        len(facts) == 1 + 8 + 10 + 9 + 8 + 2 + 5
+    )  # answer, state, decision, facts at the decision, checks, history, host
     for line in facts:
         assert re.search(r" \[src: [^\]\s][^\]]*\]$", line), line
 
@@ -373,6 +378,7 @@ def all_facts(r):
     yield r["answer"]
     yield from r["current_state"]
     yield from (r["decision"] or {}).get("facts", [])
+    yield from r["facts_at_decision"]
     yield from r["validity_checks"]
     yield from r["history"]
     yield from r["host_context"]
@@ -383,7 +389,7 @@ def test_every_json_fact_has_a_source(world, capsys):
     accept(store, inv)
     _, r = explain_json(capsys, store, inv)
     facts = list(all_facts(r))
-    assert len(facts) == 1 + 8 + 8 + 6 + 2 + 5
+    assert len(facts) == 1 + 8 + 10 + 9 + 8 + 2 + 5
     assert all(isinstance(f["source"], str) and f["source"].strip() for f in facts)
     sources = {f["source"] for f in facts}
     assert {
@@ -406,6 +412,8 @@ def test_markdown_and_json_have_the_same_content(world, capsys):
     _, r = explain_json(capsys, store, inv)
     for f in r["current_state"] + r["decision"]["facts"] + r["host_context"]:
         assert f"- {f['name']}: {f['value']} [src: {f['source']}]" in md
+    for f in r["facts_at_decision"]:  # printed inert
+        assert f"- {f['name']}: {explain.plain(f['value'])} [src: {f['source']}]" in md
 
 
 def test_history_is_oldest_first(world, capsys, tmp_path):

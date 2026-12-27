@@ -118,6 +118,7 @@ class State(TypedDict, total=False):
     # current-finding state (PROJ-7)
     reconcile_plan: reconcile.Plan
     reconcile: dict[str, Any]  # counts for the summary
+    software_changed: list[tuple[str, str]]  # assess again, same fingerprint (PROJ-22)
     stored_events: int
 
 
@@ -218,6 +219,7 @@ def build_graph(
             "matches": m.matches,
             "normalized": m.normalized,
             "reconcile": m.counts,
+            "software_changed": m.software_changed,
             "stored_events": store.save_finding_events(state["run_id"], m.events),
             "reconcile_plan": reconcile.Plan(),  # decided and written; keep state small
         }
@@ -312,6 +314,7 @@ def build_graph(
             min_cvss=cfg["min_cvss"],
             cap=cfg["cap"],
             llm_enabled=assessor is not None,
+            reassess=set(state.get("software_changed", [])),
         )
         return {"assess_candidates": cands, "assess_stats": stats}
 

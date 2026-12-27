@@ -7,8 +7,8 @@ Deterministic and read-only: no model call, no NVD call, no writes. It reads the
 every analysis (with its trust tier) and finding
 event of the pair and the host's inventory entry, and prints:
 
-1. the answer in one sentence, 2. the current state, 3. the decision, 4. the validity checks,
-5. the history (oldest first), 6. the host context.
+1. the answer in one sentence, 2. the current state, 3. the decision, 4. the facts at the decision,
+5. the validity checks, 6. the history (oldest first), 7. the host context.
 
 Every fact carries a source reference: `[src: …]` in Markdown, a `source` field in JSON. Decision
 text is free text and is printed as inert plain text (one line, Markdown/HTML characters escaped).
@@ -26,11 +26,11 @@ import sys
 from datetime import UTC, date, datetime
 from typing import Any
 
-from cve_triage.assess import host_facts, host_hash
+from cve_triage.assess import host_controls, host_facts, host_hash, software_gone
 from cve_triage.db import Store
 from cve_triage.decide import ACCEPTED, REVOKED
-from cve_triage.matcher import Inventory
-from cve_triage.trust import APPROVAL
+from cve_triage.matcher import Host, Inventory
+from cve_triage.trust import APPROVAL, RULE_ONLY_MODEL
 
 NVD_URL = "https://nvd.nist.gov/vuln/detail/{}"
 KEV_URL = "https://www.cisa.gov/known-exploited-vulnerabilities-catalog"
@@ -47,7 +47,12 @@ CHECKS = {
     "priority": ("Priority", "priority raised"),
     "host": ("Host facts", "host facts changed"),
     "reopened": ("Reopened", "reopened after the decision"),
+    # only for a decision that stored the fact (PROJ-22)
+    "control": ("Control", "compensating control removed"),
+    "software": ("Software", "software changed"),
 }
+NOT_RECORDED = "not recorded"
+NOT_RECORDED_OLD = "not recorded (decision from before migration 008)"
 HOST_CONTEXT = (
     ("role", "Role"),
     ("zone", "Zone"),
@@ -90,15 +95,17 @@ def acceptance_status(
     """Status of the pair's latest decision and the checks behind it.
 
     `decision`: the latest decision event (id, reason, valid_until, created_at, rationale) or None.
-    `facts_now`: cve_id, kev, cvss, host_hash, host_source, and the pair's `analyses` (id,
-    created_at, final_priority) and finding `events` (id, event).
+    `facts_now`: cve_id, kev, cvss, host_hash, host_source, the inventory entry `host` (None if it
+    is gone), and the pair's `analyses` (id, created_at, final_priority) and finding `events`
+    (id, event).
     Returns (status, checks); each check: name, title, passed, value, source.
     Order: none, revoked, expired (failed checks still listed), invalidated, valid."""
     if decision is None:
         return NONE, []
     if decision["reason"] == REVOKED:
         return REVOKED_STATUS, []
-    base = (decision.get("rationale") or {}).get("basis") or {}
+    rationale = decision.get("rationale") or {}
+    base = rationale.get("basis") or {}
     dec_src = row_src("finding_events", decision["id"])
     checks: list[dict[str, Any]] = []
 
@@ -185,6 +192,32 @@ def acceptance_status(
         else "not since the decision",
         row_src("finding_events", reopened[0]["id"]) if reopened else dec_src,
     )
+    host: Host | None = facts_now.get("host")
+    if rationale.get("control"):
+        listed = host is not None and rationale["control"] in host_controls(host)
+        check(
+            "control",
+            listed,
+            "host not in the inventory"
+            if host is None
+            else "still listed for the asset"
+            if listed
+            else "no longer listed for the asset",
+            facts_now["host_source"],
+        )
+    stored = base.get("software")
+    if isinstance(stored, list):
+        gone = software_gone(stored, host)
+        check(
+            "software",
+            not gone,
+            "host not in the inventory"
+            if host is None
+            else f"{len(gone)} of {len(stored)} CPE names no longer in the inventory entry"
+            if gone
+            else "unchanged",
+            facts_now["host_source"],
+        )
     if not checks[0]["passed"]:
         return EXPIRED, checks
     if any(not c["passed"] for c in checks):
@@ -242,6 +275,7 @@ def explain(
                 "cvss": state["cvss"],
                 "host_hash": host_hash(host_facts(host.meta)) if host else None,
                 "host_source": hsrc,
+                "host": host,
                 "analyses": hist["analyses"],
                 "events": hist["events"],
             },
@@ -257,6 +291,7 @@ def explain(
         "answer": answer(state, decision, status, checks, retire_ev),
         "current_state": current_state(state, cve_id, a_src, retire_ev),
         "decision": decision_facts(decision),
+        "facts_at_decision": facts_at_decision(decision),
         "validity_checks": checks,
         "history": history(hist),
         "host_context": host_context(host, hsrc),
@@ -295,9 +330,10 @@ def answer(
         failed = [CHECKS[c["name"]][1] for c in checks if not c["passed"]]
         text = f"Open: acceptance no longer valid ({', '.join(failed)})"
     else:
+        gap = without_control(decision.get("rationale") or {})
         text = (
-            f"Open: risk accepted by {decision['actor']} until "
-            f"{_day(decision['valid_until'])} (valid)"
+            f"Open: risk accepted by {decision['actor']} until {_day(decision['valid_until'])} "
+            f"(valid{', without a compensating control' if gap else ''})"
         )
     return {"text": text, "source": src, "actor": decision["actor"]}
 
@@ -335,12 +371,26 @@ def current_state(
     ]
 
 
+def without_control(rationale: dict[str, Any]) -> bool:
+    """The acceptance says why it has no control. False for an old one, which says nothing."""
+    return not rationale.get("control") and bool(rationale.get("no_control_reason"))
+
+
+def control_text(rationale: dict[str, Any]) -> str:
+    if rationale.get("control"):
+        return rationale["control"]
+    if without_control(rationale):
+        return f"none (gap): {rationale['no_control_reason']}"
+    return NOT_RECORDED_OLD
+
+
 def decision_facts(decision: dict[str, Any] | None) -> dict[str, Any] | None:
     if decision is None:
         return None
     r = decision.get("rationale") or {}
     src = row_src("finding_events", decision["id"])
     accepted = decision["reason"] == ACCEPTED
+    login = fact("Login", decision.get("recorded_by") or NOT_RECORDED_OLD, src)
     facts = [fact("Decision", decision["reason"], src)]
     if accepted:
         facts += [
@@ -349,16 +399,63 @@ def decision_facts(decision: dict[str, Any] | None) -> dict[str, Any] | None:
         ]
         facts += [
             fact("Risk accepted", r.get("risk") or "", src, plain=True),
+            fact("Compensating control", control_text(r), src, plain=True),
             fact("Accepted by", decision["actor"], src, plain=True),
+            login,
             fact("Valid until", _day(decision["valid_until"]), src),
         ]
     else:
-        facts.append(fact("Revoked by", decision["actor"], src, plain=True))
+        facts += [fact("Revoked by", decision["actor"], src, plain=True), login]
     facts += [
         fact("Recorded at", _ts(decision["created_at"]), src),
         fact("Note", r.get("note") or "none", src, plain=bool(r.get("note"))),
     ]
     return {"synthetic": bool(r.get("synthetic")), "facts": facts}
+
+
+def facts_at_decision(decision: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """The frozen facts of the decision (`rationale.basis`), all printed inert. What the decision
+    did not store reads `not recorded`."""
+    if decision is None:
+        return []
+    base = (decision.get("rationale") or {}).get("basis") or {}
+
+    def stored(key: str) -> Any:
+        value = base.get(key)
+        return NOT_RECORDED if value is None else value
+
+    cvss = "none" if "cvss" in base and base["cvss"] is None else stored("cvss")
+    kev = _yes(base["kev"]) if base.get("kev") is not None else NOT_RECORDED
+    software = stored("software")
+    if isinstance(software, list):
+        software = ", ".join(str(c) for c in software) or "none"
+    rule = base.get("rule") or {}
+    rule_text = (
+        f"{rule['version']}: {rule['priority']}, {rule['reason']}"
+        if {"version", "priority", "reason"} <= set(rule)
+        else NOT_RECORDED
+    )
+    # an analysis row names a prompt version even when no model was asked
+    prompt = (
+        "not used (rule only)"
+        if base.get("model") == RULE_ONLY_MODEL
+        else stored("prompt_version")
+    )
+    src = row_src("finding_events", decision["id"])
+    return [
+        fact(name, value, src, plain=True)
+        for name, value in (
+            ("CVSS", cvss),
+            ("KEV", kev),
+            ("Software", software),
+            ("Rule", rule_text),
+            ("Final priority", stored("final_priority")),
+            ("Guard result", stored("guard_result")),
+            ("Model", stored("model")),
+            ("Prompt version", prompt),
+            ("Analysis", stored("analysis_id")),
+        )
+    ]
 
 
 def history(hist: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
@@ -402,6 +499,11 @@ def history(hist: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
                     else e["reason"],
                     "source": ", ".join(src),
                     "actor": e.get("actor"),
+                    **(
+                        {"login": e.get("recorded_by")}
+                        if e["event"] == "decision"
+                        else {}
+                    ),
                 },
             )
         )
@@ -455,6 +557,8 @@ def render(r: dict[str, Any]) -> str:
         if d["synthetic"]:
             lines.append("(synthetic demo decision)")
         lines += [_line(f) for f in d["facts"]]
+        lines += ["", "## Facts at the decision"]
+        lines += [_line(f) for f in r["facts_at_decision"]]
     lines += ["", "## Validity checks"]
     if r["status"] != "open":
         lines.append("Not evaluated: the pair is not open.")
@@ -466,6 +570,7 @@ def render(r: dict[str, Any]) -> str:
     lines += ["", "## History (oldest first)"]
     for h in r["history"]:
         by = f" by {plain(h['actor'])}" if h.get("actor") else ""
+        by += f" (login {h['login']})" if h.get("login") else ""
         lines.append(
             f"- {h['date']} {h['kind']}: {h['value']}{by} [src: {h['source']}]"
         )
@@ -478,7 +583,7 @@ def as_json(r: dict[str, Any]) -> str:
         return {k: v for k, v in f.items() if k != "plain"}
 
     out = dict(r)
-    for key in ("current_state", "host_context"):
+    for key in ("current_state", "facts_at_decision", "host_context"):
         if key in out:
             out[key] = [strip(f) for f in out[key]]
     if out.get("decision"):

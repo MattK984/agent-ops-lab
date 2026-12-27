@@ -135,7 +135,7 @@ SELECT c.relname::text,
        pg_has_role(current_user, c.relowner, 'MEMBER'),
        CASE WHEN c.relkind IN ('r', 'p') THEN has_table_privilege(c.oid, 'DELETE') END,
        CASE WHEN c.relkind IN ('r', 'p') THEN has_table_privilege(c.oid, 'TRUNCATE') END,
-       CASE WHEN c.relkind IN ('r', 'p') THEN has_table_privilege(c.oid, 'UPDATE') END,
+       CASE WHEN c.relkind IN ('r', 'p') THEN has_any_column_privilege(c.oid, 'UPDATE') END,
        CASE WHEN c.relkind IN ('r', 'p') THEN has_table_privilege(c.oid, 'TRIGGER') END
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
  WHERE n.nspname = 'cve' AND c.relkind IN ('r', 'p', 'S', 'v', 'm', 'f')
@@ -156,11 +156,40 @@ SELECT EXISTS (SELECT 1 FROM pg_trigger t
 """
 
 
-def require_least_privilege(conn: Any) -> str:
-    """Check the connected role before any work. Refused: superuser, role/db creation, BYPASSRLS,
+# Columns of cve.finding_events the connected role may INSERT. Read from the catalog, because asking
+# has_column_privilege for a column by name fails on a database that does not have it yet.
+INSERT_COLUMNS_SQL = """
+SELECT a.attname::text, has_column_privilege(c.oid, a.attnum, 'INSERT')
+  FROM pg_attribute a
+  JOIN pg_class c ON c.oid = a.attrelid
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = 'cve' AND c.relname = 'finding_events' AND a.attnum > 0 AND NOT a.attisdropped
+"""
+RISK_OWNER = "cve_risk_owner"  # the login of a person, never of a job (migration 008)
+RISK_OWNER_MIGRATION = "db/migrations/008_risk_owner.sql"
+SESSION_SQL = """
+SELECT current_database()::text, session_user = current_user,
+       coalesce((SELECT has_schema_privilege(oid, 'USAGE')
+                   FROM pg_namespace WHERE nspname = 'cve'), false)
+"""
+
+
+class MissingMigration(Exception):
+    """The database has no migration 008 (or not its grants). Carries the database name."""
+
+
+def insert_columns(cur: Any) -> dict[str, bool]:
+    cur.execute(INSERT_COLUMNS_SQL)
+    return dict(cur.fetchall())
+
+
+def privilege_problems(
+    conn: Any, no_update: tuple[str, ...] | None = APPEND_ONLY
+) -> tuple[str, list[str]]:
+    """What the agent and the risk owner must both not have: superuser, role/db creation, BYPASSRLS,
     owning the database, the `cve` schema or any relation in it, CREATE (DDL), DELETE / TRUNCATE /
-    TRIGGER on any cve table, UPDATE on the append-only tables, or a missing/disabled append-only
-    trigger (cve.analyses, cve.finding_events). Returns the role name; exits loudly otherwise."""
+    TRIGGER on any cve table, UPDATE on the tables in `no_update` (None = every one), or a
+    missing/disabled append-only trigger. Returns the role name and the problems found."""
     with conn.cursor() as cur:
         cur.execute(PRIVILEGE_SQL)
         user, *flags = cur.fetchone()
@@ -178,19 +207,61 @@ def require_least_privilege(conn: Any) -> str:
                 )
                 if on
             ]
-            if update and rel in APPEND_ONLY:
+            if update and (no_update is None or rel in no_update):
                 bad.append(f"UPDATE on cve.{rel}")
         for table, trigger in APPEND_ONLY_TRIGGERS:
             cur.execute(TRIGGER_SQL, (table, trigger))
             if not cur.fetchone()[0]:
                 bad.append(f"trigger {trigger} on cve.{table} missing or disabled")
+    return user, bad
+
+
+def require_least_privilege(conn: Any) -> str:
+    """Check the agent's role before any work: `privilege_problems`, and it must not be able to write
+    a decision (PROJ-22). Returns the role name; exits loudly otherwise."""
+    user, bad = privilege_problems(conn)
+    with conn.cursor() as cur:
+        may_insert = insert_columns(cur)
+    missing = [c for c in ("actor", "recorded_by") if c not in may_insert]
+    if missing:
+        bad.append(
+            f"cve.finding_events has no column {' and '.join(missing)}: "
+            f"apply {RISK_OWNER_MIGRATION}"
+        )
+    elif may_insert["actor"]:
+        bad.append(
+            "INSERT on cve.finding_events.actor, so it could write a decision: "
+            f"apply {RISK_OWNER_MIGRATION}"
+        )
     if bad:
         raise SystemExit(
             f"refusing to start: role {user!r} breaks least privilege ({', '.join(bad)}). "
             "Connect as the dedicated agent role (CVE_AGENT_USER), never as the owner; "
-            "grants: db/migrations/002_cve_agent_role.sql (and 003-007)."
+            "grants: db/migrations/002_cve_agent_role.sql (and 003-008)."
         )
     return user
+
+
+def risk_owner_problems(conn: Any) -> tuple[str, list[str]]:
+    """The same check for the login that decides (cve_triage.decide): `privilege_problems`, no
+    UPDATE on any cve table, no INSERT on `run_id` or `recorded_by`, and no SET ROLE in between.
+    Raises MissingMigration first if the role has no rights here: without 008 the shared check
+    itself would fail on the schema."""
+    with conn.cursor() as cur:
+        cur.execute(SESSION_SQL)
+        database, same_user, usage = cur.fetchone()
+        may_insert = insert_columns(cur)
+    if not usage or "recorded_by" not in may_insert or not may_insert["actor"]:
+        raise MissingMigration(database)
+    user, bad = privilege_problems(conn, no_update=None)
+    bad += [
+        f"INSERT on cve.finding_events.{c}"
+        for c in ("run_id", "recorded_by")
+        if may_insert[c]
+    ]
+    if not same_user:
+        bad.append("session_user and current_user differ")
+    return user, bad
 
 
 def mark_digest_delivered(conn: Any, run_id: int) -> None:
@@ -247,6 +318,7 @@ DECISION_COLUMNS = (
     "rationale",
     "valid_until",
     "created_at",
+    "recorded_by",
 )
 HISTORY_ANALYSIS_COLUMNS = (
     "id",
@@ -267,6 +339,8 @@ ANALYSIS_RECORD_COLUMNS = (
     "guard_result",
     "needs_review",
     "model",
+    "prompt_version",
+    "cpes",
     "tier",
     "approval_event_id",
 )
@@ -291,6 +365,7 @@ HISTORY_EVENT_COLUMNS = (
     "rationale",
     "valid_until",
     "created_at",
+    "recorded_by",
 )
 
 
@@ -504,6 +579,7 @@ class PostgresStore:
         open pair with it was reopened but not assessed yet, e.g. the run failed after merge).
         `kev_below_p1`: an open pair whose newest analysis has a KEV date in its fingerprint and a
         final priority other than P1 (PROJ-12).
+        `cpes`: the CPE names that analysis matched, None if it has none stored (PROJ-22).
         No raw CVE JSON: reconcile reads it in batches via cve_records."""
         with self.conn.transaction(), self.conn.cursor() as cur:
             cur.execute(
@@ -514,7 +590,8 @@ class PostgresStore:
                                   AND e.event IN ('retired', 'reopened')
                                   AND e.run_id > a.run_id),
                        f.status = 'open' AND a.final_priority <> 'P1'
-                         AND a.evidence->'fingerprint'->>'kev' IS NOT NULL
+                         AND a.evidence->'fingerprint'->>'kev' IS NOT NULL,
+                       a.evidence->'cpes'
                   FROM cve.current_findings f JOIN cve.analyses a ON a.id = f.analysis_id
                  ORDER BY f.cve_id, f.host_id
                 """
@@ -527,8 +604,9 @@ class PostgresStore:
                     "fingerprint": fp,
                     "pending": pending,
                     "kev_below_p1": kev_below_p1,
+                    "cpes": cpes,
                 }
-                for c, h, st, fp, pending, kev_below_p1 in cur.fetchall()
+                for c, h, st, fp, pending, kev_below_p1, cpes in cur.fetchall()
             ]
 
     def cve_records(self, cve_ids):
@@ -584,26 +662,32 @@ class PostgresStore:
 
     def current_decision(self, cve_id, host_id):
         """The pair's latest risk decision (cve.current_decisions: risk_accepted or
-        acceptance_revoked; an approval never counts, migration 007), or None."""
+        acceptance_revoked; an approval never counts, migration 007), or None. The view keeps the
+        columns of 006, so the login comes from the event itself."""
+        columns = ", ".join(
+            f"{'e' if c == 'recorded_by' else 'd'}.{c}" for c in DECISION_COLUMNS
+        )
         with self.conn.transaction(), self.conn.cursor() as cur:
             cur.execute(
-                f"SELECT {', '.join(DECISION_COLUMNS)} FROM cve.current_decisions "
-                "WHERE cve_id = %s AND host_id = %s",
+                f"SELECT {columns} FROM cve.current_decisions d "
+                "JOIN cve.finding_events e ON e.id = d.id "
+                "WHERE d.cve_id = %s AND d.host_id = %s",
                 (cve_id, host_id),
             )
             row = cur.fetchone()
             return None if row is None else dict(zip(DECISION_COLUMNS, row))
 
     def save_decision(self, row):
-        """One decision event (no run); returns its id."""
+        """One decision event; returns its id. `run_id` and `recorded_by` are not named: the role
+        may not insert them, and the database fills in the login (migration 008)."""
         from psycopg.types.json import Jsonb
 
         with self.conn.transaction(), self.conn.cursor() as cur:
             cur.execute(
                 """
                 INSERT INTO cve.finding_events
-                       (run_id, cve_id, host_id, event, reason, actor, rationale, valid_until)
-                VALUES (NULL, %s, %s, 'decision', %s, %s, %s, %s) RETURNING id
+                       (cve_id, host_id, event, reason, actor, rationale, valid_until)
+                VALUES (%s, %s, 'decision', %s, %s, %s, %s) RETURNING id
                 """,
                 (
                     row["cve_id"],
@@ -646,7 +730,8 @@ class PostgresStore:
             cur.execute(
                 """
                 SELECT a.id, a.cve_id, a.host_id, a.final_priority, a.rule_priority,
-                       a.guard_result, a.needs_review, a.model, t.tier, t.approval_event_id
+                       a.guard_result, a.needs_review, a.model, a.prompt_version,
+                       a.evidence->'cpes', t.tier, t.approval_event_id
                   FROM cve.analyses a JOIN cve.analysis_tiers t ON t.analysis_id = a.id
                  WHERE a.id = %s
                 """,
@@ -876,6 +961,7 @@ class MemoryStore:
                 "fingerprint": f["analysis"]["evidence"].get("fingerprint"),
                 "pending": newest_event.get((c, h), 0) > f["analysis"]["run_id"],
                 "kev_below_p1": f["status"] == "open" and _kev_below_p1(f["analysis"]),
+                "cpes": f["analysis"]["evidence"].get("cpes"),
             }
             for (c, h), f in sorted(self.current_findings().items())
         ]
@@ -898,6 +984,7 @@ class MemoryStore:
                     "rationale": None,
                     "valid_until": None,
                     "created_at": self._now(),
+                    "recorded_by": "cve_agent",
                 }
             )
         return len(events)
@@ -959,6 +1046,8 @@ class MemoryStore:
             "guard_result": a["guard_result"],
             "needs_review": bool(a.get("needs_review")),
             "model": a.get("model"),
+            "prompt_version": a.get("prompt_version"),
+            "cpes": (a.get("evidence") or {}).get("cpes"),
             "tier": self.tier(analysis_id - 1, approvals),
             "approval_event_id": approvals.get(analysis_id),
         }
@@ -990,6 +1079,7 @@ class MemoryStore:
             ),  # stored as JSON, like jsonb
             "valid_until": row["valid_until"],
             "created_at": self._now(),
+            "recorded_by": RISK_OWNER,
         }
         self.finding_events.append(new)
         return new["id"]
