@@ -97,15 +97,27 @@ A pair whose latest finding event is `retired` and comes after its latest analys
 _Avoid_: closed, fixed, resolved, deleted
 
 **Decision event**:
-A finding event with `event = 'decision'`, written by a person with `python -m cve_triage.decide` (no run): `risk_accepted` or `acceptance_revoked` (risk decisions, with actor, rationale (options, risk, note, synthetic, basis) and end date), or `analysis_approved` (see approval). Never changes whether a pair is open or retired. See docs/cve-triage/decisions.md.
+A finding event with `event = 'decision'`, written by a person with `python -m cve_triage.decide` as the risk owner role (no run): `risk_accepted` or `acceptance_revoked` (risk decisions, with actor, login, rationale (options, risk, control, note, synthetic, basis) and end date), or `analysis_approved` (see approval). The database refuses one from the agent. Never changes whether a pair is open or retired. See docs/cve-triage/decisions.md.
 _Avoid_: approval, exception, waiver, ticket
 
 **Risk acceptance**:
-The latest decision event of a pair when its reason is `risk_accepted`: the risk is accepted by a named person until an end date (at most 365 days ahead), on a stored basis (latest analysis, CVSS, KEV, host hash).
+The latest decision event of a pair when its reason is `risk_accepted`: the risk is accepted by a named person until an end date (at most 365 days ahead), with a compensating control or the reason for having none, on a stored basis (latest analysis, CVSS, KEV, host hash, software, rule, guard result, model, prompt version).
 _Avoid_: risk exception, sign-off, "accepted" without an end date
 
+**Risk owner role**:
+The Postgres role `cve_risk_owner`. The only login that may write decision events; used by a person who types its password each time, never by a job.
+_Avoid_: approver (that is the document triage), admin, risk owner (for the role; that is the person)
+
+**Login (of a decision)**:
+The database login that wrote a finding event, stored by the database in `recorded_by`. Not the typed name (`actor`), which is only a claim. Empty for an old decision, written before migration 008.
+_Avoid_: user, author, signature
+
+**Compensating control**:
+A measure the inventory lists for an asset that reduces the risk while a flaw stays open, such as a restricted management interface. The model may lower a priority only by citing one; a risk acceptance names one or says why there is none (a gap).
+_Avoid_: mitigation, workaround, safeguard
+
 **Acceptance status**:
-Whether a pair's latest risk decision still holds (approvals are ignored), computed by the explain tool: `valid`, `expired`, `invalidated` (KEV added, CVSS up, a later analysis raised the priority, host facts changed, or reopened after the decision), `revoked` or `none`. Never stored.
+Whether a pair's latest risk decision still holds (approvals are ignored), computed by the explain tool: `valid`, `expired`, `invalidated` (KEV added, CVSS up, a later analysis raised the priority, host facts changed, compensating control removed, software changed, or reopened after the decision), `revoked` or `none`. Never stored.
 _Avoid_: approved, compliant
 
 **Untrusted feed text**:
