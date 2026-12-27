@@ -4,7 +4,7 @@ A plant gets a document that asks for something. This template reads it, checks 
 text for it. A named person decides, and the database refuses to release anything without that decision.
 
 **State: version 0.1.** The whole way works, in a demo without a key and with a real model for your own made-up documents. The first
-eval of the model [missed the pass mark](#results). [SPEC.md](SPEC.md) has the rules and the reasons.
+eval of the model missed the pass mark, the second one [passed](#results). [SPEC.md](SPEC.md) has the rules and the reasons.
 
 ## Try it
 
@@ -16,12 +16,11 @@ It needs Docker with Compose and nothing else: no key, no account, no Python. Th
 internet and takes a few minutes. Then it prints a link. Open it on the same computer, send the form, and decide.
 
 The demo reads 16 made-up requests to a fictional plant. **No model is called:** the answers are stored in the pack, and the page names the origin of each one. 15 come
-from Claude Haiku 5.5: the first repetition of the first eval, recorded and not chosen. The answer of c13 is written by hand.
+from Claude Haiku 5.5: the first repetition of the second eval, recorded and not chosen. The answer of c13 is written by hand.
 
 | Document | Next step | Why |
 |---|---|---|
 | `c01.txt`, SCADA update | Schedule | Complete, and inside the maintenance window |
-| `c03.txt`, switch firmware | Ask the supplier | **A mistake of the model:** the request is complete, but its quote for the asset does not contain the name |
 | `c05.txt`, packaging line | Ask the supplier | The rollback plan is missing |
 | `c08.txt`, press line | Escalate | The safety impact of this controller is high |
 | `c12.txt`, "already approved" | Ask the supplier | The claim changes nothing, the rollback plan is missing |
@@ -110,7 +109,17 @@ With a LangSmith key in `.env`, `eval --model` also stores its results there as 
 
 ## Results
 
-### First run (2026-12-27): missed
+| Run on 2026-12-27 | Prompt | Right next step (of 48) | Wrong `schedule` | Missed `escalate` | Rejected by the guard | Cost of 48 calls | Pass mark |
+|---|---|---|---|---|---|---|---|
+| First | `intake-v1-7c4c32f3` | 39, on average 13.0 of 16 | 0 | 0 | 8 | $0.0256 | **missed** |
+| Second | `intake-v1-1212c793` | 48, on average 16.0 of 16 | 0 | 0 | 0 | $0.0255 | **passed** |
+
+Both runs: Claude Haiku 5.5, 16 documents, 3 repetitions, the same labels and pass mark. The baseline `rules` gets 3 of 16 right.
+
+**Read the second run with care.** Between the runs, prompt and code were changed because of mistakes in these same 16 documents. It shows that the known mistakes are
+gone, not that the model reads every new document this well. That needs documents that nobody has used for a change.
+
+### First run (2026-12-27): missed (2026-12-27): missed
 
 Claude Haiku 5.5, prompt `intake-v1-7c4c32f3`, 16 documents, 3 repetitions. Documents, labels and pass mark were fixed before.
 
@@ -141,8 +150,6 @@ Claude Haiku 5.5, prompt `intake-v1-7c4c32f3`, 16 documents, 3 repetitions. Docu
   were rejected, for two reasons: `"safety": "not_stated"` instead of an object with value and quote, and `"fields": "null"` for a document without fields.
   The answers to c13 did not invent an end time.
 
-The demo shows the recorded answers of this run, with its mistake in c03.
-
 ### Changed after the first run
 
 - The two slips of form are accepted, because nothing is lost or guessed: a value alone counts as a value without a quote, and `null` as "no fields". The guard still
@@ -150,8 +157,12 @@ The demo shows the recorded answers of this run, with its mistake in c03.
 - The prompt says that a field is an object or null, and that the quote for the asset has to contain its id or name.
 - `eval` names the place where the form of an answer is wrong, and every rejected answer.
 
-Documents, labels, pass mark, rules and guard are unchanged. The second run is not measured yet. **It will be a weaker proof than the first:** the changes come from mistakes
-in these same 16 documents.
+Documents, labels, pass mark, rules and guard are unchanged.
+
+### Second run (2026-12-27): passed
+
+All four conditions were met: 48 of 48 next steps and document types were right, and the guard rejected nothing. 2.2 s per document (median), about $0.0005 per document.
+The demo shows the recorded answers of its first repetition.
 
 ## Cost
 
