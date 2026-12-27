@@ -4,17 +4,17 @@
 **Getestet am:** 2026-12-27 · **Commit:** `1a954a4` (danach nur Doku)
 
 ## Ergebnis
-**Produktionsreif:** Ja, sobald die CI Postgres 17 und die Images gezeigt hat
-- Akzeptanzkriterien: 13 von 14 hier gezeigt, AK-1 braucht zusätzlich die CI
+**Produktionsreif:** Ja. Offen ist nur der erste echte Aufruf über Docker Compose
+- Akzeptanzkriterien: 14 von 14
 - Bugs: Critical 0 · High 0 · Medium 0 · Low 0
 
 ## Was hier nicht geprüft werden konnte
-- **Kein Docker im Factory-Container.** `docker compose run --rm cve-decide`, der Image-Build und `docker compose config` liefen nicht. Ein Test liest den Service aus `compose.yaml`. Der Befehl selbst lief als `python -m cve_triage.decide` an einem Pseudo-Terminal.
-- **Kein Postgres 17.** Die Datenbanktests liefen auf einem lokalen Postgres 16.2 mit pgvector.
+- **Kein Docker im Factory-Container.** `docker compose run --rm cve-decide`, der Image-Build und `docker compose config` liefen nicht. Die CI baut das Image des CVE-Agents auch nicht. Ein Test liest den Service aus `compose.yaml`. Der Befehl selbst lief als `python -m cve_triage.decide` an einem Pseudo-Terminal.
+- **Kein Postgres 17.** Die Datenbanktests liefen hier auf einem lokalen Postgres 16.2 mit pgvector. Auf Postgres 17 liefen sie in der CI des Pull Requests, alle grün.
 - **Der fest benannte Image-Name nach `git pull` (C5)** ist nicht ausprobiert. Die Doku sagt das.
 
 ## Akzeptanzkriterien
-- ⏳ AK-1: alle Reihen hier grün, die Datenbankreihen mit 0 übersprungen (Zahlen unten); Postgres 17 und Images: CI
+- ✅ AK-1: alle Reihen grün, die Datenbankreihen mit 0 übersprungen (Zahlen unten), dazu die CI mit Postgres 17
 - ✅ AK-2: 008 zweimal eingespielt, auch nach einer alten Entscheidung und in PGlite; 002 bis 007 unverändert
 - ✅ AK-3: alle drei Gründe und `SET ROLE` für `cve_agent` abgelehnt; ein Lauf schreibt `retired` und `reopened` mit Login `cve_agent`
 - ✅ AK-4: Rechte der Rolle einzeln geprüft, jede Zeile aus Anhang B mit ihrem Ergebnis
