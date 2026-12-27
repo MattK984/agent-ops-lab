@@ -61,7 +61,8 @@ case "$db" in
     die "refused: $db belongs to another part of this stack; choose another HIVE_DB" 2 ;;
 esac
 
-declare -A role_of=([postgres]="the Postgres superuser")
+# cve_risk_owner (migration 008) is a person's login: no password from .env may ever end up on it
+declare -A role_of=([postgres]="the Postgres superuser" [cve_risk_owner]="the login that accepts risks")
 for entry in POSTGRES_USER: CVE_AGENT_USER: DASHBOARD_DB_USER: NEWS_AGENT_USER:news_agent \
   DOCS_AGENT_USER:docs_agent DOCS_APPROVER_USER:docs_approver DOCS_FINDINGS_USER:docs_findings_reader \
   HIVE_WRITER_USER:hive_writer HIVE_READER_USER:hive_reader HIVE_SOURCE_USER:hive_source_reader; do

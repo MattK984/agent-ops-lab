@@ -59,6 +59,8 @@ for entry in HIVE_WRITER_USER:hive_writer HIVE_READER_USER:hive_reader HIVE_SOUR
   role="$(env_value "${entry%%:*}")"
   [[ "$user" != "${role:-${entry#*:}}" ]] || die "refused: NEWS_AGENT_USER is the same role as ${entry%%:*}" 2
 done
+# Migration 008: a person's login, no password from .env may ever end up on it
+[[ "$user" != cve_risk_owner ]] || die "refused: NEWS_AGENT_USER is the login that accepts risks" 2
 [[ -n "$pw" ]] || die "set NEWS_AGENT_PASSWORD in .env first (openssl rand -hex 24)"
 # Compose would read these characters differently from this script
 [[ "$pw" != *[\$\#\\]* ]] ||

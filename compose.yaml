@@ -55,6 +55,7 @@ services:
   #   docker compose run --rm cve-triage python -m cve_triage.weekly      # weekly digest (Q-2.1-05)
   cve-triage:
     build: ./agents/cve_triage
+    image: agent-ops-cve-triage:local
     profiles: ["jobs"]
     depends_on:
       postgres:
@@ -122,6 +123,50 @@ services:
       - no-new-privileges:true
     # 768m since checkpoint B: local ONNX embedding model (~130 MB) + LangChain
     mem_limit: 768m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Decisions of a person (PROJ-22, docs/cve-triage/decisions.md): same image, but the login cve_risk_owner,
+  # which no job has. The password is typed for every decision and is not a setting: it belongs neither here
+  # nor in .env. Needs a terminal, so no `-T`:
+  #   docker compose run --rm cve-decide accept --cve CVE-... --host fw-ot-01 --by "NAME" --until 2027-03-27 \
+  #     --risk "TEXT" --option "TEXT" --control 1
+  #   docker compose run --rm cve-decide revoke --cve CVE-... --host fw-ot-01 --by "NAME" --note "TEXT"
+  #   docker compose run --rm cve-decide approve --analysis 77 --by "NAME"
+  cve-decide:
+    build: ./agents/cve_triage
+    image: agent-ops-cve-triage:local
+    entrypoint: ["python", "-m", "cve_triage.decide"]
+    command: ["--help"]
+    profiles: ["decide"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # No password, no model key, no LangSmith key, no Telegram token
+    environment:
+      LANGSMITH_TRACING: "false"
+      HOME: /tmp
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: cve_risk_owner
+      PGDATABASE: ${CVE_DB:-${POSTGRES_DB:-agent_ops}}
+      CVE_INVENTORY: ${CVE_INVENTORY:-/app/inventory/bank-estate.yaml}
+    volumes:
+      # The current inventory, not the older copy inside the image
+      - ./agents/cve_triage/inventory:/app/inventory:ro
+    networks:
+      - agent-ops
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 384m
     cpus: 0.5
     logging:
       driver: json-file

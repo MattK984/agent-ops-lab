@@ -444,6 +444,30 @@ def test_a_piped_password_is_refused():
     assert p.stderr.startswith("refusing: no terminal") and SECRET not in p.stderr
 
 
+def test_compose_service_carries_no_secret():
+    services = yaml.safe_load((PLANT.parents[3] / "compose.yaml").read_text())[
+        "services"
+    ]
+    job, person = services["cve-triage"], services["cve-decide"]
+    assert person["environment"] == {
+        "LANGSMITH_TRACING": "false",
+        "PGUSER": "cve_risk_owner",
+        **{
+            k: job["environment"][k]
+            for k in ("HOME", "PGHOST", "PGPORT", "PGDATABASE", "CVE_INVENTORY")
+        },
+    }
+    assert person["entrypoint"] == ["python", "-m", "cve_triage.decide"]
+    assert (person["command"], person["profiles"]) == (["--help"], ["decide"])
+    assert (person["mem_limit"], person["cpus"]) == ("384m", 0.5)
+    for key in (
+        *("build", "image", "volumes", "networks", "depends_on", "logging"),
+        *("read_only", "tmpfs", "cap_drop", "security_opt"),
+    ):
+        assert person[key] == job[key], key
+    assert "ports" not in person and person["image"] == "agent-ops-cve-triage:local"
+
+
 # ---------------------------------------------------------------- explain
 
 
