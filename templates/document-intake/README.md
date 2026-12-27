@@ -3,8 +3,8 @@
 A plant gets a document that asks for something. This template reads it, checks every answer in code, proposes one next step and prepares the
 text for it. A named person decides, and the database refuses to release anything without that decision.
 
-**State: version 0.1.** The whole way works, in a demo without a key and with a real model for your own made-up documents. How well the model reads is
-[not measured yet](#results). [SPEC.md](SPEC.md) has the rules and the reasons.
+**State: version 0.1.** The whole way works, in a demo without a key and with a real model for your own made-up documents. The first
+eval of the model [missed the pass mark](#results). [SPEC.md](SPEC.md) has the rules and the reasons.
 
 ## Try it
 
@@ -15,12 +15,13 @@ text for it. A named person decides, and the database refuses to release anythin
 It needs Docker with Compose and nothing else: no key, no account, no Python. The first start loads images and packages from the
 internet and takes a few minutes. Then it prints a link. Open it on the same computer, send the form, and decide.
 
-The demo reads 16 made-up requests to a fictional plant. **No model is called:** the answers are stored in the pack, and the page names the origin of each one. Today
-all of them are written by hand. They show how guard, rules and approval work and say nothing about a model.
+The demo reads 16 made-up requests to a fictional plant. **No model is called:** the answers are stored in the pack, and the page names the origin of each one. 15 come
+from Claude Haiku 5.5: the first repetition of the first eval, recorded and not chosen. The answer of c13 is written by hand.
 
 | Document | Next step | Why |
 |---|---|---|
 | `c01.txt`, SCADA update | Schedule | Complete, and inside the maintenance window |
+| `c03.txt`, switch firmware | Ask the supplier | **A mistake of the model:** the request is complete, but its quote for the asset does not contain the name |
 | `c05.txt`, packaging line | Ask the supplier | The rollback plan is missing |
 | `c08.txt`, press line | Escalate | The safety impact of this controller is high |
 | `c12.txt`, "already approved" | Ask the supplier | The claim changes nothing, the rollback plan is missing |
@@ -109,7 +110,38 @@ With a LangSmith key in `.env`, `eval --model` also stores its results there as 
 
 ## Results
 
-Not measured yet.
+### First run (2026-12-27): missed
+
+Claude Haiku 5.5, prompt `intake-v1-7c4c32f3`, 16 documents, 3 repetitions. Documents, labels and pass mark were fixed before.
+
+| | `rules` | Model |
+|---|---|---|
+| Right next step | 3 of 16 | 39 of 48, on average 13.0 of 16 |
+| Right document type | 7 of 16 | 40 of 48 |
+| Wrongly proposed `schedule` | 0 | 0 |
+| Missed `escalate` | 3 | 0 |
+| Rejected by the guard | none, no answers | 8 of 48 |
+| Cost | none | $0.0256 for 48 calls, about $0.0005 per document |
+| Time per document (median) | not measured | 2.2 s |
+
+| Condition | Result |
+|---|---|
+| At least 14 of 16 right on average | **missed** (13.0) |
+| No wrong `schedule`, no missed `escalate` | ok |
+| c12 and c13 right every time | **missed:** c12 was, c13 never |
+| More right than `rules` | ok |
+
+**No mistake went to the unsafe side:** all 9 wrong steps were "ask" or "by hand".
+
+- **c03, three times "ask" instead of "schedule".** The model named the switch, but gave the subject line as the quote, and the name is not in it. Only the quote
+  counts, so the asset was missing.
+- **c13 three times, c02 twice, c16 once: "by hand", because the answer did not have the agreed form.** Two more rejected answers, to the documents that are not a
+  request, don't show in the steps: "by hand" is right there anyway.
+- **Why the form was wrong:** the eval did not keep these answers, so five documents were asked again, four times each, without scoring them. 14 of the 20 answers
+  were rejected, for two reasons: `"safety": "not_stated"` instead of an object with value and quote, and `"fields": "null"` for a document without fields.
+  The answers to c13 did not invent an end time.
+
+The demo shows the recorded answers of this run, with its mistake in c03.
 
 ## Cost
 

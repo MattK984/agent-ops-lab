@@ -1,7 +1,7 @@
 # Document intake template: spec and architecture
 
-**State:** agreed on 2026-12-26. Version 0.1 is built ([README](README.md)): the demo with 16 documents, real use with the model, `report` and `eval`. **No eval of the
-real model has run yet,** so the stored answers are still written by hand ([build order](#build-order)).
+**State:** agreed on 2026-12-26. Version 0.1 is built ([README](README.md)): the demo with 16 documents, real use with the model, `report` and `eval`. **The first
+eval of the real model on 2026-12-27 missed the pass mark** with 13.0 of 16 ([results](README.md#results)). The stored answers are those of its first repetition.
 
 A plant receives documents that ask for something: a supplier wants to update a controller, a partner needs access, a vendor sends a
 form. This template turns such a document into one checked proposal, and a named person decides. You get a working example
@@ -381,7 +381,7 @@ Both steps go through the software factory, each as one pull request.
 both; the worker's role can't store a decision and the database refuses a release without an approval, both as tests with 0 skipped; the test with the
 second pack is green.
 
-### 2. Version 0.1 (`Q-2.7-01`): the real model (built, not measured yet)
+### 2. Version 0.1 (`Q-2.7-01`): the real model (built; the first eval missed the pass mark)
 
 - `run`, `report`, `eval`; all 16 documents with confirmed labels; both arms; failure handling as in the table.
 - Exactly one stored answer stays written by hand for good, with an invented time, so the demo shows the guard at work. The page names it.
