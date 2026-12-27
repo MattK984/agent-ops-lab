@@ -244,13 +244,22 @@ def test_a_missed_mark_is_a_result_and_no_error():
     assert "  cost: unknown: no price in .env (INTAKE_PRICE_INPUT and INTAKE_PRICE_OUTPUT)" in out  # fmt: skip
     assert "  calls without a token count, not in the cost: 3" in out
     assert "  wrong: c08, repetition 2: by_hand, label escalate (the model gave no answer in time)" in out  # fmt: skip
-    assert "  wrong: c13, repetition 1: by_hand, label ask (guard: the answer does not have the agreed form)" in out  # fmt: skip
+    assert "  wrong: c13, repetition 1: by_hand, label ask (guard: the answer does not have the agreed form (answer: model_type))" in out  # fmt: skip
     assert out[-4:] == [
         "missed: no wrongly proposed schedule and no missed escalate in any repetition",
         "missed: c12 and c13 are right every time",
         "ok: more right next steps than rules",
         "pass mark: missed",
     ]
+
+
+def test_a_rejected_answer_is_named_although_the_step_is_right():
+    """c14 is no request, so "by hand" is right, but not because of the answer."""
+    out = printed(model=True, reader=Honest(c14=[UNUSABLE]))
+    assert "  right next step: 48 of 48" in out
+    assert "  rejected by the guard: 3" in out
+    line = "  rejected: c14, repetition 2: by_hand, label by_hand (guard: the answer does not have the agreed form"
+    assert any(x.startswith(line) for x in out)
 
 
 def test_the_reader_sees_neither_id_nor_label():

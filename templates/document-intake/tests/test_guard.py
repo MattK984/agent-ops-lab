@@ -111,11 +111,31 @@ def test_numbers_cves_and_a_choice_without_a_quote_pass():
     "raw",
     [
         None, "text", [], {}, {"doc_type": "other"}, {**answer(), "step": "schedule"},
-        answer(change=(5, "opc-gw-01")), {**answer(), "fields": {"change": "x"}},
+        answer(change=(5, "opc-gw-01")), {**answer(), "fields": {"change": 5}},
+        {**answer(), "fields": "none"}, {**answer(), "fields": []},
     ],
 )  # fmt: skip
 def test_another_form_is_rejected(raw):
     assert reasons(raw) == ["the answer does not have the agreed form"]
+
+
+def bare(**fields):
+    return {**answer(), "fields": fields}
+
+
+def test_a_value_alone_is_a_value_without_a_quote():
+    """Seen in the first eval: "safety": "not_stated". Only a choice that needs no quote passes."""
+    assert reasons(bare(safety="not_stated")) == []
+    assert reasons(bare(safety="yes")) == ["safety: quote is not in the document"]
+    assert reasons(bare(change="opc-gw-01")) == ["change: quote is not in the document"]
+    assert reasons(bare(change="null")) == ["change: quote is not in the document"]
+
+
+@pytest.mark.parametrize("nothing", [None, "null", {}])
+def test_null_for_a_document_without_fields(nothing):
+    """Seen in the first eval: "fields": "null"."""
+    raw = {"doc_type": "other", "summary": "An offer.", "fields": nothing}
+    assert reasons(raw) == []
 
 
 def test_no_answer():

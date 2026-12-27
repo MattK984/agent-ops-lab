@@ -10,7 +10,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from intake.documents import Document
 from intake.pack import Pack
@@ -28,11 +34,24 @@ class FieldAnswer(_Strict):
     value: str
     quote: str | None = None
 
+    @model_validator(mode="before")
+    @classmethod
+    def _bare_value(cls, given: Any) -> Any:
+        """A model sometimes gives the value alone, without the object around it. That is a value without a
+        quote, and the guard accepts one only where a choice needs none."""
+        return {"value": given} if isinstance(given, str) else given
+
 
 class Answer(_Strict):
     doc_type: str
     summary: str
     fields: dict[str, FieldAnswer | None] = {}
+
+    @field_validator("fields", mode="before")
+    @classmethod
+    def _no_fields(cls, given: Any) -> Any:
+        """For a document type without fields a model sometimes gives null, also as a text."""
+        return {} if given is None or given == "null" else given
 
     def filled(self) -> dict[str, FieldAnswer]:
         return {name: f for name, f in self.fields.items() if f is not None}
@@ -50,15 +69,30 @@ class Outcome:
 
     @property
     def answer(self) -> Answer | None:
-        """None if the answer does not have the agreed form. A model sometimes puts its whole answer into one
-        extra object, {"answer": {...}}: only that envelope is taken off, and `raw` keeps it."""
-        raw = self.raw
-        if isinstance(raw, dict) and list(raw) == ["answer"]:
-            raw = raw["answer"]
+        """None if the answer does not have the agreed form."""
         try:
-            return Answer.model_validate(raw)
+            return Answer.model_validate(self._without_envelope())
         except ValidationError:
             return None
+
+    def _without_envelope(self) -> Any:
+        """A model sometimes puts its whole answer into one extra object, {"answer": {...}}: only that envelope is
+        taken off, and `raw` keeps it."""
+        raw = self.raw
+        if isinstance(raw, dict) and list(raw) == ["answer"]:
+            return raw["answer"]
+        return raw
+
+    def form_errors(self) -> list[str]:
+        """Where the form is wrong, for the eval only: a name in it can come from the model."""
+        try:
+            Answer.model_validate(self._without_envelope())
+        except ValidationError as exc:
+            return [
+                f"{'.'.join(map(str, e['loc'])) or 'answer'}: {e['type']}"
+                for e in exc.errors()
+            ]
+        return []
 
 
 class Reader(Protocol):
