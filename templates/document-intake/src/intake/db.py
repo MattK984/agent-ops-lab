@@ -16,10 +16,12 @@ from psycopg.types.json import Jsonb
 
 from intake.dates import BERLIN
 from intake.documents import Refused
+from intake.mode import DEMO, Mode
 from intake.store import (
     APPROVE,
     Decision,
     History,
+    Measured,
     NewProposal,
     Proposal,
     RefusedDecision,
@@ -96,23 +98,23 @@ def connect() -> Any:
         raise psycopg.OperationalError("no connection to the database") from None
 
 
-def start(program: str) -> Connect:
+def start(program: str, mode: Mode) -> Connect:
     """Check the role once, then hand out connections. Every flaw stops the program."""
     if not os.getenv("PGUSER") or not os.getenv("PGPASSWORD"):
         raise SystemExit("error: no database credentials, start it with ./intake.sh")
     try:
         with connect() as conn:
-            require_least_privilege(conn, program)
+            require_least_privilege(conn, program, mode)
     except psycopg.OperationalError as exc:
         raise SystemExit(f"error: {exc}") from None
     return connect
 
 
-def require_least_privilege(conn: Any, program: str) -> str:
+def require_least_privilege(conn: Any, program: str, mode: Mode = DEMO) -> str:
     """Refuse the owner and any role with a right that this program must not have."""
     user, has_schema, *flags = conn.execute(PRIVILEGE_SQL).fetchone()
     if not has_schema:
-        raise SystemExit("error: the schema intake is missing, run ./intake.sh demo")
+        raise SystemExit(f"error: the schema intake is missing, run {mode.start}")
     bad = [name for name, on in zip(PRIVILEGE_FLAGS, flags) if on]
     for table, owns, insert, update, delete, truncate, trigger in conn.execute(
         TABLES_SQL
@@ -243,6 +245,15 @@ class PostgresWorkerStore(_Reads):
                 "(SELECT 1 FROM intake.decisions d WHERE d.proposal_id = p.id) ORDER BY id"
             ).fetchall()
         return [r[0] for r in rows]
+
+    def measured(self) -> list[Measured]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT p.next_step, p.guard_result, p.source, p.input_tokens, p.output_tokens, p.created_at, "
+                "d.verdict, d.decided_at FROM intake.proposals p "
+                "LEFT JOIN intake.decisions d ON d.proposal_id = p.id ORDER BY p.id"
+            ).fetchall()
+        return [Measured(*r) for r in rows]
 
     def history(self, proposal_id: int) -> History | None:
         shown = self.proposal(proposal_id)

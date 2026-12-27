@@ -13,18 +13,24 @@ import psycopg
 import pytest
 from psycopg.conninfo import conninfo_to_dict
 from support import (
+    ALL_DOCUMENTS,
+    DOCUMENTS,
     NOW,
     PACK,
     ROOT,
     FixedReader,
+    MadeReader,
     days,
     folder_with,
     run_folder,
     signed_in,
 )
+from test_report import EXPECTED, Rejected, decide_small_set, report
 
 from intake import audit, db
+from intake.answer import StoredAnswers
 from intake.decide import decide
+from intake.mode import DEMO, REAL
 from intake.store import APPROVE, REJECT, TAKE_OVER
 from intake.text import storable
 
@@ -135,7 +141,7 @@ def test_from_the_folder_to_the_audit(demo):
     demo.become("intake_worker")
     first = demo.worker.history(c01)
     assert first.proposal.intact and first.proposal.draft.encode() == download
-    text = audit.render(first)
+    text = audit.render(first, DEMO)
     for part in (
         f"Proposal {c01}\n",
         "  name: c01.txt\n",
@@ -154,7 +160,7 @@ def test_from_the_folder_to_the_audit(demo):
         "Refused decisions\n  none",
     ):
         assert part in text
-    second = audit.render(demo.worker.history(c05))
+    second = audit.render(demo.worker.history(c05), DEMO)
     assert (
         "  reject by Kim Muster" in second and "  reason: No rollback plan\n" in second
     )
@@ -183,7 +189,7 @@ def test_a_rejected_answer_is_stored(pg, tmp_path):
     run_folder(pg.worker, folder, FixedReader(storable(raw)))
     ((pid, summary, guard),) = pg.rows("SELECT id, answer->>'summary', guard_result FROM intake.proposals")  # fmt: skip
     assert (summary, guard) == ("Call 555.", "rejected")
-    assert "rejected by the guard, not shown on the page" in audit.render(pg.worker.history(pid))  # fmt: skip
+    assert "rejected by the guard, not shown on the page" in audit.render(pg.worker.history(pid), DEMO)  # fmt: skip
 
 
 def test_document_and_proposal_are_stored_together(pg):
@@ -208,7 +214,7 @@ def test_two_decisions_at_once(demo):
             return seen
 
     def click(store):
-        return decide(store, PACK, NOW, proposal_id=c01, proposal_hash=seen.hash, verdict=APPROVE, person="Kim")  # fmt: skip
+        return decide(store, PACK, NOW, mode=DEMO, proposal_id=c01, proposal_hash=seen.hash, verdict=APPROVE, person="Kim")  # fmt: skip
 
     assert click(demo.review).stored
     assert click(Late(demo.same_connection)).problem == "This proposal has been decided already."  # fmt: skip
@@ -217,8 +223,42 @@ def test_two_decisions_at_once(demo):
 
 
 def test_an_unknown_proposal_is_an_event_without_a_number(demo):
-    decide(demo.review, PACK, NOW, proposal_id=2**40, proposal_hash="", verdict="x", person="Kim")  # fmt: skip
+    decide(demo.review, PACK, NOW, mode=DEMO, proposal_id=2**40, proposal_hash="", verdict="x", person="Kim")  # fmt: skip
     assert demo.rows("SELECT proposal_id, verdict FROM intake.events") == [(None, "x")]
+
+
+def test_the_report_reads_the_same_from_postgres(pg, tmp_path):
+    """The same set and the same text as in test_report.py, there in memory."""
+    pg.become("intake_worker")
+    late = MadeReader({"c05.txt": "the model gave no answer in time"})
+    assert run_folder(pg.worker, DOCUMENTS, late, mode=REAL)[0] == 0
+    folder = folder_with(tmp_path / "in", {"x.txt": "Hello"})
+    run_folder(pg.worker, folder, Rejected(), mode=REAL)
+    pg.become("intake_review")
+    page = signed_in(pg.review, mode=REAL)
+    decide_small_set(page)
+    pg.become("intake_worker")
+    assert report(pg.worker) == EXPECTED
+    p = next(p for p in pg.review.proposals() if p.document_name == "c05.txt")
+    history = pg.worker.history(p.id)
+    assert history is not None
+    assert (history.prompt_version, history.input_tokens) == ("intake-v1-made", None)
+    assert "was called but gave no answer" in audit.render(history, REAL)
+
+
+def test_a_database_of_the_skeleton_goes_on(pg):
+    """Facts without anything new, stored before: the page shows them, and a decision still fits the hash."""
+    pg.become("intake_worker")
+    run_folder(pg.worker)
+    old = pg.rows("SELECT facts FROM intake.proposals")
+    assert not any({"note", "mode"} & set(facts) for (facts,) in old)
+    run_folder(pg.worker, ALL_DOCUMENTS, StoredAnswers.of(PACK))
+    pg.become("intake_review")
+    page = signed_in(pg.review)
+    text = page.client.get("/").text
+    assert "Waiting for a decision (16)" in text and "Made on purpose" in text
+    first = pg.review.proposals()[0]
+    assert page.decide(first.id, APPROVE).status_code == 303
 
 
 # ---------------------------------------------------------------- rights
@@ -351,16 +391,16 @@ def test_start_with_the_real_passwords(monkeypatch):
     monkeypatch.setenv("PGDATABASE", str(parts["dbname"]))
     monkeypatch.setenv("PGUSER", "intake_review")
     monkeypatch.setenv("PGPASSWORD", PASSWORDS["intake_review"])
-    with db.start(db.REVIEW)() as conn:
+    with db.start(db.REVIEW, DEMO)() as conn:
         assert conn.execute("SELECT current_user").fetchone() == ("intake_review",)
     with pytest.raises(SystemExit, match="INSERT on decisions"):
-        db.start(db.WORKER)
+        db.start(db.WORKER, DEMO)
     monkeypatch.setenv("PGPASSWORD", "wrong")
     with pytest.raises(SystemExit, match="^error: no connection to the database$"):
-        db.start(db.REVIEW)
+        db.start(db.REVIEW, DEMO)
     monkeypatch.delenv("PGPASSWORD")
     with pytest.raises(SystemExit, match="no database credentials"):
-        db.start(db.REVIEW)
+        db.start(db.REVIEW, DEMO)
 
 
 def test_the_schema_applied_twice_keeps_data_and_locks():

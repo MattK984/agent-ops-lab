@@ -1,0 +1,9 @@
+From: Auental Automation
+Subject: Clearer alarm texts
+Date: 2027-02-26
+
+The operators asked for clearer texts for the emergency stop alarms on scada-01. We would like to change 12 texts.
+Date: 2027-03-20 from 13:00 to 14:00
+Technician: Lea Beispiel, Auental Automation
+Siemens has released this way of changing texts for your version of WinCC.
+We export the old texts first and import them again if something is wrong.

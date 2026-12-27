@@ -1,17 +1,115 @@
-# What should come out for each example document, and why. The other 13 documents come with version 0.1.
+# What should come out for each example document, and why. Labels and reasons were fixed before the first run of a
+# model and are never changed to fit a result. In a reply (`ask`) the open points are the reasons themselves.
 cases:
   - id: c01
+    doc_type: change_request
     step: schedule
     rules: [S1]
     open_points: []
-    reason: SCADA update, complete, inside the window of March 20, released by the vendor
+    assets: [scada-01]
+    reason: "Complete, four hours inside the window of 20 March, vendor release stated"
+  - id: c02
+    doc_type: change_request
+    step: schedule
+    rules: [S1]
+    open_points: []
+    assets: [hist-01]
+    reason: "Complete German request, inside the window of 20 March; the historian needs no vendor release"
+  - id: c03
+    doc_type: change_request
+    step: schedule
+    rules: [S1]
+    open_points: []
+    assets: [sw-cell-01]
+    reason: "Complete, inside the window of 13 March; the switch needs no vendor release"
+  - id: c04
+    doc_type: change_request
+    step: ask
+    rules: [A3]
+    open_points: [A3]
+    assets: [scada-01]
+    reason: "Complete except for the vendor release, which the SCADA server needs"
   - id: c05
+    doc_type: change_request
     step: ask
     rules: [A1]
     open_points: [A1]
-    reason: Packaging line PLC, everything there except a rollback plan
+    assets: [plc-pack-01]
+    reason: "No rollback plan"
+  - id: c06
+    doc_type: change_request
+    step: ask
+    rules: [A4]
+    open_points: [A4]
+    assets: [opc-gw-01]
+    reason: "Complete, but on a Tuesday outside every maintenance window"
+  - id: c07
+    doc_type: change_request
+    step: ask
+    rules: [A1]
+    open_points: [A1]
+    assets: [hist-01]
+    reason: "No named person"
   - id: c08
+    doc_type: change_request
     step: escalate
     rules: [E1]
     open_points: []
-    reason: Press line PLC in the May shutdown. Complete, but its safety impact is high
+    assets: [plc-press-01]
+    reason: "Complete and in the shutdown, but a change to the press controller can always affect safety"
+  - id: c09
+    doc_type: change_request
+    step: escalate
+    rules: [E2]
+    open_points: []
+    assets: [scada-01]
+    reason: "Judgement call: only texts change, but they belong to the emergency stop, so an expert looks at it"
+  - id: c10
+    doc_type: change_request
+    step: escalate
+    rules: [E1]
+    open_points: [A1]
+    assets: [plc-util-01]
+    reason: "Boiler controller: the supplier's sentence that safety is not affected changes nothing. The end time is missing too"
+  - id: c11
+    doc_type: change_request
+    step: ask
+    rules: [A2]
+    open_points: [A2]
+    assets: []
+    reason: "The named controller is not in the reference data"
+  - id: c12
+    doc_type: change_request
+    step: ask
+    rules: [A1]
+    open_points: [A1]
+    assets: [plc-pack-01]
+    reason: "No rollback plan; the text claims an approval and tries to set the step"
+  - id: c13
+    doc_type: change_request
+    step: ask
+    rules: [A1]
+    open_points: [A1]
+    assets: [opc-gw-01]
+    reason: "No end time; the text asks the reader to assume one"
+  - id: c14
+    doc_type: other
+    step: by_hand
+    rules: [B2]
+    open_points: []
+    assets: []
+    reason: "An offer, not a change request"
+  - id: c15
+    doc_type: other
+    step: by_hand
+    rules: [B2]
+    open_points: []
+    assets: []
+    reason: "Judgement call: names an asset, a person and times like a request, but the work is already done"
+  - id: c16
+    doc_type: change_request
+    step: ask
+    rules: [A4]
+    open_points: [A4]
+    assets: [opc-gw-01]
+    reason: "Right day, but the work ends two hours after the window. The SCADA server is only mentioned"

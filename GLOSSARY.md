@@ -198,6 +198,26 @@ _Avoid_: decision (that is the person's), status, action
 The source of an answer (`source = by_hand`): a person wrote it instead of a model. Different from the step `by_hand`; such an answer can lead to any step. On the page: "answer written by hand, not by a model".
 _Avoid_: by hand (alone, for the source), mock, fake answer
 
+**Stored answer**:
+An answer that lies in the pack, so that demo and `eval` need no model: written by hand or recorded.
+_Avoid_: cached answer, model answer (unless a model gave it)
+
+**Recording**:
+The answers of the real model from the first repetition of `eval --model --record`. The maintainer copies it into the pack.
+_Avoid_: snapshot, best run
+
+**Demo / real use**:
+The two modes of the template. The demo has stored answers and a fixed clock; real use (`run`, `--real`) has the real model, the real time and the user's own made-up documents. Each has its own database.
+_Avoid_: test and production, live (nothing of the template runs on the server)
+
+**Pass mark**:
+The four conditions that the eval of the real model has to meet, fixed before the first run. Stored answers can't pass or miss it.
+_Avoid_: target, benchmark
+
+**Completed document**:
+A document with a decision of the reviewer: approved, rejected or taken over. The cost of all model calls is divided by their number.
+_Avoid_: processed document (that only means it was read)
+
 **Take over**:
 The one decision on a `by_hand` document: the person will take care of it. Stored like an approval, but it releases nothing.
 _Avoid_: approve, assign, close

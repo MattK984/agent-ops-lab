@@ -3,8 +3,10 @@
 #
 #   - own project, volume and networks, so it never touches other containers
 #   - only the page is published, and only on 127.0.0.1
-#   - no key and no model anywhere
+#   - no key and no model anywhere, except in `eval-model`, which only `./intake.sh eval --model` starts
 #   - no restart policy: after a reboot nothing comes back by itself
+#
+# Alone this file is the demo. Real use (./intake.sh run) adds compose.real.yaml and its own project name.
 
 name: document-intake-demo
 
@@ -25,6 +27,8 @@ x-program: &program
   logging: *logging
 
 x-program-env: &program-env
+  # demo or real; without it no program starts
+  INTAKE_MODE: demo
   # The pack: the one place that names it
   INTAKE_PACK: /app/packs/change_request
   # What the rules take as "now" (Europe/Berlin), so the examples never go out of date
@@ -89,6 +93,49 @@ services:
       PGUSER: intake_worker
       PGPASSWORD: ${INTAKE_WORKER_PASSWORD:-}
     networks: [internal]
+    mem_limit: 384m
+
+  # Prints the history of one proposal and the report. Same database role as the worker, never a key or a way out
+  history:
+    <<: *program
+    pull_policy: never
+    command: ["python", "-m", "intake.report"]
+    environment:
+      <<: *program-env
+      PGUSER: intake_worker
+      PGPASSWORD: ${INTAKE_WORKER_PASSWORD:-}
+    networks: [internal]
+    mem_limit: 256m
+
+  # Scores the example documents. Runs in a project of its own that has no volume and no network, so nothing is
+  # left behind. Pack and clock are those of the demo
+  eval:
+    <<: *program
+    profiles: [eval]
+    image: document-intake-eval:local
+    build: .
+    command: ["python", "-m", "intake.evaluate"]
+    environment:
+      <<: *program-env
+    network_mode: none
+    mem_limit: 384m
+
+  # The same with the real model. `bridge` is the network that every Docker has, so none is created
+  eval-model:
+    <<: *program
+    profiles: [eval]
+    image: document-intake-eval:local
+    pull_policy: never
+    command: ["python", "-m", "intake.evaluate", "--model"]
+    environment:
+      <<: *program-env
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      INTAKE_MODEL: ${INTAKE_MODEL:-}
+      INTAKE_PRICE_INPUT: ${INTAKE_PRICE_INPUT:-}
+      INTAKE_PRICE_OUTPUT: ${INTAKE_PRICE_OUTPUT:-}
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-}
+    network_mode: bridge
     mem_limit: 384m
 
   # The review page

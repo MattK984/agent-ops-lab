@@ -4,8 +4,11 @@ version = "0.0.1"
 description = "Document intake template: read -> guard -> one next step -> a named person decides"
 requires-python = ">=3.12"
 dependencies = [
+    "anthropic>=1",
     "jinja2>=3.1",
+    "langchain-anthropic>=1.0",
     "langgraph>=0.6",
+    "langsmith>=0.4",
     "psycopg[binary]>=3.2",
     "pydantic>=2.7",
     "pyyaml>=6.0",

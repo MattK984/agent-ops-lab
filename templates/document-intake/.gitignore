@@ -1,3 +1,8 @@
-# passwords of the demo
+# passwords of demo and real use, recorded answers
 .intake/
+# settings with a key, and your own documents. Listed here too, because this folder can be moved out of its repo
+.env
+.env.*
+!.env.example
+inbox/
 .venv/

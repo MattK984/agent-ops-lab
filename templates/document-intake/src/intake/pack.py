@@ -125,6 +125,26 @@ class Group:
     open_points: bool = False  # also listed if an earlier group has set the step
 
 
+@dataclass(frozen=True)
+class Scoring:
+    """What the eval has to know about this pack. The cases are in `cases.yaml`: id (the name of the document
+    without its ending), document type and step. All of it is fixed before the first run of a model."""
+
+    # The baseline without a model: a document with one of the words is of the type `word_type` and gets the
+    # step `word_step`; every other document is of the type `other_type` and goes to a person
+    words: tuple[str, ...]
+    word_type: str
+    word_step: str
+    other_type: str
+    never_wrong: (
+        str  # the step that may not be proposed for a document with another label
+    )
+    never_missed: str  # the step that may not be missed
+    always_right: tuple[str, ...]  # ids that have to be right in every repetition
+    min_right: int  # right steps on average over the repetitions
+    dataset: str  # the name in LangSmith, if somebody stores the results there
+
+
 # A string becomes one line, a list one line per item
 DraftValues = Mapping[str, str | list[str]]
 
@@ -140,6 +160,7 @@ class Pack:
     look_up: Callable[[str, Mapping[str, Value]], tuple[Entry, ...]]
     draft_values: Callable[[Case, Result], DraftValues]
     entries_label: str = "Reference data"
+    scoring: Scoring | None = None  # only for the eval
     templates: dict[str, str] = field(default_factory=dict)  # filled by load_pack
 
     def fields_of(self, document_type: str | None) -> tuple[Field, ...]:
@@ -156,7 +177,10 @@ def problems(pack: Pack) -> list[str]:
     """What a person who writes a pack can get wrong."""
     out = []
     steps = {s.name for s in pack.steps}
-    all_fields = {f.name: f for t in pack.document_types for f in t.fields}
+    every = [f for t in pack.document_types for f in t.fields]
+    all_fields = {f.name: f for f in every}
+    for name in sorted({f.name for f in every if f != all_fields[f.name]}):
+        out.append(f"field {name}: two document types describe it differently")
     if BY_HAND in steps:
         out.append(f"{BY_HAND} belongs to the engine and can't be a step of the pack")
     for f in all_fields.values():
@@ -178,6 +202,14 @@ def problems(pack: Pack) -> list[str]:
     for g in pack.groups:
         if g.step not in steps | {BY_HAND}:
             out.append(f"a group names the unknown step {g.step}")
+    if scoring := pack.scoring:
+        types = {t.name for t in pack.document_types}
+        for step in (scoring.word_step, scoring.never_wrong, scoring.never_missed):
+            if step not in steps:
+                out.append(f"the scoring names the unknown step {step}")
+        for name in (scoring.word_type, scoring.other_type):
+            if name not in types:
+                out.append(f"the scoring names the unknown document type {name}")
     return out
 
 

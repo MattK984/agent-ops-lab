@@ -1,0 +1,7 @@
+From: Kelvaro Instruments
+Subject: New data points in the historian
+Date: 2027-02-25
+
+Kelvaro Instruments asks for a change on hist-01: we want to add 24 data points for the new flow meters.
+One of our technicians will be on site on 2027-03-20 from 13:00 to 15:00.
+If the values are wrong, the technician deletes the new data points. The existing ones are not touched.

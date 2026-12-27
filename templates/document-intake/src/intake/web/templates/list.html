@@ -18,6 +18,9 @@
 <li>{{ h.text | visible }} <span class="rule">{{ h.rule }}</span></li>
 {% endfor %}
 </ul>
+{% if c.note %}
+<p class="note">{{ c.note | visible }}</p>
+{% endif %}
 <p class="soft">Proposal {{ c.p.id }}, {{ c.source }}</p>
 </li>
 {% endmacro %}

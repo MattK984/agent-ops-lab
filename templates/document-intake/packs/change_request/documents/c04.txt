@@ -1,0 +1,7 @@
+From: Auental Automation
+Subject: Windows updates on the SCADA server
+Date: 2027-02-24
+
+Please schedule the installation of the February updates for Windows Server on scada-01.
+Paul Muster from Auental Automation will do the work on 2027-04-17 from 08:00 to 11:00.
+We create a snapshot before we start and go back to it if WinCC does not run properly afterwards.

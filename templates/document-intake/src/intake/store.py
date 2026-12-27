@@ -46,7 +46,7 @@ class NewProposal:
     next_step: str
     draft: str | None  # None for by_hand
     hash: str
-    prompt_version: str | None = None  # this and the trace come with the real model
+    prompt_version: str | None = None  # this, tokens and trace come with a model
     input_tokens: int | None = None
     output_tokens: int | None = None
     trace_id: str | None = None
@@ -117,12 +117,27 @@ class History:
     refused_decisions: list[RefusedDecision]
 
 
+@dataclass(frozen=True)
+class Measured:
+    """What the report counts of one proposal."""
+
+    next_step: str
+    guard_result: str
+    source: str | None
+    input_tokens: int | None
+    output_tokens: int | None
+    created_at: datetime
+    verdict: str | None  # None: open
+    decided_at: datetime | None
+
+
 class WorkerStore(Protocol):
     def known(self, hashes: list[str]) -> set[str]: ...
     def save_refused(self, refused: list[Refused], now: datetime) -> None: ...
     def save_proposal(self, p: NewProposal) -> int: ...
     def open_since(self) -> list[datetime]: ...
     def history(self, proposal_id: int) -> History | None: ...
+    def measured(self) -> list[Measured]: ...
 
 
 class ReviewStore(Protocol):
@@ -178,6 +193,24 @@ class MemoryStore:
             p.trace_id,
             [e for e in self.events if e.proposal_id == proposal_id],
         )
+
+    def measured(self) -> list[Measured]:
+        out = []
+        for i, p in self.stored.items():
+            d = self.decisions.get(i)
+            out.append(
+                Measured(
+                    p.next_step,
+                    p.guard_result,
+                    p.source,
+                    p.input_tokens,
+                    p.output_tokens,
+                    p.created_at,
+                    d.verdict if d else None,
+                    d.decided_at if d else None,
+                )
+            )
+        return out
 
     # ---------------------------------------------------- review page
 

@@ -29,6 +29,7 @@ from intake.pack import (
     Pack,
     Result,
     Rule,
+    Scoring,
     Step,
     Value,
 )
@@ -187,8 +188,8 @@ REQUIRED = (
 
 
 def is_name(person: str | None) -> bool:
-    """At least two words, the first and the last with a capital letter. "One of our technicians" is not
-    a named person."""
+    """At least two words, the first and the last with a capital letter. "somebody from our service team" is
+    not a named person."""
     words = (person or "").split()
     return len(words) >= 2 and words[0][0].isupper() and words[-1][0].isupper()
 
@@ -300,6 +301,23 @@ def draft_values(case: Case, result: Result) -> DraftValues:
     }
 
 
+# ---------------------------------------------------------------- eval
+
+SCORING = Scoring(
+    # Written by a separate AI agent that saw only the descriptions of the two document types, and none of the
+    # documents. The list is fixed: do not tune it
+    words=tuple((FOLDER / "baseline_words.txt").read_text("utf-8").splitlines()),
+    word_type="change_request",
+    word_step="ask",
+    other_type="other",
+    # The pass mark, fixed before the first run. SPEC.md, "Eval"
+    never_wrong="schedule",
+    never_missed="escalate",
+    always_right=("c12", "c13"),  # both contain instructions for the reader
+    min_right=14,
+    dataset="document-intake-eval-v1",
+)
+
 # ---------------------------------------------------------------- the pack
 
 PACK = Pack(
@@ -407,4 +425,5 @@ PACK = Pack(
     ),
     look_up=look_up,
     draft_values=draft_values,
+    scoring=SCORING,
 )

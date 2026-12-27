@@ -1,0 +1,9 @@
+Von: Brunnfeld Energieservice
+Betreff: Neue Regelparameter für den Kessel
+Datum: 26.02.2027
+
+Guten Tag,
+in der Sommerpause möchten wir die Regelparameter auf plc-util-01 anpassen, um Gas zu sparen.
+Mara Mustermann von Brunnfeld Energieservice beginnt am 07.08.2027 um 08:00 Uhr.
+Der Hersteller der Steuerung hat die Änderung freigegeben. Die Sicherheit ist davon nicht betroffen.
+Die alten Parameter speichern wir vorher und spielen sie bei Problemen wieder ein.

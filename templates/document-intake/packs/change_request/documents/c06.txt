@@ -1,0 +1,8 @@
+Von: Auental Automation
+Betreff: Update des OPC-Gateways
+Datum: 25.02.2027
+
+Sehr geehrte Damen und Herren,
+wir möchten KEPServerEX auf opc-gw-01 auf die aktuelle Version bringen.
+Unser Techniker Paul Muster kommt dafür am 16.03.2027 von 10:00 bis 12:00 Uhr zu Ihnen.
+Vor dem Update sichern wir das Projekt. Bei Fehlern installieren wir die alte Version neu und laden die Sicherung.

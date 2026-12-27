@@ -1,0 +1,8 @@
+From: Tannau Packaging Machines
+Subject: Update of the palletizer
+Date: 2027-02-26
+
+We ask for a slot to update the program of the palletizer controller plc-pal-07.
+Tim Beispielmann from Tannau Packaging Machines can do it on 2027-03-13 from 11:00 to 13:00.
+We have released the new program for this machine as its manufacturer.
+The old program stays on our service laptop, and we load it again if the palletizer does not run as before.

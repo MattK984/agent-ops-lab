@@ -5,6 +5,7 @@ from datetime import datetime
 import pytest
 import yaml
 from support import (
+    ALL_DOCUMENTS,
     CLOCK,
     DOCUMENTS,
     PACK,
@@ -60,23 +61,29 @@ def step_and_rules(**changes):
     )
 
 
-def test_the_three_documents_get_their_labels():
+def test_the_fixed_answers_give_the_labels():
     store = MemoryStore()
-    run_folder(store)
-    labels = yaml.safe_load((PACK.folder / "cases.yaml").read_text("utf-8"))["cases"]
+    run_folder(store, ALL_DOCUMENTS)
+    cases = yaml.safe_load((PACK.folder / "cases.yaml").read_text("utf-8"))["cases"]
+    assert [c["id"] for c in cases] == [f"c{n:02}" for n in range(1, 17)]
+    labels = [c for c in cases if c["id"] != "c13"]  # its answer is wrong on purpose
+    by_name = {p.document_name.removesuffix(".txt"): p for p in store.proposals()}
+    found = [by_name[c["id"]] for c in labels]
     assert [
         (
             p.document_name.removesuffix(".txt"),
+            p.facts["doc_type"],
             p.next_step,
             [h["rule"] for h in p.facts["hits"]],
+            [e["id"] for e in p.facts["entries"] if e["counts"]],
         )
-        for p in store.proposals()
-    ] == [(c["id"], c["step"], c["rules"]) for c in labels]
+        for p in found
+    ] == [(c["id"], c["doc_type"], c["step"], c["rules"], c["assets"]) for c in labels]
     # the open points: in a reply they are the reasons themselves
-    for p, c in zip(store.proposals(), labels):
+    for p, c in zip(found, labels):
         later = [h["rule"] for h in p.facts["open_points"]]
         assert (later or [r for r in c["rules"] if r[0] == "A"]) == c["open_points"]
-    c05 = store.proposals()[1]
+    c05 = by_name["c05"]
     assert c05.facts["hits"] == [
         {
             "rule": "A1",

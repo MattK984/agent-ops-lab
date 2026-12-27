@@ -88,7 +88,13 @@ def read_folder(folder: Path) -> Folder:
         raise SystemExit(f"error: the documents folder {folder} does not exist")
     found = Folder()
     seen: dict[str, str] = {}  # hash -> name
-    for path in sorted(folder.iterdir(), key=lambda p: p.name):
+    try:
+        paths = sorted(folder.iterdir(), key=lambda p: p.name)
+    except OSError:
+        raise SystemExit(
+            f"error: the documents folder {folder} can't be read"
+        ) from None
+    for path in paths:
         if path.name.startswith("."):
             continue
         try:
