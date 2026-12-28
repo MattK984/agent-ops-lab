@@ -146,6 +146,7 @@ export const CASES: SeedRow[] = [
     },
   },
   { t: "notifications", r: { id: 2, kind: "daily", ref_ids: [2], status: "pending", filename: "f.md", document: LEAKS.document, caption: "Not sent yet" } },
+  { t: "notifications", r: { id: 3, kind: "watch", ref_ids: [1], status: "sent", message_id: 2, sent_at: at(12), filename: "f.md", document: LEAKS.document, caption: "Weekly watch" } },
 ];
 
 /** A quiet bank: no P1, nothing bundled, no message. */

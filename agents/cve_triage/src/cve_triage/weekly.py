@@ -407,7 +407,6 @@ def main() -> None:
 
     from cve_triage import notify
     from cve_triage.db import (
-        mark_digest_delivered,
         require_agent_credentials,
         require_least_privilege,
     )
@@ -443,7 +442,7 @@ def main() -> None:
                 notifier,
                 lambda i: mark_delivered(conn, i),
                 outbox=notify.PostgresOutbox(conn),
-                marks={"daily": lambda i: mark_digest_delivered(conn, i)},
+                marks=notify.delivered_marks(conn),
                 inventory=inventory,
             )
         else:

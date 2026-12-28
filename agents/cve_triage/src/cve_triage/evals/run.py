@@ -41,6 +41,7 @@ import os
 import sys
 import time
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -59,6 +60,7 @@ from cve_triage.assess import (
 from cve_triage.evals.cases import (
     SETS,
     UNKNOWN_COMMIT,
+    EvalSet,
     add_set_option,
     load_frozen,
     rebuild_candidate,
@@ -300,7 +302,21 @@ def format_summary(arm: str, model: str, scores: dict[str, Any]) -> str:
     )
 
 
-def run_experiment(
+@dataclass(frozen=True)
+class Experiment:
+    """One finished experiment: its LangSmith name, the summary scores, and the output of every answer."""
+
+    name: str | None
+    scores: dict[str, Any]
+    outputs: list[dict[str, Any]]
+
+
+def run_experiment(arm: str, target: Target, **settings: Any) -> dict[str, Any]:
+    """The summary scores over all runs; `settings` as in record_experiment."""
+    return record_experiment(arm, target, **settings).scores
+
+
+def record_experiment(
     arm: str,
     target: Target,
     *,
@@ -314,8 +330,8 @@ def run_experiment(
     evaluate: Callable[..., Any] | None = None,
     extra_metadata: dict[str, Any] | None = None,
     profile: Profile = BANK,
-) -> dict[str, Any]:
-    """Run the arm as a LangSmith experiment; returns the summary scores over all runs."""
+) -> Experiment:
+    """Run the arm as a LangSmith experiment."""
     from langsmith import evaluate as langsmith_evaluate
 
     run_eval: Callable[..., Any] = evaluate or langsmith_evaluate
@@ -346,7 +362,7 @@ def run_experiment(
     scores: dict[str, Any] = summary_scores(outputs, labels, tags)
     if plant:
         scores[WINDOW_SUMMARY_KEY] = window_violation_count(outputs)
-    return scores
+    return Experiment(getattr(results, "experiment_name", None), scores, outputs)
 
 
 def _float_env(name: str) -> float | None:
@@ -365,6 +381,51 @@ def recall_settings(
         )
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
+
+
+@dataclass(frozen=True)
+class PreparedArm:
+    target: Target
+    model: str
+    metadata: dict[str, Any]
+
+
+def prepare_arm(
+    arm: str,
+    eval_set: EvalSet,
+    approvals: Iterable[ApprovalKey] = (),
+    approvals_file: str = "none",
+) -> PreparedArm:
+    """The arm with the job's settings (provider, model, prices, recall) and the metadata that names them."""
+    tiers, order = recall_settings()
+    approvals = list(approvals)
+    assessor = None
+    if arm != RULES:
+        assessor = (
+            build_assessor()
+            if eval_set.profile is BANK
+            else build_assessor(profile=eval_set.profile)
+        )
+    target = make_target(
+        arm,
+        assessor,
+        price_in=_float_env("TRIAGE_PRICE_IN_PER_MTOK"),
+        price_out=_float_env("TRIAGE_PRICE_OUT_PER_MTOK"),
+        tiers=tiers,
+        order=order,
+        approvals=approvals,
+        profile=eval_set.profile,
+    )
+    return PreparedArm(
+        target,
+        assessor.model if assessor is not None else RULES,
+        {
+            "recall_tiers": ",".join(tiers),
+            "recall_order": order,
+            "approvals_file": approvals_file,
+            "approvals_count": len(approvals),
+        },
+    )
 
 
 def main(
@@ -395,7 +456,6 @@ def main(
         # stop here, before any LangSmith or model call, when the set is not frozen yet
         load_frozen(eval_set.frozen_file, eval_set.freeze_command)
 
-    tiers, order = recall_settings()
     approvals = load_approvals(args.approvals) if args.approvals else []
     unmatched = unmatched_approvals(approvals, load_frozen()) if approvals else []
     if unmatched:
@@ -404,24 +464,12 @@ def main(
             "match no frozen recalled row",
             file=err,
         )
-    assessor = None
-    if args.arm != RULES:
-        assessor = (
-            build_assessor()
-            if eval_set.profile is BANK
-            else build_assessor(profile=eval_set.profile)
-        )
-    target = make_target(
+    prepared = prepare_arm(
         args.arm,
-        assessor,
-        price_in=_float_env("TRIAGE_PRICE_IN_PER_MTOK"),
-        price_out=_float_env("TRIAGE_PRICE_OUT_PER_MTOK"),
-        tiers=tiers,
-        order=order,
-        approvals=approvals,
-        profile=eval_set.profile,
+        eval_set,
+        approvals,
+        args.approvals.name if args.approvals else "none",
     )
-    model = assessor.model if assessor is not None else RULES
 
     if client is None:
         from langsmith import Client
@@ -429,23 +477,18 @@ def main(
         client = Client()
     scores = run_experiment(
         args.arm,
-        target,
+        prepared.target,
         client=client,
         dataset=args.dataset or eval_set.dataset,
         dataset_tag=args.dataset_tag,
-        model=model,
+        model=prepared.model,
         git_commit=args.git_commit,
         repetitions=args.repetitions,
         max_concurrency=args.max_concurrency,
-        extra_metadata={
-            "recall_tiers": ",".join(tiers),
-            "recall_order": order,
-            "approvals_file": args.approvals.name if args.approvals else "none",
-            "approvals_count": len(approvals),
-        },
+        extra_metadata=prepared.metadata,
         profile=eval_set.profile,
     )
-    print(format_summary(args.arm, model, scores), file=out)
+    print(format_summary(args.arm, prepared.model, scores), file=out)
 
 
 if __name__ == "__main__":

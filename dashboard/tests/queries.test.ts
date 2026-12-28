@@ -103,6 +103,16 @@ describe("special cases", () => {
     for (const leak of Object.values(LEAKS)) expect(all).not.toContain(leak);
   });
 
+  test("the last message is the last CVE message, not a newer watch report", async () => {
+    const newest = await db.query<{ kind: string }>(
+      "SELECT kind FROM cve.notifications WHERE status = 'sent' ORDER BY sent_at DESC LIMIT 1",
+    );
+    expect(newest).toEqual([{ kind: "watch" }]);
+    const message = await q.lastMessage(db);
+    expect(message?.runIds).toEqual([1]);
+    expect(message?.caption).toContain("Old &amp; sent");
+  });
+
   test("a rejected answer leaves neither priority nor text", async () => {
     expect(await q.findingDetail(db, "CVE-2026-1005", "opc-gw-01")).toMatchObject({
       modelPriority: null, rationale: null, action: null, guardReasons: ["invalid priority", "rule priority P2 stands"],

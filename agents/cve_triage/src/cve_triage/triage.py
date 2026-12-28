@@ -809,8 +809,6 @@ def main() -> None:
                 deferred_error = f"{type(exc).__name__}: {exc}"[:500]
         if notifier is not None:
             # Q-2.1-09: stored in cve.notifications first; older pending ones are resent before it
-            from cve_triage import weekly
-
             delivery = notify.deliver_daily(
                 summary,
                 summary.get("digest", ""),
@@ -819,10 +817,7 @@ def main() -> None:
                 store.mark_digest_delivered,
                 deferred=deferred,
                 outbox=notify.PostgresOutbox(store.conn),
-                marks={
-                    "daily": store.mark_digest_delivered,
-                    "weekly": lambda i: weekly.mark_delivered(store.conn, i),
-                },
+                marks=notify.delivered_marks(store.conn),
             )
     finally:
         store.close()

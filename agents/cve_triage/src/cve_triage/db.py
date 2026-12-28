@@ -274,6 +274,16 @@ def mark_digest_delivered(conn: Any, run_id: int) -> None:
         )
 
 
+def mark_watch_delivered(conn: Any, report_id: int) -> None:
+    """Set cve.watch_reports.delivered_at (migration 009). Only a notification of the kind `watch` leads
+    here, so a job on a database without that table never touches it."""
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            "UPDATE cve.watch_reports SET delivered_at = now() WHERE id = %s AND delivered_at IS NULL",
+            (report_id,),
+        )
+
+
 ANALYSIS_COLUMNS = (
     "run_id",
     "cve_id",

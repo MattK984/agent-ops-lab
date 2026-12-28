@@ -266,11 +266,13 @@ export interface SentMessage {
   runIds: number[];
 }
 
+/** The last CVE message. The weekly watch report goes through the same table and is not one. */
 export async function lastMessage(db: Db): Promise<SentMessage | null> {
   const rows = await db.query<SentMessage>(
     `SELECT caption, sent_at AS "sentAt",
             CASE WHEN kind = 'daily' THEN to_jsonb(ref_ids) ELSE '[]' END AS "runIds"
-       FROM cve.notifications WHERE status = 'sent' ORDER BY sent_at DESC NULLS LAST, id DESC LIMIT 1`,
+       FROM cve.notifications WHERE status = 'sent' AND kind IN ('daily', 'weekly')
+      ORDER BY sent_at DESC NULLS LAST, id DESC LIMIT 1`,
   );
   return rows[0] ?? null;
 }
