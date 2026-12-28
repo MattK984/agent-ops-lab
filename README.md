@@ -131,7 +131,7 @@ The split matters: **code decides *whether* a machine is affected; the model onl
 |---|---|
 | Who approved it? | The agent takes no actions: it writes analyses and digests on the host and sends notifications to the operator's own Telegram chat in a fixed format, with no effect on other systems. Notifications need no approval; actions do. The [document triage](#automation-3-document-triage-with-human-approval) has that approval step: a named person taps, the database refuses a release without it, and `doc_triage.audit` prints who approved what, and when. Priorities can only be lowered one level, and only by citing a compensating control listed for that host; otherwise the guard restores the rule priority. A CVE in CISA KEV is never lowered |
 | What happened? | Every run, match and analysis is in Postgres with model, prompt version, guard result and evidence. `cve.analyses` is append-only twice: no UPDATE/DELETE grant for the agent role **and** a trigger. Every run is traced in LangSmith |
-| Does it still work? | Offline test suite plus Postgres tests as owner and as the least-privilege role. Hand-check of proposed cases agreed 6/6. Two fixed eval sets (bank: 22 analyst-labelled cases plus 4 synthetic injection and recall-trust cases; plant: 8 analyst-labelled cases) with an offline harness that scores the rule priority and the model, with and without recall, on the same frozen inputs ([evals](docs/cve-triage/evals.md)); CI runs the lint, typecheck, offline, Postgres and shell suites on every pull request and push to `main`, and of the eval only checks the `rules` arm against its pinned v1 numbers (the model arms are run by hand) |
+| Does it still work? | Offline test suite plus Postgres tests as owner and as the least-privilege role. Hand-check of proposed cases agreed 6/6. Two fixed eval sets (bank: 22 analyst-labelled cases plus 4 synthetic injection and recall-trust cases; plant: 8 analyst-labelled cases) with an offline harness that scores the rule priority and the model, with and without recall, on the same frozen inputs ([evals](docs/cve-triage/evals.md)); CI runs the lint, typecheck, offline, Postgres and shell suites on every pull request and push to `main`, and of the eval only checks the `rules` arm against its pinned v1 numbers (the model arms are run by hand; the arm that runs in production also runs every week in the [watch](docs/watch.md), against committed limits) |
 | What does it cost? | Tokens per run are stored on `cve.runs`; with a price set in `.env`, cost in USD too. Hard cap of 40 model calls per run, most urgent first |
 
 ### What leaves the host
@@ -140,8 +140,10 @@ The split matters: **code decides *whether* a machine is affected; the model onl
 |---|---|
 | NVD | The query only (time window, paging, API key); no host data in a daily run. A baseline scan also sends the inventory's product names (vendor and product, no versions, no host ids) |
 | Model provider (Anthropic or OpenAI, one at a time) | One pair per call: host id, role, zone, criticality, data class, owner, compensating controls, patch window; for a plant also Purdue level, security zone, conduit, safety impact and vendor approval; the affected software with its installed version; the rule priority and its reason; CVE facts, with the NVD description and KEV required action marked as untrusted feed text; recalled analyses of the trust tiers `source` and `approved` ([trust](docs/cve-triage/trust.md)) |
-| LangSmith (EU endpoint by default) | When tracing is on: the same prompts and outputs, plus the inputs and outputs of each graph step (matches, selected pairs with their host facts, analyses, run digest) and run metadata, including the estate's name and sector. When the eval commands run, whatever the tracing setting: the eval datasets `cve-triage-eval-v1` and `cve-triage-plant-eval-v1` (frozen model inputs and analyst labels) and each eval experiment with its outputs and scores |
-| Telegram | P1 rows and run counts, the run digest and weekly digest files (with the estate's name), failure alerts |
+| LangSmith (EU endpoint by default) | When tracing is on: the same prompts and outputs, plus the inputs and outputs of each graph step (matches, selected pairs with their host facts, analyses, run digest) and run metadata, including the estate's name and sector. When an eval runs (by hand, or every Monday in the weekly watch), whatever the tracing setting: the eval datasets `cve-triage-eval-v1` and `cve-triage-plant-eval-v1` (frozen model inputs and analyst labels) and each eval experiment with its outputs and scores |
+| Telegram | P1 rows and run counts, the run digest and weekly digest files (with the estate's name), failure alerts, the weekly watch report with its file (blocked hosts included) |
+
+Nothing goes to GitHub: the watch report only carries a link that opens a filled-in issue in the reader's browser, and there is no GitHub token on the server.
 
 The news digest sends public feed text only: [what leaves the host](docs/news-digest/README.md#what-leaves-the-host). The document triage sends the full text of each new document: [what leaves the host](docs/doc-triage/README.md#what-leaves-the-host).
 
@@ -154,7 +156,7 @@ The news digest sends public feed text only: [what leaves the host](docs/news-di
 
 ### Delivery
 
-After the daily run, a P1 alert goes to the operator's Telegram chat when there are new or changed P1s; every Monday at 07:00 Europe/Berlin the weekly digest follows. Both are stored before they are sent, so a failed send is resent later. The kill switch `AGENT_OPS_SCHEDULE` stops all scheduled jobs. Triggers, contents, recoverable delivery and exit codes: [scheduling](docs/cve-triage/scheduling.md).
+After the daily run, a P1 alert goes to the operator's Telegram chat when there are new or changed P1s; every Monday at 07:00 Europe/Berlin the weekly digest follows, and at 08:00 the [weekly watch report](docs/watch.md): "nothing to do", or what went wrong in the unattended jobs. All are stored before they are sent, so a failed send is resent later. The kill switch `AGENT_OPS_SCHEDULE` stops all scheduled jobs. Triggers, contents, recoverable delivery and exit codes: [scheduling](docs/cve-triage/scheduling.md).
 
 ### Results from the first real runs (bank estate, Nov 2026)
 
@@ -238,11 +240,12 @@ The same model also answers questions about private notes, fully offline: 8 of 1
 | `db/init/001_cve_memory.sql` | Schema `cve`: runs, CVE cache, deterministic matches, append-only analyses with embeddings, digests |
 | `db/migrations/002_cve_agent_role.sql` | Least-privilege role `cve_agent`: SELECT/INSERT, UPDATE only on run bookkeeping, no DELETE/TRUNCATE/DDL |
 | `db/migrations/003_weekly_digests.sql` | Table `cve.weekly_digests`: every weekly digest with its stats; the agent role may insert and set `delivered_at` only |
-| `db/migrations/004_notifications.sql` | Table `cve.notifications`: every P1 alert and weekly digest, stored before it is sent, with its delivery state (pending, sent, given up) |
+| `db/migrations/004_notifications.sql` | Table `cve.notifications`: every P1 alert, weekly digest and watch report, stored before it is sent, with its delivery state (pending, sent, given up) |
 | `db/migrations/005_finding_state.sql` | Current-finding state: append-only `cve.finding_events` (retired / reopened pairs), `cve.findings_as_of(as_of)` and the view `cve.current_findings`; the agent role may insert and read events only ([current-state.md](docs/cve-triage/current-state.md)) |
 | `db/migrations/006_decisions.sql` | Risk-acceptance decisions: `decision` events in `cve.finding_events` (actor, rationale, end date; never change open/retired), named checks that keep event kinds apart, the view `cve.current_decisions` ([decisions.md](docs/cve-triage/decisions.md)) |
 | `db/migrations/007_trust_tiers.sql` | Trust tiers and approvals: the decision reason `analysis_approved`, `cve.current_decisions` reads risk decisions only, the view `cve.analysis_tiers` (source / approved / unconfirmed) that recall filters on ([trust.md](docs/cve-triage/trust.md)) |
 | `db/migrations/008_risk_owner.sql` | Only a person can accept a risk: the role `cve_risk_owner` for decisions, the agent role loses the right to write them, the login of every event in `recorded_by`, a check on complete acceptances ([decisions.md](docs/cve-triage/decisions.md)) |
+| `db/migrations/009_watch_reports.sql` | Table `cve.watch_reports`: every weekly watch report with its numbers; the agent role may insert and set `delivered_at` only. `cve.notifications` accepts the kind `watch` ([watch.md](docs/watch.md)) |
 | `db/roles/dashboard_reader.sql` | Read-only role of the dashboard: SELECT on the columns the pages need. Not a migration; applied with `ops/dashboard.sh grant` |
 | `dashboard/` | The read-only dashboard: Next.js app, SQL in `src/db/`, sample data in `seed/`, container files ([dashboard.md](docs/cve-triage/dashboard.md)) |
 | `agents/cve_triage/` | The agent: Python package (uv), Dockerfile, tests. Matcher, rule floor + guard (`priority.py`), assessment (`assess.py`), local embeddings (`memory.py`), digest |
@@ -254,9 +257,10 @@ The same model also answers questions about private notes, fully offline: 8 of 1
 | `db/hive/`, `db/roles/hive_source_reader_*.sql` | Schema `hive` with its two roles, for their own database, and a read-only role for the three source databases. Applied with `ops/create-hive-db.sh` |
 | `agents/cve_triage/inventory/plant-estate.yaml` | Synthetic plant (OT) estate of a fictional manufacturer, the lead demo: 15 assets with CPEs, hardware models, Purdue level, security zone, conduit, safety impact, compensating controls and patch window ([plant-estate.md](docs/cve-triage/plant-estate.md)) |
 | `agents/cve_triage/inventory/bank-estate.yaml` | Synthetic IT estate of a fictional bank (8 hosts). It is the frozen estate behind the first eval set |
-| `ops/` | systemd timer + generic job unit, `run-job.sh` (allow-listed jobs, kill switch, host-wide lock), `schedule.sh on/off/status`, `create-estate-db.sh` (one database per estate), `create-news-db.sh` (database and role of the news digest), `create-docs-db.sh` (database and roles of the document triage), `create-hive-db.sh` (database and roles of the shared memory), `doc-approver.sh` (start, stop and check its approver), `hive-mcp.sh` (the same for the MCP server of the shared memory), `dashboard.sh` (start, stop and check the dashboard), offline tests |
-| `agents/cve_triage/src/cve_triage/evals/` | Offline eval harness: labelled cases (`data/cases.yaml`, `data/cases-plant.yaml`), `freeze`, `sync`, `run` |
+| `ops/` | systemd timer + generic job unit, `run-job.sh` (allow-listed jobs, kill switch, host-wide lock), `watch-signals.sh` (what the host knows about the past week, for the weekly watch), `schedule.sh on/off/status`, `create-estate-db.sh` (one database per estate), `create-news-db.sh` (database and role of the news digest), `create-docs-db.sh` (database and roles of the document triage), `create-hive-db.sh` (database and roles of the shared memory), `doc-approver.sh` (start, stop and check its approver), `hive-mcp.sh` (the same for the MCP server of the shared memory), `dashboard.sh` (start, stop and check the dashboard), offline tests |
+| `agents/cve_triage/src/cve_triage/evals/` | Offline eval harness: labelled cases (`data/cases.yaml`, `data/cases-plant.yaml`), `freeze`, `sync`, `run`, and the weekly run of the watch with its limits (`data/watch-limits.yaml`) |
 | `docs/cve-triage/` | Plant estate, product brief, setup, checkpoint A and B runbooks, scheduling, evals, current findings, decisions, trust, dashboard |
+| `docs/watch.md` | Weekly watch report: what it checks, limits, settings, the issue link, what it can't see |
 | `docs/news-digest/` | News digest: what it does, setup, limits, evals |
 | `docs/doc-triage/` | Document triage: what it does, rules, roles, setup, limits, evals |
 | `docs/hive/` | Shared memory: the main ideas, a case study, what it stores, questions, roles, setup, limits; the MCP server |
@@ -295,14 +299,14 @@ docker compose up -d
 docker compose ps                        # postgres should show (healthy)
 ```
 
-On a fresh volume the `cve` schema is created automatically. Then apply migrations 002 to 008 (agent role, weekly digests, notifications, finding state, decisions, trust tiers, risk owner) and run the agent once; it refuses to start as the owner or as any role that could alter the audit tables:
+On a fresh volume the `cve` schema is created automatically. Then apply migrations 002 to 009 (agent role, weekly digests, notifications, finding state, decisions, trust tiers, risk owner, watch reports) and run the agent once; it refuses to start as the owner or as any role that could alter the audit tables:
 
 ```bash
-# migrations 002 -> 008 as the owner: least-privilege role from CVE_AGENT_USER / CVE_AGENT_PASSWORD,
-# weekly digests, notifications, finding state, decisions, trust tiers, risk owner. For a new
+# migrations 002 -> 009 as the owner: least-privilege role from CVE_AGENT_USER / CVE_AGENT_PASSWORD,
+# weekly digests, notifications, finding state, decisions, trust tiers, risk owner, watch reports. For a new
 # database only: do not run 002 to 006 again once it holds decisions (docs/cve-triage/decisions.md)
 AU=$(grep '^CVE_AGENT_USER=' .env | cut -d= -f2-); AP=$(grep '^CVE_AGENT_PASSWORD=' .env | cut -d= -f2-)
-for f in db/migrations/002_cve_agent_role.sql db/migrations/003_weekly_digests.sql db/migrations/004_notifications.sql db/migrations/005_finding_state.sql db/migrations/006_decisions.sql db/migrations/007_trust_tiers.sql db/migrations/008_risk_owner.sql; do
+for f in db/migrations/002_cve_agent_role.sql db/migrations/003_weekly_digests.sql db/migrations/004_notifications.sql db/migrations/005_finding_state.sql db/migrations/006_decisions.sql db/migrations/007_trust_tiers.sql db/migrations/008_risk_owner.sql db/migrations/009_watch_reports.sql; do
   docker compose exec -T postgres sh -c \
     'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v agent_user="$1" -v agent_pw="$2"' _ "$AU" "$AP" < "$f"
 done; unset AP
@@ -324,7 +328,7 @@ Run the checks from `agents/cve_triage`, `agents/news_digest`, `agents/doc_triag
 uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest -q
 ```
 
-- Postgres tests are skipped unless `TEST_DATABASE_URL` points at a throwaway database with the init script and migrations 002–008 applied (some of them also need `psql`). For the news digest it is `TEST_NEWS_DATABASE_URL`, with the files in `db/news/` applied. The document triage needs two databases ([development](docs/doc-triage/README.md#development)), the shared memory four ([development](docs/hive/README.md#development)).
+- Postgres tests are skipped unless `TEST_DATABASE_URL` points at a throwaway database with the init script and migrations 002–009 applied (some of them also need `psql`). For the news digest it is `TEST_NEWS_DATABASE_URL`, with the files in `db/news/` applied. The document triage needs two databases ([development](docs/doc-triage/README.md#development)), the shared memory four ([development](docs/hive/README.md#development)).
 - `bash ops/tests/test_run_job.sh` runs on Linux only (it needs `flock`); on macOS, run it in a Linux container or on the VPS.
 - CI runs lint, typecheck, the offline tests, the Postgres tests (pgvector service container, all of them, including the role tests of `cve_agent` and `cve_risk_owner`) and the shell suite on every pull request and push to `main`. The dashboard has its own workflow: lint, types, tests, build, its Postgres tests and its script.
 - Dashboard, from `dashboard/`: `npm run lint && npm run typecheck && npm test`; its script: `bash ops/tests/test_dashboard.sh`.
