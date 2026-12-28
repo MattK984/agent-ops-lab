@@ -62,3 +62,13 @@ Yes: migration 009, one job, one script on the host. The factory applies nothing
   **Alternative:** both wait | **Trade-off:** only the second one needs an average (2026-12-28)
 - **Input without any line about the job log counts as an unreadable job log** | **Alternative:** every job "did not
   start" | **Trade-off:** says what is known (2026-12-28)
+
+## Umsetzung
+
+Built as planned.
+
+- The first line of a demo message is `TEST · ⚠️ Weekly watch · …`; the title of its issue starts with `TEST `.
+- A single problem reads "1 problem", a single run "1 run". Parts that can't be read keep the names of the signal
+  lines (`joblog`, `news`, `proxy`) and `guard`.
+- `unreadable` is also what a database error while reading the guard numbers gives; the connection itself must work.
+- **Deviation from the plan:** none.
