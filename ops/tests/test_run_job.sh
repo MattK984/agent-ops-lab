@@ -6,6 +6,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OPS="$HERE/.."
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 export AGENT_OPS_ENV_FILE="$T/.env" AGENT_OPS_LOCK_FILE="$T/lock" DOCKER="$T/docker" CURL="$T/curl"
+export AGENT_OPS_JOB_LOG="$T/jobs.log"
 cat > "$DOCKER" <<'FAKE'
 #!/usr/bin/env bash
 echo "$*" >> "$(dirname "$0")/calls"; exit "${FAKE_RC:-0}"
@@ -158,6 +159,60 @@ out="$(FAKE_RC=1 "$OPS/run-job.sh" hive-sync-daily)"; rc=$?
 check "a failed sync alerts, without a secret in the output" '[[ $rc -eq 1 && "$out" == *"alert=sent http=200"* && "$out" != *S3CRET* ]]'
 check "the hive timer runs every day at 07:05, before the docs timer" 'grep -qxF "OnCalendar=*-*-* 07:05:00 Europe/Berlin" "$OPS/systemd/agent-ops-hive-sync-daily.timer"'
 
+# Job log (PROJ-24): the same lines as on stdout, cut under the lock, and no job depends on it
+rm -f "${T:?}/calls" "${T:?}/jobs.log"
+echo 'AGENT_OPS_SCHEDULE=on' > "$T/.env"
+export AGENT_OPS_JOB_LOG="$T/state/jobs.log"
+out="$("$OPS/run-job.sh" cve-triage-daily)"
+check "the job log gets every line, its folder is created" '[[ $(wc -l < "$AGENT_OPS_JOB_LOG") -eq 2 && "$(cat "$AGENT_OPS_JOB_LOG")" == "$out" ]]'
+numbered() { for i in $(seq "$1"); do echo "2026-01-01T00:00:00Z agent-ops line $i"; done > "$AGENT_OPS_JOB_LOG"; }
+numbered 4000
+"$OPS/run-job.sh" cve-triage-daily >/dev/null
+check "4,000 lines are not cut" '[[ $(wc -l < "$AGENT_OPS_JOB_LOG") -eq 4002 ]]'
+numbered 4001
+"$OPS/run-job.sh" cve-triage-daily >/dev/null
+check "4,001 lines are cut to the newest 2,000" '[[ $(wc -l < "$AGENT_OPS_JOB_LOG") -eq 2002 && "$(head -n 1 "$AGENT_OPS_JOB_LOG")" == *" line 2002" && ! -e "$AGENT_OPS_JOB_LOG.tmp" ]]'
+numbered 4001
+exec 8>"$T/lock"; flock -n 8
+AGENT_OPS_LOCK_WAIT=0 "$OPS/run-job.sh" cve-triage-daily >/dev/null
+check "without the lock the log is not cut" '[[ $(wc -l < "$AGENT_OPS_JOB_LOG") -eq 4002 ]]'
+exec 8>&-
+rm -f "${T:?}/calls"; touch "$T/a-file"
+out="$(AGENT_OPS_JOB_LOG="$T/a-file/jobs.log" "$OPS/run-job.sh" cve-triage-daily 2>&1)"; rc=$?
+check "a job runs without a job log, and says nothing about it" '[[ $rc -eq 0 && "$(calls)" == "$DAILY" && $(wc -l <<<"$out") -eq 2 && "$out" == *"result=ok"* ]]'
+export AGENT_OPS_JOB_LOG="$T/jobs.log"
+
+# Weekly watch (PROJ-24): signals on stdin, from a file that is always deleted
+cp "$DOCKER" "$T/plain-docker"
+cat > "$DOCKER" <<'FAKE'
+#!/usr/bin/env bash
+d="$(dirname "$0")"; echo "$*" >> "$d/calls"
+if [[ "$*" == *cve_triage.watch ]]; then
+  cat > "$d/stdin"; stat -c %a "$TMPDIR"/* > "$d/mode"; ls "$TMPDIR" | wc -l > "$d/files"
+  [[ -z "${FAKE_KILL:-}" ]] || { kill -TERM "$PPID"; sleep 1; }
+fi
+exit "${FAKE_RC:-0}"
+FAKE
+WATCH="compose run --rm -T cve-triage python -m cve_triage.watch"
+mkdir "$T/tmp"; rm -f "${T:?}/calls" "${T:?}/curl_argv"
+printf 'AGENT_OPS_SCHEDULE=on\nTELEGRAM_BOT_TOKEN=1:T\nTELEGRAM_CHAT_ID=42\n' > "$T/.env"
+out="$(TMPDIR="$T/tmp" "$OPS/run-job.sh" watch-weekly)"; rc=$?
+check "watch-weekly runs the watch module" '[[ $rc -eq 0 && "$out" == *"job=watch-weekly result=ok"* && "$(calls)" == "$WATCH" ]]'
+check "the signals arrive on stdin, end is last" 'grep -q "^joblog-start " "$T/stdin" && [[ "$(tail -n 1 "$T/stdin")" == end ]]'
+check "one signal file, readable by its user only, deleted after a success" '[[ "$(cat "$T/files") $(cat "$T/mode")" == "1 600" && -z "$(ls "$T/tmp")" ]]'
+out="$(FAKE_RC=1 TMPDIR="$T/tmp" "$OPS/run-job.sh" watch-weekly)"; rc=$?
+check "a failed watch alerts, the file is deleted" '[[ $rc -eq 1 && "$out" == *"alert=sent http=200"* && -z "$(ls "$T/tmp")" ]]'
+FAKE_KILL=1 TMPDIR="$T/tmp" "$OPS/run-job.sh" watch-weekly >/dev/null 2>&1; rc=$?
+check "a killed watch leaves no file" '[[ $rc -ne 0 && -z "$(ls "$T/tmp")" ]]'
+rm -f "${T:?}/calls"
+out="$(TMPDIR="$T/none" "$OPS/run-job.sh" watch-weekly 2>/dev/null)"; rc=$?
+check "no place for the signals -> failed with an alert, not silent" '[[ $rc -eq 1 && "$out" == *"alert=sent"* && -z "$(calls)" ]]'
+echo 'AGENT_OPS_SCHEDULE=off' > "$T/.env"
+out="$("$OPS/run-job.sh" watch-weekly)"
+check "kill switch stops the watch" '[[ "$out" == *"job=watch-weekly result=skipped reason=AGENT_OPS_SCHEDULE=off" && -z "$(calls)" ]]'
+check "the watch timer runs on Monday at 08:00" 'grep -qxF "OnCalendar=Mon *-*-* 08:00:00 Europe/Berlin" "$OPS/systemd/agent-ops-watch-weekly.timer"'
+cp "$T/plain-docker" "$DOCKER"
+
 for t in "$OPS"/systemd/*.timer; do
   unit="$(sed -n 's/^Unit=agent-ops-job@\(.*\)\.service$/\1/p' "$t")"
   check "$(basename "$t") is installed and names a known job" 'grep -q "^  $(basename "$t")$" "$OPS/install-timers.sh" && grep -qE "^  $unit\)" "$OPS/run-job.sh"'
@@ -176,6 +231,8 @@ bash "$HERE/test_doc_approver.sh"; rc=$?
 check "ops/tests/test_doc_approver.sh passes" '[[ $rc -eq 0 ]]'
 bash "$HERE/test_hive_mcp.sh"; rc=$?
 check "ops/tests/test_hive_mcp.sh passes" '[[ $rc -eq 0 ]]'
+bash "$HERE/test_watch_signals.sh"; rc=$?
+check "ops/tests/test_watch_signals.sh passes" '[[ $rc -eq 0 ]]'
 
 echo "passed $pass, failed $fail"
 [[ $fail -eq 0 ]]

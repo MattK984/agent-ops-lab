@@ -23,6 +23,9 @@ cases-news-text.jsonl
 agents/doc_triage/inbox/*
 !agents/doc_triage/inbox/.gitkeep
 
+# job log of ops/run-job.sh
+.state/
+
 # os / editor
 .DS_Store
 .idea/

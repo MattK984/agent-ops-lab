@@ -11,15 +11,36 @@
 #     waits up to AGENT_OPS_LOCK_WAIT seconds (default 1800) for the first.
 #   - failure alert: a failed job sends one plain Telegram message from the host (curl),
 #     so it also fires when the container cannot start. Token never on the command line.
+#   - job log: every line also goes to AGENT_OPS_JOB_LOG (default .state/jobs.log), because the journal of a
+#     small server keeps only some days. The weekly watch reads it (docs/watch.md). A job runs without it too.
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="${AGENT_OPS_ENV_FILE:-$REPO_DIR/.env}"
 LOCK_FILE="${AGENT_OPS_LOCK_FILE:-/tmp/agent-ops-jobs.lock}"
+JOB_LOG="${AGENT_OPS_JOB_LOG:-$REPO_DIR/.state/jobs.log}"
+JOB_LOG_MAX=4000
+JOB_LOG_KEEP=2000
 DOCKER="${DOCKER:-docker}"
 CURL="${CURL:-curl}"
 
-log() { printf '%s agent-ops %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
+log() {
+  local line
+  line="$(date -u +%Y-%m-%dT%H:%M:%SZ) agent-ops $*"
+  printf '%s\n' "$line"
+  { mkdir -p "$(dirname "$JOB_LOG")" && printf '%s\n' "$line" >> "$JOB_LOG"; } 2>/dev/null || true
+}
+
+# Only while holding the job lock. If anything fails, the log stays as it is.
+trim_job_log() {
+  local lines
+  lines="$(wc -l < "$JOB_LOG")" && [[ "$lines" -gt "$JOB_LOG_MAX" ]] || return 0
+  if tail -n "$JOB_LOG_KEEP" "$JOB_LOG" > "$JOB_LOG.tmp"; then
+    mv -f "$JOB_LOG.tmp" "$JOB_LOG"
+  else
+    rm -f "$JOB_LOG.tmp"
+  fi
+}
 
 # Read one key from .env without sourcing it (strips quotes and whitespace)
 env_value() {
@@ -70,6 +91,8 @@ case "$job" in
   docs-triage-daily) cmd=(doc-triage python -m doc_triage.run) ;;
   # shared memory (PROJ-16, docs/hive/README.md): reads the three databases, no model
   hive-sync-daily) cmd=(hive python -m hive.sync) ;;
+  # weekly watch (PROJ-24, docs/watch.md): signals of the host on stdin, always one report
+  watch-weekly) cmd=(cve-triage python -m cve_triage.watch) ;;
   *)
     log "job=$job result=refused reason=unknown-job"
     exit 2
@@ -108,10 +131,21 @@ if ! flock -w "${AGENT_OPS_LOCK_WAIT:-1800}" 9; then
 fi
 
 cd "$REPO_DIR"
+[[ ! -f "$JOB_LOG" ]] || trim_job_log 2>/dev/null || true
 log "job=$job result=started flag=$flag${force:+ $force}"
 start=$(date +%s)
 set +e
-"$DOCKER" compose run --rm -T "${cmd[@]}"
+if [[ "$job" == watch-weekly ]]; then
+  # mktemp: readable by this user only. A script that breaks off leaves no `end`, and the watch refuses.
+  signals=""
+  trap 'rm -f "$signals"' EXIT
+  signals="$(mktemp)" && {
+    "$REPO_DIR/ops/watch-signals.sh" > "$signals"
+    "$DOCKER" compose run --rm -T "${cmd[@]}" < "$signals"
+  }
+else
+  "$DOCKER" compose run --rm -T "${cmd[@]}"
+fi
 rc=$?
 set -e
 secs=$(( $(date +%s) - start ))
