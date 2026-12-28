@@ -4,8 +4,8 @@ One Telegram message on Monday at 07:30 Europe/Berlin: at most 8 items on OT sec
 in English, each with one sentence on what it means for a plant and a link to the source. The full digest
 goes along as a markdown file. A quiet week gives a shorter message, never filler.
 
-**State:** collecting on the server since 2026-12-23; the first scheduled message is due on 2026-12-28. The model passed the
-eval, just at the limit ([results](evals.md#results)).
+**State:** running on the server since 2026-12-23. The first scheduled message was delivered on 2026-12-28, with
+8 of 26 items. The model passed the eval, just at the limit ([results](evals.md#results)).
 
 ## What it does
 
@@ -120,6 +120,48 @@ is given up and the next digest names it. If the text arrives and the file fails
 | 3 | – | Stored, but a message was not delivered |
 
 Every code except 0 triggers the failure alert.
+
+## Check its state
+
+```bash
+docker compose run --rm -T news-digest python -m news_digest.status
+```
+
+It prints the runs of the last 7 days (`--days N`: 1 to 31), the last good fetch of each feed, the last 4 digests
+with their delivery, and what needs attention. A sample with `--days 2` and made-up values:
+
+```
+News digest status, 2027-01-05 09:00 Europe/Berlin
+
+Runs, last 2 days
+  2027-01-05 06:45  collect  ok  6 of 7 sources, 3 new items
+  2027-01-04 07:30  weekly   ok  6 of 7 sources, 1 new items
+  2027-01-04 06:45  collect  ok  6 of 7 sources, 5 new items
+
+Sources
+  cisa-ics          last ok 2027-01-05 06:45
+  cert-vde          last ok 2027-01-05 06:45
+  bsi-press         last ok 2027-01-05 06:45
+  dragos-ai         last ok 2027-01-05 06:45
+  securityweek-ot   last ok 2027-01-05 06:45
+  industrial-cyber  last ok 2027-01-05 06:45
+  iiot-world        last ok 2027-01-02 06:45, last 3 fetches failed (timeout)
+
+Digests, last 4
+  2027-W01  2027-01-04 07:30  sent  8 in message, 15 in file  $0.0062  trace 00000000-0000-0000-0000-000000000001
+  2026-W53  2026-12-28 07:30  sent  5 in message, 9 in file   $0.0048  trace 00000000-0000-0000-0000-000000000002
+
+Attention:
+  source iiot-world failed three times in a row
+```
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Nothing needs attention |
+| 1 | Something does, or settings or role were refused |
+| 2 | Bad argument |
+
+The command is read-only (Postgres refuses every write on its connection) and shows no feed text.
 
 ## Database
 
