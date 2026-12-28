@@ -1,0 +1,13 @@
+# Weekly watch report: jobs, eval, guard and outbound proxy of the past week, to Telegram.
+# After the other Monday jobs, so the report includes them (docs/watch.md).
+[Unit]
+Description=agent-ops: weekly watch report
+
+[Timer]
+OnCalendar=Mon *-*-* 08:00:00 Europe/Berlin
+Persistent=true
+RandomizedDelaySec=3min
+Unit=agent-ops-job@watch-weekly.service
+
+[Install]
+WantedBy=timers.target

@@ -14,7 +14,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
-KINDS = ("daily", "weekly")
+KINDS = ("daily", "weekly", "watch")  # watch: since migration 009
 MAX_ATTEMPTS = (
     2  # his choice 2026-12-04: two tries, then `failed` and a warning in the next alert
 )
@@ -58,7 +58,7 @@ def _check(kind: str, ref_ids: list[int]) -> None:
         raise ValueError(f"kind must be one of {KINDS}, not {kind!r}")
     if not ref_ids:
         raise ValueError(
-            "ref_ids must name the run(s) or weekly digest the notification belongs to"
+            "ref_ids must name the run(s), weekly digest or watch report the notification belongs to"
         )
 
 

@@ -53,6 +53,8 @@ services:
   #   docker compose run --rm cve-triage python -m cve_triage.verify_cpes  # inventory CPEs vs NVD dictionary
   #   docker compose run --rm cve-triage python -m cve_triage.hello_graph  # Q-2.1-03 hello world
   #   docker compose run --rm cve-triage python -m cve_triage.weekly      # weekly digest (Q-2.1-05)
+  #   ops/watch-signals.sh | docker compose run --rm -T cve-triage python -m cve_triage.watch --dry-run
+  #                                                                        # weekly watch (docs/watch.md)
   cve-triage:
     build: ./agents/cve_triage
     image: agent-ops-cve-triage:local
@@ -101,6 +103,9 @@ services:
       # writable home on the tmpfs (read-only image): onnxruntime keeps its telemetry id there
       HOME: /tmp
       WEEKLY_OPEN_DAYS: ${WEEKLY_OPEN_DAYS:-30}
+      # Weekly watch (PROJ-24). No colon in the first one: an empty value switches the issue link off
+      WATCH_ISSUE_REPO: ${WATCH_ISSUE_REPO-MattK984/agent-ops-lab}
+      AGENT_OPS_WATCH_PROXY_KNOWN: ${AGENT_OPS_WATCH_PROXY_KNOWN:-}
       # libpq variables: no connection URL, so special characters in the password are safe.
       # Least privilege (Q-2.1-08): only the dedicated role from db/migrations/002_cve_agent_role.sql,
       # never the owner. Compose refuses to start without it, and the agent checks the role again

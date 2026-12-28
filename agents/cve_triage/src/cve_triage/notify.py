@@ -194,11 +194,25 @@ def daily_alert(summary: dict[str, Any]) -> str:
 
 def _what(n: dict[str, Any]) -> str:
     refs = ", ".join(str(r) for r in n["ref_ids"])
-    return (
-        f"daily alert of run {refs}"
-        if n["kind"] == "daily"
-        else f"weekly digest #{refs}"
-    )
+    names = {
+        "daily": f"daily alert of run {refs}",
+        "weekly": f"weekly digest #{refs}",
+        "watch": f"watch report #{refs}",
+    }
+    return names[n["kind"]]
+
+
+def delivered_marks(conn: Any) -> dict[str, Callable[[int], None] | None]:
+    """What sets `delivered_at` for each outbox kind. Every job resends what is pending, whoever wrote it, so
+    every job needs all of them."""
+    from cve_triage import weekly
+    from cve_triage.db import mark_digest_delivered, mark_watch_delivered
+
+    return {
+        "daily": lambda i: mark_digest_delivered(conn, i),
+        "weekly": lambda i: weekly.mark_delivered(conn, i),
+        "watch": lambda i: mark_watch_delivered(conn, i),
+    }
 
 
 def failure_lines(failed: list[dict[str, Any]]) -> list[str]:
@@ -361,7 +375,6 @@ def retry_main() -> None:
     """`--retry`: resend pending notifications now, as the agent role, whatever TRIAGE_NOTIFY says."""
     import json
 
-    from cve_triage import weekly
     from cve_triage.db import (
         PostgresStore,
         require_agent_credentials,
@@ -376,14 +389,7 @@ def retry_main() -> None:
     try:
         require_least_privilege(store.conn)
         box = PostgresOutbox(store.conn)
-        res = retry(
-            box,
-            n,
-            {
-                "daily": store.mark_digest_delivered,
-                "weekly": lambda i: weekly.mark_delivered(store.conn, i),
-            },
-        )
+        res = retry(box, n, delivered_marks(store.conn))
         failed = box.unreported_failures()
     finally:
         store.close()

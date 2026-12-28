@@ -25,6 +25,6 @@
 | PROJ-21 | Document intake template, version 0.1 (Q-2.7-01) | Approved | features/PROJ-21-document-intake-template-version-0-1-q-2-7-01/ |
 | PROJ-22 | Only a person can accept a risk (Q-2.5-08) | Approved | features/PROJ-22-only-a-person-can-accept-a-risk-q-2-5-08/ |
 | PROJ-23 | Read-only status command for the news digest | Approved | features/PROJ-23-read-only-status-command-for-the-news-digest/ |
-| PROJ-24 | Weekly watch report (Q-2.5-01) | Planned | features/PROJ-24-weekly-watch-report-q-2-5-01/ |
+| PROJ-24 | Weekly watch report (Q-2.5-01) | Approved | features/PROJ-24-weekly-watch-report-q-2-5-01/ |
 
 Next free ID: PROJ-25

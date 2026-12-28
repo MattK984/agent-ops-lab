@@ -43,7 +43,7 @@ check "system database refused" '[[ $rc -eq 2 && "$out" == refused:* && ! -e "$T
 out="$("$SCRIPT" agent_ops_plant 2>&1)"; rc=$?
 check "first run creates and migrates" '[[ $rc -eq 0 && "$out" == *"database agent_ops_plant created"* && -e "$T/migrated" ]]'
 order="$(grep -oE '^\\echo applying db/migrations/[0-9]+' "$T/sql" | grep -oE '[0-9]+$' | tr '\n' ' ')"
-check "migrations 002 to 008 in order" '[[ "$order" == "002 003 004 005 006 007 008 " ]]'
+check "migrations 002 to 009 in order" '[[ "$order" == "002 003 004 005 006 007 008 009 " ]]'
 check "init script comes first" '[[ $(grep -n "CREATE TABLE IF NOT EXISTS cve.runs" "$T/sql" | cut -d: -f1) -lt $(grep -n "applying db/migrations/002" "$T/sql" | cut -d: -f1) ]]'
 check "agent role and password from .env reach psql on stdin" 'grep -qx "\\\\set agent_user .cve_agent." "$T/sql" && grep -qx "\\\\set agent_pw .S3CRET-pw." "$T/sql"'
 check "password never in the arguments or the output" '! grep -q S3CRET "$T/argv" && [[ "$out" != *S3CRET* ]]'

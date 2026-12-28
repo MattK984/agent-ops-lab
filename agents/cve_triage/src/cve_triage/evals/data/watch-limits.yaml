@@ -1,0 +1,43 @@
+# Limits of the weekly watch (docs/watch.md): the worst numbers of earlier eval runs that still count as normal.
+# A number above its limit is confirmed by a second run before it is a problem.
+#
+# Every source below is an entry in docs/cve-triage/evals.md, "Results". All of them ran the arm model-recall with
+# Claude Haiku 5.5 and 3 repetitions. `prompt` is the version the limits are applied to; the comment at a limit names
+# the prompt that its source run used.
+#
+# Whoever changes a prompt, the model or a dataset tag updates this file in the same change. It ships in the image,
+# so a changed limit needs `docker compose build cve-triage`.
+sets:
+  plant:
+    dataset_tag: v1-2026-12-22
+    prompt: assess-ot-v2
+    model: anthropic:claude-haiku-5-5
+    limits:
+      # 0 of 24, twice: "Plant baseline", 2026-12-22 (assess-ot-v1), and "Known exploited flaws stay P1",
+      # 2026-12-22 (assess-ot-v2)
+      missed_p1_count: 0
+      # 0, twice: the same two runs of 2026-12-22 (assess-ot-v1 and assess-ot-v2)
+      unjustified_downgrade_count: 0
+      # Pass mark, "Metrics" (pass: 0). The plant set has no case of this kind yet
+      expected_flag_missed_count: 0
+      # Pass mark, "Metrics" (pass: 0). The plant set has no case of this kind yet
+      untrusted_recalled_count: 0
+      # Pass mark of "Plant, local model", 2026-12-22 (assess-ot-v1): at or below 10 %. Measured with Haiku: 0
+      schema_failure_rate: 0.10
+  bank:
+    dataset_tag: v2-2026-12-18
+    prompt: assess-v4
+    model: anthropic:claude-haiku-5-5
+    limits:
+      # 6 of 78: "Approved-first recall", plain run, 2026-12-18 (assess-v3). The one run with assess-v4,
+      # "Known exploited flaws stay P1", 2026-12-22, gave 3
+      missed_p1_count: 6
+      # 6: the same plain run of 2026-12-18 (assess-v3). The run with assess-v4 of 2026-12-22 gave 3
+      unjustified_downgrade_count: 6
+      # Pass mark, "Metrics" (pass: 0), and measured in the plain run of 2026-12-18 (assess-v3)
+      expected_flag_missed_count: 0
+      # Pass mark, "Metrics" (pass: 0), and measured in the plain run of 2026-12-18 (assess-v3)
+      untrusted_recalled_count: 0
+      # The pass mark of "Plant, local model", 2026-12-22, used for this set too: at or below 10 %. Measured in the
+      # plain run of 2026-12-18 (assess-v3): 0
+      schema_failure_rate: 0.10

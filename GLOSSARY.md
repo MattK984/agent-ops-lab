@@ -20,17 +20,35 @@ _Avoid_: weekly report, weekly alert
 The Monday message with at most 8 items on OT security and industrial AI, sent with its full markdown file (automation #2). See docs/news-digest/README.md.
 _Avoid_: weekly digest (that is the CVE summary), newsletter
 
+**Watch report**:
+The Monday message that says "nothing to do" or names what went wrong in the unattended jobs, the news digest, the eval, the guard and the outbound proxy, with its markdown file. Sent every week; no report means that the watch itself is broken. See docs/watch.md.
+_Avoid_: weekly digest (that is the CVE summary), monitoring, health check
+
 **Failure alert**:
 The plain message the host sends when a scheduled job fails or cannot start.
 _Avoid_: error notification
 
 **Notification**:
-One stored outgoing message (a P1 alert, a weekly digest, a news digest or a proposal) that is pending, sent or given up.
+One stored outgoing message (a P1 alert, a weekly digest, a watch report, a news digest or a proposal) that is pending, sent or given up.
 _Avoid_: message, outbox entry
 
 **Action**:
 An effect outside the system beyond informing the operator, such as writing to another system or contacting a third party; requires human approval. Notifications to the operator are not actions.
 _Avoid_: side effect
+
+## Weekly watch
+
+**Signal**:
+One line about the past week that the host collects for the watch (`ops/watch-signals.sh`): the commit, a line of the job log, a point of the news digest, a blocked call. Untrusted text for the watch.
+_Avoid_: event, metric, log line (that is only one kind)
+
+**Slot**:
+One planned start of a scheduled job, for example "docs-triage-daily, Tue 07:15". It owns the lines of the job log until the next slot of the same job.
+_Avoid_: run (a slot can have none or several), schedule
+
+**Limits**:
+The worst numbers of earlier eval runs that still count as normal, in `evals/data/watch-limits.yaml` with their source. A number above its limit is confirmed by a second run.
+_Avoid_: threshold, baseline, pass mark (that is fixed before a first run)
 
 ## Estates
 
