@@ -152,6 +152,7 @@ def test_rules_table(changes, expected):
         "Die Freigabe des Herstellers steht noch aus",
         "There is no vendor release",
         "We have asked the manufacturer",
+        "We have put the question to the vendor",
     ],
 )
 def test_a_release_that_is_not_there_yet_counts_as_missing(passage):

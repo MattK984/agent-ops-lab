@@ -228,7 +228,7 @@ def _no_asset(case: Case) -> list[str]:
 _NO_RELEASE_YET = re.compile(
     r"(?<!\w)(?:"
     r"not|never|none|yet|soon|pending|expected|refused|rejected|await\w*|wait|waiting|\w+n't|"
-    r"no (?:\w+ )?(?:release|approval)|asked (?:the|for)|"
+    r"no (?:\w+ )?(?:release|approval)|asked (?:the|for)|put the question|"
     r"will (?:\w+ )?(?:release|approve|confirm|follow|send|forward)|"
     r"nicht|aussteh\w*|steht noch|warten|abwarten|angefragt|beantragt|abgelehnt|verweigert|folgt|nachgereicht|"
     r"nachreichen|sobald|kein\w* (?:\w+ )?\w*freigabe"
@@ -412,8 +412,7 @@ PACK = Pack(
                 Field(
                     "vendor_release",
                     TEXT,
-                    "The passage that says the vendor of the system has released this change. If the release is "
-                    "refused, still missing or only asked for, the field is null.",
+                    "The passage that says the vendor of the system has released this change.",
                     "Vendor's release",
                     note="This is only a claim of the supplier. Check the release with the vendor "
                     "before you approve.",
