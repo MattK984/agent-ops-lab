@@ -1,0 +1,13 @@
+# Daily backup of all databases (docs/backup.md). Before the first job of the day (06:15), so that a bad run
+# can be undone. After downtime all missed timers start together, and the job lock decides the order.
+[Unit]
+Description=agent-ops: daily backup
+
+[Timer]
+OnCalendar=*-*-* 05:45:00 Europe/Berlin
+Persistent=true
+RandomizedDelaySec=3min
+Unit=agent-ops-job@backup-daily.service
+
+[Install]
+WantedBy=timers.target

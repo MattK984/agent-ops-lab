@@ -233,6 +233,12 @@ bash "$HERE/test_hive_mcp.sh"; rc=$?
 check "ops/tests/test_hive_mcp.sh passes" '[[ $rc -eq 0 ]]'
 bash "$HERE/test_watch_signals.sh"; rc=$?
 check "ops/tests/test_watch_signals.sh passes" '[[ $rc -eq 0 ]]'
+bash "$HERE/test_backup.sh"; rc=$?
+check "ops/tests/test_backup.sh passes" '[[ $rc -eq 0 ]]'
+bash "$HERE/test_fetch_backups.sh"; rc=$?
+check "ops/tests/test_fetch_backups.sh passes" '[[ $rc -eq 0 ]]'
+bash "$HERE/test_restore_test.sh"; rc=$?
+check "ops/tests/test_restore_test.sh passes" '[[ $rc -eq 0 ]]'
 
 echo "passed $pass, failed $fail"
 [[ $fail -eq 0 ]]

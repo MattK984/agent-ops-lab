@@ -26,6 +26,6 @@
 | PROJ-22 | Only a person can accept a risk (Q-2.5-08) | Approved | features/PROJ-22-only-a-person-can-accept-a-risk-q-2-5-08/ |
 | PROJ-23 | Read-only status command for the news digest | Approved | features/PROJ-23-read-only-status-command-for-the-news-digest/ |
 | PROJ-24 | Weekly watch report (Q-2.5-01) | Approved | features/PROJ-24-weekly-watch-report-q-2-5-01/ |
-| PROJ-25 | Daily backup and a tested restore (Q-2.5-09) | Planned | features/PROJ-25-daily-backup-and-a-tested-restore-q-2-5-09/ |
+| PROJ-25 | Daily backup and a tested restore (Q-2.5-09) | In Review | features/PROJ-25-daily-backup-and-a-tested-restore-q-2-5-09/ |
 
 Next free ID: PROJ-26

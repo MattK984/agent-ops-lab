@@ -1,0 +1,39 @@
+# The backup and its restore with real programs (PROJ-25, docs/backup.md). Draft: the maintainer moves it to
+# .github/workflows/. A workflow of its own, because ci.yml has exactly five jobs.
+name: Backup
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Five databases in the Postgres image of compose.yaml: backup, fetch, restore test, and the real restore of the docs
+  backup-round-trip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y age
+      - run: ops/tests/check_backup.sh
+
+  # The second computer is a Mac: its own Bash 3.2 and BSD tools, no flock, nothing installed
+  backup-fetch-macos:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: /bin/bash --version && /bin/bash ops/tests/test_fetch_backups.sh
+      - run: plutil -lint ops/launchd/agent-ops.fetch-backups.plist
