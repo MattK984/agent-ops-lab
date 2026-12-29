@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template for the second computer, a Mac: fetches the backups every 5 minutes and at login (docs/backup.md).
+     launchd expands no ~, so fill in @HOME@ (your home folder) and @SSH_TARGET@ with the sed command in the docs. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>agent-ops.fetch-backups</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>@HOME@/Backups/agent-ops/fetch-backups.sh</string>
+    <string>@SSH_TARGET@</string>
+    <string>/opt/agent-ops</string>
+    <string>@HOME@/Backups/agent-ops</string>
+  </array>
+  <key>StartInterval</key>
+  <integer>300</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>@HOME@/Library/Logs/agent-ops-fetch-backups.log</string>
+  <key>StandardErrorPath</key>
+  <string>@HOME@/Library/Logs/agent-ops-fetch-backups.log</string>
+</dict>
+</plist>
