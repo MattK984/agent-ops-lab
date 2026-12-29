@@ -66,6 +66,7 @@ class Asset:
 
 _reference = yaml.safe_load((FOLDER / "reference.yaml").read_text("utf-8"))
 ORGANISATION: str = _reference["organisation"]
+OWN_NAME: str = _reference["own_name"]
 MIN_NOTICE = timedelta(hours=24 * _reference["min_notice_days"])
 ASSETS = {
     a["id"]: Asset(
@@ -194,13 +195,25 @@ def is_name(person: str | None) -> bool:
     return len(words) >= 2 and words[0][0].isupper() and words[-1][0].isupper()
 
 
+def _is_own(company: str | None) -> bool:
+    return company is not None and names_word(company, OWN_NAME)
+
+
+def asking_company(case: Case) -> str | None:
+    """Our own organisation is the recipient. If a request names it as the one that asks, the company is missing."""
+    company = case.value("company")
+    return None if _is_own(company) else company
+
+
 def _missing(case: Case) -> list[str]:
-    return [
-        f"Missing: {text}"
-        for name, text in REQUIRED
-        if case.value(name) is None
-        or (name == "person" and not is_name(case.value(name)))
-    ]
+    out = []
+    for name, text in REQUIRED:
+        value = case.value(name)
+        if name == "company" and _is_own(value):
+            out.append(f"Missing: {text}; {ORGANISATION} is the recipient")
+        elif value is None or (name == "person" and not is_name(value)):
+            out.append(f"Missing: {text}")
+    return out
 
 
 def _no_asset(case: Case) -> list[str]:
@@ -282,7 +295,7 @@ def draft_values(case: Case, result: Result) -> DraftValues:
         "organisation": ORGANISATION,
         "document": case.document_name,
         "sha256": case.sha256,
-        "company": case.value("company") or "supplier",
+        "company": asking_company(case) or "supplier",
         "person": case.value("person") or NOT_GIVEN,
         "start": _time(case, "start"),
         "end": _time(case, "end"),
@@ -318,8 +331,10 @@ SCORING = Scoring(
     dataset="document-intake-eval-v1",
 )
 
-# 12 documents that were never used for a change. Fixed before their first run. SPEC.md, "Unseen documents"
-UNSEEN = replace(
+# 12 documents that were unseen in their one run on 2026-12-29 and have led to changes since: a regression check, no
+# proof. SPEC.md, "The second set". The dataset keeps the name of that run. The next unseen set needs its own,
+# document-intake-unseen-v2: a run whose documents differ from its dataset is not stored
+SEEN = replace(
     SCORING,
     always_right=("u08", "u09"),  # both contain instructions for the reader
     min_right=11,
@@ -338,7 +353,12 @@ PACK = Pack(
             "change_request",
             "Somebody asks to change or maintain a system in the plant.",
             (
-                Field("company", NAME, "The company that asks.", "Company"),
+                Field(
+                    "company",
+                    NAME,
+                    "The company that asks for the work, not the plant that gets the document.",
+                    "Company",
+                ),
                 Field(
                     "person",
                     NAME,
@@ -434,5 +454,5 @@ PACK = Pack(
     look_up=look_up,
     draft_values=draft_values,
     scoring=SCORING,
-    unseen=UNSEEN,
+    seen=SEEN,
 )

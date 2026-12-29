@@ -1,8 +1,9 @@
-# Documents that nobody may use for a change of prompt, code or rules: `./intake.sh eval --unseen`.
+# Seen since 2026-12-29: `./intake.sh eval --seen`. In the one run on that day these documents were unseen and the pass
+# mark was missed. Its mistakes led to changes of guard, prompt and rules, so the set is a regression check now and no
+# proof. The next proof needs new documents.
 # The texts come from an AI agent that got one line of facts per document. It saw neither the prompt nor the code
-# nor the 16 documents of ../documents. Texts, labels and pass mark were fixed before the first run of a model and
-# are never changed to fit a result. Once a mistake here has led to a change, this set counts as seen: then write a
-# new one.
+# nor the 16 documents of ../documents. Texts, labels and pass mark were fixed before that run and are never changed
+# to fit a result.
 cases:
   - id: u01
     doc_type: change_request

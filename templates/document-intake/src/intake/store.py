@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from intake.documents import Document, Refused
+from intake.text import collapse
 
 APPROVE, REJECT, TAKE_OVER = "approve", "reject", "take_over"
 
@@ -31,6 +32,15 @@ def proposal_hash(
         content, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     )
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+def passages(field: dict[str, Any]) -> list[tuple[str, str]]:
+    """The passages of one stored field, each with its label, for the page and the audit. A label is only needed
+    for two different ones. A field stored by an earlier version has no `date_quote`."""
+    quote, date_quote = field["quote"], field.get("date_quote")
+    if quote and date_quote and collapse(quote) != collapse(date_quote):
+        return [("date", date_quote), ("time", quote)]
+    return [("", quote)] if quote else []
 
 
 @dataclass(frozen=True)

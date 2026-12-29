@@ -18,8 +18,8 @@ def collect(pack: Pack, document: Document, answer: Answer, clock: datetime) -> 
     filled = answer.filled()
     fields = {}
     for f in pack.fields_of(answer.doc_type):
-        if f.name in filled:
-            fields[f.name] = Value(filled[f.name].value, filled[f.name].quote)
+        if given := filled.get(f.name):
+            fields[f.name] = Value(given.value, given.quote, given.date_quote)
         elif f.unquoted_choice is not None:
             fields[f.name] = Value(f.unquoted_choice, None)
     return Case(

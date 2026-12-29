@@ -149,6 +149,15 @@ def test_a_german_am_is_no_half_of_the_day(day):
     assert times_in(f"8 bis 12 am {day}") == set()
 
 
+def test_an_hour_other_than_12_is_the_same_in_both_languages():
+    assert times_in("8 am 20.03.2027") == {time(8)}
+    assert times_in("12 am 20.03.2027") == set()
+
+
+def test_a_time_right_behind_a_day_is_no_year():
+    assert (dates_in("20.03.08:00"), times_in("20.03.08:00")) == (set(), {time(8)})
+
+
 def test_an_english_am_before_a_date():
     assert times_in("12:30 am, 20 March 2027") == {time(0, 30)}
     assert times_in("12:30 am 20 March 2027") == {time(0, 30)}

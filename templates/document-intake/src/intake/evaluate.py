@@ -3,6 +3,7 @@
     python -m intake.evaluate                     # or: ./intake.sh eval. Stored answers, no key, no network
     python -m intake.evaluate --model             # the real model, 3 repetitions, and the pass mark
     python -m intake.evaluate --model --record    # also hands the answers of the first repetition to intake.sh
+    python -m intake.evaluate --seen ...          # the same with the seen set: a regression check and no proof
     python -m intake.evaluate --unseen ...        # the same with the documents that were never used for a change
 
 Two arms: `rules`, a baseline without a model, and the answers that go the way of a real document up to the
@@ -26,7 +27,7 @@ from intake.answer import KEPT_ANSWERS, Reader, StoredAnswers, answer_lines
 from intake.guard import NO_ANSWER
 from intake.mode import DEMO
 from intake.model import ModelReader, ModelStopped
-from intake.pack import BY_HAND, Pack, Scoring, with_unseen_cases
+from intake.pack import BY_HAND, Pack, Scoring, with_seen_cases, with_unseen_cases
 from intake.report import show_dollars
 from intake.scoring import (
     REPETITIONS,
@@ -45,6 +46,7 @@ from intake.settings import Prices
 from intake.text import clean, shorten
 
 NOT_JUDGED = "pass mark: not judged, it needs 3 repetitions of the real model (--model)"
+CASES = {"--seen": with_seen_cases, "--unseen": with_unseen_cases}
 Say = Callable[[str], None]
 
 
@@ -214,14 +216,15 @@ def run(
 
 def main(argv: list[str] | None = None) -> None:
     args = sys.argv[1:] if argv is None else argv
-    unseen = args[:1] == ["--unseen"]
-    if args[unseen:] not in ([], ["--model"], ["--model", "--record"]):
-        raise SystemExit("error: usage: [--unseen] [--model [--record]]")
+    choose = CASES.get(args[0]) if args else None
+    options = args[1:] if choose else args
+    if options not in ([], ["--model"], ["--model", "--record"]):
+        raise SystemExit("error: usage: [--seen | --unseen] [--model [--record]]")
     settings.drop_empty()
     # Pack and clock come from the same place as in the demo
     pack = settings.pack_from_env()
-    if unseen:
-        pack = with_unseen_cases(pack)
+    if choose:
+        pack = choose(pack)
     clock = settings.clock_from_env(DEMO)
     run(
         pack,
