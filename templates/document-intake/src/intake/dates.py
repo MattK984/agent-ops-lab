@@ -98,8 +98,8 @@ def _date(year: str, month: str, day: str) -> date | None:
             int(name) if name.isdecimal() else _MONTHS[name],
             int(day),
         )
-    except ValueError:
-        return None  # 31 February
+    except (ValueError, KeyError):
+        return None  # 31 February, or a month with an odd letter such as "Auguſt"
 
 
 def find_dates(text: str) -> list[Found[date]]:

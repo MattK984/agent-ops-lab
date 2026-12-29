@@ -167,3 +167,8 @@ def test_two_known_misreadings():
     """The text does not tell them apart from "20.03.27" and "10 Uhr 30"."""
     assert dates_in("Version 2.4.27") == {date(2027, 4, 2)}
     assert times_in("8 Uhr 30 Kartons") == {time(8, 30)}
+
+
+def test_an_odd_letter_in_a_month_is_no_error():
+    """Without regard to case, "ſ" counts as an s."""
+    assert dates_in("2 Auguſt 2027") == dates_in("2. Auguſt 2027") == set()
