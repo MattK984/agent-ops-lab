@@ -89,6 +89,28 @@ def _after(t: datetime | None, ref: datetime | None) -> bool:
 # ---------------------------------------------------------------- acceptance status
 
 
+def facts_now(
+    state: dict[str, Any],
+    inventory: Inventory,
+    cve_id: str,
+    host_id: str,
+    hist: dict[str, list[dict[str, Any]]],
+) -> dict[str, Any]:
+    """Today's facts of a pair for `acceptance_status`, for the explain tool and the weekly digest.
+    `state`: its current finding (kev, cvss); `hist`: its `analyses` and finding `events`, by id."""
+    host = next((h for h in inventory.hosts if h.id == host_id), None)
+    return {
+        "cve_id": cve_id,
+        "kev": state["kev"],
+        "cvss": state["cvss"],
+        "host_hash": host_hash(host_facts(host.meta)) if host else None,
+        "host_source": host_source(inventory, host_id),
+        "host": host,
+        "analyses": hist["analyses"],
+        "events": hist["events"],
+    }
+
+
 def acceptance_status(
     decision: dict[str, Any] | None, facts_now: dict[str, Any], today: date
 ) -> tuple[str, list[dict[str, Any]]]:
@@ -256,8 +278,7 @@ def explain(
         return unknown(cve_id, host_id, today)
     decision = store.current_decision(cve_id, host_id)
     hist = store.pair_history(cve_id, host_id)
-    host = next((h for h in inventory.hosts if h.id == host_id), None)
-    hsrc = host_source(inventory, host_id)
+    facts = facts_now(state, inventory, cve_id, host_id, hist)
     a_src = row_src("analyses", state["analysis_id"])
     retire_ev = next(
         (e for e in reversed(hist["events"]) if e["event"] == "retired"), None
@@ -267,20 +288,7 @@ def explain(
     status: str | None = None
     checks: list[dict[str, Any]] = []
     if is_open:
-        status, checks = acceptance_status(
-            decision,
-            {
-                "cve_id": cve_id,
-                "kev": state["kev"],
-                "cvss": state["cvss"],
-                "host_hash": host_hash(host_facts(host.meta)) if host else None,
-                "host_source": hsrc,
-                "host": host,
-                "analyses": hist["analyses"],
-                "events": hist["events"],
-            },
-            today,
-        )
+        status, checks = acceptance_status(decision, facts, today)
     return {
         "cve_id": cve_id,
         "host_id": host_id,
@@ -294,7 +302,7 @@ def explain(
         "facts_at_decision": facts_at_decision(decision),
         "validity_checks": checks,
         "history": history(hist),
-        "host_context": host_context(host, hsrc),
+        "host_context": host_context(facts["host"], facts["host_source"]),
     }
 
 

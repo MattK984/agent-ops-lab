@@ -27,6 +27,6 @@
 | PROJ-23 | Read-only status command for the news digest | Approved | features/PROJ-23-read-only-status-command-for-the-news-digest/ |
 | PROJ-24 | Weekly watch report (Q-2.5-01) | Approved | features/PROJ-24-weekly-watch-report-q-2-5-01/ |
 | PROJ-25 | Daily backup and a tested restore (Q-2.5-09) | In Review | features/PROJ-25-daily-backup-and-a-tested-restore-q-2-5-09/ |
-| PROJ-26 | The weekly digest shows risk acceptances that need a new decision (Q-2.5-11) | Planned | features/PROJ-26-the-weekly-digest-shows-risk-acceptances-that-need-a-new-decision-q-2-5-11/ |
+| PROJ-26 | The weekly digest shows risk acceptances that need a new decision (Q-2.5-11) | In Review | features/PROJ-26-the-weekly-digest-shows-risk-acceptances-that-need-a-new-decision-q-2-5-11/ |
 
 Next free ID: PROJ-27
