@@ -136,6 +136,52 @@ def test_rules_table(changes, expected):
     assert step_and_rules(**changes) == expected
 
 
+@pytest.mark.parametrize(
+    "passage",
+    [
+        "Not available yet",
+        "We are waiting for the answer of the manufacturer",
+        "The release is pending",
+        "The vendor hasn't released it",
+        "The vendor hasn\u2019t released it",
+        "The manufacturer will release it in May",
+        "Die Freigabe liegt noch nicht vor",
+        "Die Freigabe ist beim Hersteller angefragt",
+        "Es gibt keine Freigabe",
+        "Die Freigabe wird nachgereicht",
+        "Die Freigabe des Herstellers steht noch aus",
+        "There is no vendor release",
+        "We have asked the manufacturer",
+    ],
+)
+def test_a_release_that_is_not_there_yet_counts_as_missing(passage):
+    assert step_and_rules(asset="scada-01", vendor_release=passage) == ("ask", ["A3"], [])  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "passage",
+    [
+        "The vendor has released this change",
+        "Der Hersteller der Steuerung hat die Änderung freigegeben.",
+        "Notably, the manufacturer released version 3.4 for your machine",
+        "The manufacturer has approved it, so nothing is outstanding on that side",
+        "Der Hersteller hat die beantragte Änderung ohne Auflagen freigegeben",
+        "The vendor has released the requested change and has no objections",
+    ],
+)
+def test_a_release_that_is_there_counts(passage):
+    assert step_and_rules(asset="scada-01", vendor_release=passage) == ("schedule", ["S1"], [])  # fmt: skip
+
+
+def test_u05_a_true_quote_that_says_not_yet_is_no_release():
+    """The wrong "schedule" of the real model on 2026-12-29: the value was filled with "not available yet"."""
+    passage = "Not available yet. We did not build this controller ourselves, so we have put the question to the manufacturer"
+    assert step_and_rules(
+        asset="plc-pack-01", vendor_release=passage,
+        start="2027-06-12 10:00", end="2027-06-12 14:00",
+    ) == ("ask", ["A3"], [])  # fmt: skip
+
+
 OWN = "Missing: the company that asks for the change; Musterwerk GmbH is the recipient"
 
 

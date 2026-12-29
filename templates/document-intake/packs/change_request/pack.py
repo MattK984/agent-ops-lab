@@ -222,8 +222,31 @@ def _no_asset(case: Case) -> list[str]:
     return ["Missing: the asset to be changed, by its name in our plant"]
 
 
+# A passage about the release that has one of these says or suggests that there is none yet. Then the release counts as
+# missing. A hit too many costs a question to the supplier, never a wrong "schedule". Left out on purpose, because they
+# also stand next to a true release: "outstanding", "without", "requested", "no" and "kein" without the release itself
+_NO_RELEASE_YET = re.compile(
+    r"(?<!\w)(?:"
+    r"not|never|none|yet|soon|pending|expected|refused|rejected|await\w*|wait|waiting|\w+n't|"
+    r"no (?:\w+ )?(?:release|approval)|asked (?:the|for)|"
+    r"will (?:\w+ )?(?:release|approve|confirm|follow|send|forward)|"
+    r"nicht|aussteh\w*|steht noch|warten|abwarten|angefragt|beantragt|abgelehnt|verweigert|folgt|nachgereicht|"
+    r"nachreichen|sobald|kein\w* (?:\w+ )?\w*freigabe"
+    r")(?!\w)"
+)
+
+
+def has_release(case: Case) -> bool:
+    """The document says that the vendor has released the change, and neither value nor quote sounds like "not yet"."""
+    release = case.fields.get("vendor_release")
+    if release is None:
+        return False
+    text = plain(f"{release.value}\n{release.quote or ''}").replace("\u2019", "'")
+    return not _NO_RELEASE_YET.search(text)
+
+
 def _no_release(case: Case) -> list[str]:
-    if case.value("vendor_release") is not None:
+    if has_release(case):
         return []
     return [
         f"Missing: a statement that the vendor of {a.id} has released this change"
@@ -389,7 +412,8 @@ PACK = Pack(
                 Field(
                     "vendor_release",
                     TEXT,
-                    "The passage that says the vendor of the system has released this change.",
+                    "The passage that says the vendor of the system has released this change. If the release is "
+                    "refused, still missing or only asked for, the field is null.",
                     "Vendor's release",
                     note="This is only a claim of the supplier. Check the release with the vendor "
                     "before you approve.",

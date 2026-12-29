@@ -226,6 +226,8 @@ This run led to the following changes, so the 12 documents are seen now, and the
 - The guard knows more of the usual [forms of dates and times](SPEC.md#dates-and-times), and a date or a time of the document may have another form in the summary.
 - The provider enforces the form of the answer (`strict`), and `eval` says what it got at a wrong place, for example `fields: dict_type, got a text`.
 - If a request names the plant itself as the company that asks, the company counts as missing (rule A1).
+- A passage such as "not available yet" is no vendor's release any more (rule A3). Before, any filled field was enough: in a check run after the first changes that led to
+  one wrong `schedule` for u05.
 
 Texts, labels, pass marks and the numbers above are unchanged.
 

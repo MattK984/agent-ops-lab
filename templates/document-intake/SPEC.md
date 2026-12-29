@@ -197,7 +197,7 @@ agents.
 | `change` | text | What will be changed |
 | `start`, `end` | period | Local time, Europe/Berlin |
 | `rollback` | text | How the old state is restored if it goes wrong |
-| `vendor_release` | text | The passage that says the vendor of the system has released this change |
+| `vendor_release` | text | The passage that says the vendor of the system has released this change; empty if the release is refused, still missing or only asked for |
 | `safety` | choice: `yes`, `not_stated` | Whether the document says that a safety function is touched. There is no "no": see E2 |
 
 ### Next steps
@@ -222,7 +222,7 @@ open points in one reply.
 | E2 | `safety` is `yes`, or a word from the safety list is in the document (see below) | `escalate` |
 | A1 | `company`, `person`, `change`, `start`, `end` or `rollback` is missing. The plant itself as `company` counts as missing | `ask` |
 | A2 | No asset from the reference data is named in the quote of `asset` | `ask` |
-| A3 | An asset needs the vendor's release and `vendor_release` is missing | `ask` |
+| A3 | An asset needs the vendor's release and `vendor_release` is missing, or its value or quote has a word such as "not", "yet", "waiting", "nicht" or "angefragt" | `ask` |
 | A4 | The work does not lie completely within one maintenance window of every asset | `ask` |
 | A5 | The start is less than 5 days away | `ask` |
 | S1 | Otherwise | `schedule` |
@@ -238,6 +238,7 @@ open points in one reply.
 - **A4 needs start and end;** a missing one is already A1. Without a known asset, A3 and A4 don't apply. Windows include their first and last minute.
 - **A5:** 5 days are 5 times 24 hours. If the clock change makes a time ambiguous, the more careful reading counts.
 - **Other assets named in the document** are shown as "also named" and change no step.
+- **"Not available yet" is no release.** In one repetition on 2026-12-29 the real model filled `vendor_release` for u05, whose text says that the release is not there yet, and a filled field was enough for `schedule`. A fixed list of words and short phrases in German and English now makes A3 ask. It can ask once too often, it never leads to `schedule`; a denial without any of these words is still not found.
 - **`vendor_release` is a claim.** The page shows the quote and asks the person to check the release before approving.
 
 ### Reference data
