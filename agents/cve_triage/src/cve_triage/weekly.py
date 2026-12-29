@@ -1,7 +1,11 @@
 """Weekly CVE digest (Q-2.1-05, step 3): current state + the week's activity.
 
-Two parts, both deterministic (no model call):
+Three parts, all deterministic (no model call):
 
+- **Risk acceptances to decide again** (PROJ-26): the open findings whose risk acceptance is no longer
+  valid, has ended or ends within ENDS_SOON_DAYS days. `explain.acceptance_status` decides, on the
+  decisions, analyses and events from before the end of the week (cve.finding_events, cve.analyses) and
+  today's CVSS, KEV and inventory. Only shown when there is a case. It only reads.
 - **Open now**: the current state at the end of the week, `cve.findings_as_of(week_end)` with
   status open (PROJ-7): every pair that is not retired, with its latest analysis, no age cutoff.
   "Open" means "still affected as far as the agent knows", not "assessed recently". Open
@@ -23,16 +27,28 @@ import html
 import json
 import os
 from collections import Counter, defaultdict
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from cve_triage.assess import BUNDLE
+from cve_triage.decide import ACCEPTED
 from cve_triage.digest import action, bundle_lines, estate_label, estate_name
+from cve_triage.explain import (
+    CHECKS,
+    EXPIRED,
+    INVALIDATED,
+    VALID,
+    acceptance_status,
+    facts_now,
+)
 from cve_triage.matcher import SECTOR_OT, Inventory
 
 PRIOS = ("P1", "P2", "P3", "P4")
 TOP_P2 = 15
 MAX_P1_ROWS = 50
+ENDS_SOON_DAYS = 14  # a valid acceptance is listed from this many days before its end
+ENDS_SOON = "ends_soon"
+ACCEPTANCE_STATES = (INVALIDATED, EXPIRED, ENDS_SOON)  # most urgent first
 
 # The one definition of current findings (db/migrations/005_finding_state.sql)
 # guard_reasons (PROJ-9): digest.action() withholds an action the guard found a URL in
@@ -116,6 +132,98 @@ def load(
     }
 
 
+def acceptance_case(
+    row: dict[str, Any], decision: dict[str, Any], facts: dict[str, Any], today: date
+) -> dict[str, Any] | None:
+    """The digest's case for one open finding and its acceptance, or None if nobody has to decide
+    again yet. Holds no name and no free text of the decision: the digest goes to Telegram."""
+    status, checks = acceptance_status(decision, facts, today)
+    days = (decision["valid_until"] - today).days
+    if status == VALID and days <= ENDS_SOON_DAYS:
+        status = ENDS_SOON
+    if status not in ACCEPTANCE_STATES:
+        return None
+    return {
+        "cve_id": row["cve_id"],
+        "host_id": row["host_id"],
+        "final_priority": row["final_priority"],
+        "state": status,
+        "valid_until": decision["valid_until"],
+        "days": days,  # until the end date, negative once it has passed
+        "changes": [
+            CHECKS[c["name"]][1]
+            for c in checks
+            if not c["passed"] and c["name"] != "expiry"
+        ],
+        "synthetic": bool((decision["rationale"] or {}).get("synthetic")),
+    }
+
+
+def acceptances(conn, d: dict[str, Any], inventory: Inventory) -> list[dict[str, Any]]:
+    """The risk acceptances of the open findings in `d` (from `load`) that need a new decision, as of
+    `week_end`. The latest decision per pair is read here because cve.current_decisions knows no date;
+    the filter is the same (an approval never counts)."""
+    open_rows = {(r["cve_id"], r["host_id"]): r for r in d["open"]}
+    end = d["week_end"]
+    with conn.cursor() as cur:
+        latest = _rows(
+            cur,
+            """
+            SELECT DISTINCT ON (cve_id, host_id)
+                   id, cve_id, host_id, reason, rationale, valid_until, created_at
+              FROM cve.finding_events
+             WHERE event = 'decision' AND reason IN ('risk_accepted', 'acceptance_revoked')
+               AND created_at < %(e)s
+             ORDER BY cve_id, host_id, id DESC""",
+            {"e": end},
+        )
+        accepted = {
+            (e["cve_id"], e["host_id"]): e
+            for e in latest
+            if e["reason"] == ACCEPTED and (e["cve_id"], e["host_id"]) in open_rows
+        }
+        if not accepted:
+            return []
+        p = {
+            "e": end,
+            "cves": [cve_id for cve_id, _ in accepted],
+            "hosts": [host_id for _, host_id in accepted],
+        }
+        history = """
+             WHERE created_at < %(e)s
+               AND (cve_id, host_id) IN (SELECT * FROM unnest(%(cves)s::text[], %(hosts)s::text[]))
+             ORDER BY id"""
+        analyses = _rows(
+            cur,
+            "SELECT id, cve_id, host_id, created_at, final_priority FROM cve.analyses"
+            + history,
+            p,
+        )
+        events = _rows(
+            cur,
+            "SELECT id, cve_id, host_id, created_at, event FROM cve.finding_events"
+            + history,
+            p,
+        )
+    hist: dict[tuple[str, str], dict[str, list[dict[str, Any]]]] = {
+        pair: {"analyses": [], "events": []} for pair in accepted
+    }
+    for kind, rows in (("analyses", analyses), ("events", events)):
+        for r in rows:
+            hist[r["cve_id"], r["host_id"]][kind].append(r)
+    today = end.astimezone(UTC).date()
+    cases = (
+        acceptance_case(
+            open_rows[pair],
+            decision,
+            facts_now(open_rows[pair], inventory, *pair, hist[pair]),
+            today,
+        )
+        for pair, decision in accepted.items()
+    )
+    return [c for c in cases if c is not None]
+
+
 def is_stale(d: dict[str, Any], r: dict[str, Any]) -> bool:
     """Open, but the latest analysis is older than WEEKLY_OPEN_DAYS days."""
     return r["created_at"] < d["week_end"] - timedelta(days=d["open_days"])
@@ -142,6 +250,9 @@ def stats(d: dict[str, Any]) -> dict[str, Any]:
     open_by = Counter(r["final_priority"] for r in d["open"] if not r["deferred"])
     # only when there is one, so the stats of an estate without bundles stay as they were (PROJ-11)
     bundled = {"bundle": route[BUNDLE]} if route[BUNDLE] else {}
+    cases = Counter(c["state"] for c in d.get("acceptances") or [])
+    # the same: only when there is a case (PROJ-26)
+    accepted = {"acceptances": {s: cases[s] for s in ACCEPTANCE_STATES}}
     return {
         "runs_ok": runs.get("ok", {}).get("n", 0),
         "runs_failed": runs.get("failed", {}).get("n", 0),
@@ -169,6 +280,7 @@ def stats(d: dict[str, Any]) -> dict[str, Any]:
         "reopened": (d.get("events") or {}).get("reopened", 0),
         "backlog_start": d["backlog"]["start"],
         "backlog_end": d["backlog"]["end"],
+        **(accepted if cases else {}),
     }
 
 
@@ -189,6 +301,68 @@ def _how(r: dict[str, Any]) -> str:
     return r["guard_result"]
 
 
+def _days(n: int) -> str:
+    return f"{n} day" if n == 1 else f"{n} days"
+
+
+def _acceptance_state(c: dict[str, Any]) -> str:
+    if c["state"] == INVALIDATED:
+        return "no longer valid"
+    if c["state"] == EXPIRED:
+        return f"ended {_days(-c['days'])} ago"
+    return f"ends in {_days(c['days'])}" if c["days"] else "ends today"
+
+
+def acceptance_lines(cases: list[dict[str, Any]]) -> list[str]:
+    """The section of the Markdown, every case in it; nothing without a case."""
+    if not cases:
+        return []
+    lines = [
+        f"## Risk acceptances to decide again · {len(cases)}",
+        "",
+        "| Host | CVE | Priority now | State | Valid until | What changed |",
+        "|---|---|---|---|---|---|",
+    ]
+    for c in sorted(
+        cases,
+        key=lambda c: (
+            ACCEPTANCE_STATES.index(c["state"]),
+            c["valid_until"],
+            c["host_id"],
+            c["cve_id"],
+        ),
+    ):
+        changed = ", ".join(c["changes"]) or "–"
+        demo = " (synthetic demo decision)" if c["synthetic"] else ""
+        lines.append(
+            f"| {c['host_id']} | [{c['cve_id']}](https://nvd.nist.gov/vuln/detail/{c['cve_id']}) | "
+            f"{c['final_priority']} | {_acceptance_state(c)} | {c['valid_until'].isoformat()} | "
+            f"{changed}{demo} |"
+        )
+    return [
+        *lines,
+        "",
+        (
+            "Renew with cve-decide accept, or end it with cve-decide revoke; "
+            "see docs/cve-triage/decisions.md. Listed every week until then."
+        ),
+        "",
+    ]
+
+
+def acceptance_caption(counts: dict[str, int] | None) -> list[str]:
+    """The caption line with the counts of `stats`, only the parts that are not zero."""
+    if not counts:
+        return []
+    soon = counts[ENDS_SOON]
+    parts = [
+        (counts[INVALIDATED], "no longer valid"),
+        (counts[EXPIRED], "ended"),
+        (soon, "ends soon" if soon == 1 else "end soon"),
+    ]
+    return ["Risk acceptances: " + " · ".join(f"{n} {t}" for n, t in parts if n)]
+
+
 def render(d: dict[str, Any], inventory: Inventory | None = None) -> str:
     """`inventory`: names the estate and gives the patch windows of the bundle section."""
     st = stats(d)
@@ -206,6 +380,7 @@ def render(d: dict[str, Any], inventory: Inventory | None = None) -> str:
         "",
         f"Week {_ts(d['week_start'])} → {_ts(d['week_end'])} UTC · {estate_label(inventory)}",
         "",
+        *acceptance_lines(d.get("acceptances") or []),
         "## Open now · current findings (latest assessment per CVE × host, not retired)",
         "",
         (
@@ -340,6 +515,7 @@ def caption(d: dict[str, Any], inventory: Inventory | None = None) -> str:
         "",
         f"<b>Open now:</b> P1 {o['P1']} · P2 {o['P2']} · P3 {o['P3']} · P4 {o['P4']}",
         f"Deferred {st['open_deferred']} · needs review {st['open_needs_review']} · stale {st['open_stale']}",
+        *acceptance_caption(st.get("acceptances")),
         "",
         f"<b>Week:</b> runs {st['runs_ok']} ok / {st['runs_failed']} failed · {st['cves_fetched']:,} CVEs read",
         f"Analyses {st['analyses']} (model {st['model']}, raised {st['raised']}){cost}",
@@ -432,6 +608,7 @@ def main() -> None:
     with psycopg.connect(os.getenv("DATABASE_URL", ""), autocommit=True) as conn:
         require_least_privilege(conn)
         d = load(conn, end, days, open_days)
+        d["acceptances"] = acceptances(conn, d, inventory)
         md = render(d, inventory)
         digest_id = save(conn, d, md)
         if notifier:

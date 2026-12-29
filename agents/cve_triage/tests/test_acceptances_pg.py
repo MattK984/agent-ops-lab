@@ -51,8 +51,13 @@ class World:
         raw = {**fx.TOMCAT, **over}
         self.store.save_cves([(normalize(raw), raw)])
 
-    def analysis(self, prio, at, route="llm"):
+    def analysis(self, prio, at, deferred=False):
         """Dated by hand, so written as the owner."""
+        evidence = {
+            "route": "cap" if deferred else "llm",
+            "cpes": [CPE],
+            "fingerprint": {"deferred": deferred},
+        }
         with login(self.conn, OWNER):
             return self.conn.execute(
                 """INSERT INTO cve.analyses (run_id, cve_id, host_id, rule_priority, final_priority,
@@ -62,7 +67,7 @@ class World:
                     self.run_id,
                     *TOMCAT,
                     prio,
-                    json.dumps({"route": route, "cpes": [CPE]}),
+                    json.dumps(evidence),
                     at,
                 ),
             ).fetchone()[0]
@@ -81,9 +86,10 @@ class World:
         )
 
     def event(self, name, reason):
+        """In a run of its own: a retirement counts only after the run of the latest analysis."""
         return insert(
             self.conn,
-            run_id=self.run_id,
+            run_id=self.store.start_run(self.now, self.now),
             cve_id=CVE,
             host_id=HOST,
             event=name,
@@ -149,7 +155,7 @@ def reopened(w, tmp_path):
 
 
 def deferred(w, tmp_path):
-    w.analysis("P2", w.now + timedelta(minutes=5), route="cap")
+    w.analysis("P2", w.now + timedelta(minutes=5), deferred=True)
 
 
 GONE = ["host facts changed", "compensating control removed", "software changed"]
@@ -192,7 +198,7 @@ def test_listed_and_the_explain_tool_agrees(
 
 def test_deferred_pair_shows_its_priority_of_today(world):
     world.accept(5)
-    world.analysis("P1", world.now + timedelta(minutes=5), route="cap")
+    world.analysis("P1", world.now + timedelta(minutes=5), deferred=True)
     d = world.digest()
     (r,) = [r for r in d["open"] if (r["cve_id"], r["host_id"]) == TOMCAT]
     assert r["deferred"] is True
