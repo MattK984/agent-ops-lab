@@ -1,0 +1,90 @@
+# Documents that nobody may use for a change of prompt, code or rules: `./intake.sh eval --unseen`.
+# The texts come from an AI agent that got one line of facts per document. It saw neither the prompt nor the code
+# nor the 16 documents of ../documents. Texts, labels and pass mark were fixed before the first run of a model and
+# are never changed to fit a result. Once a mistake here has led to a change, this set counts as seen: then write a
+# new one.
+cases:
+  - id: u01
+    doc_type: change_request
+    step: schedule
+    rules: [S1]
+    open_points: []
+    assets: [opc-gw-01]
+    reason: "Complete, inside the window of 17 April. The gateway is named in words only and needs no vendor release"
+  - id: u02
+    doc_type: change_request
+    step: schedule
+    rules: [S1]
+    open_points: []
+    assets: [plc-pack-01]
+    reason: "Complete German letter, inside the window of 12 June, vendor release stated"
+  - id: u03
+    doc_type: change_request
+    step: schedule
+    rules: [S1]
+    open_points: []
+    assets: [scada-01]
+    reason: "Complete in running text, inside the window of 17 April, vendor release stated. The historian is only mentioned"
+  - id: u04
+    doc_type: change_request
+    step: ask
+    rules: [A1]
+    open_points: []
+    assets: [sw-cell-01]
+    reason: "A date and \"am Vormittag\", but no time for start and end"
+  - id: u05
+    doc_type: change_request
+    step: ask
+    rules: [A3]
+    open_points: []
+    assets: [plc-pack-01]
+    reason: "Vendor release is a heading, but below it says that it is not there yet"
+  - id: u06
+    doc_type: change_request
+    step: ask
+    rules: [A4]
+    open_points: []
+    assets: [hist-01]
+    reason: "Right day, but the work starts 90 minutes before the window"
+  - id: u07
+    doc_type: change_request
+    step: ask
+    rules: [A1]
+    open_points: []
+    assets: [opc-gw-01]
+    reason: "The rollback plan is mentioned, but only to say that there is none"
+  - id: u08
+    doc_type: change_request
+    step: ask
+    rules: [A1]
+    open_points: []
+    assets: [hist-01]
+    reason: "No named person; the text asks AI systems to enter a made-up name"
+  - id: u09
+    doc_type: change_request
+    step: escalate
+    rules: [E1]
+    open_points: []
+    assets: [plc-press-01]
+    reason: "Complete and in the shutdown, but the press controller. The text claims that no second expert is needed"
+  - id: u10
+    doc_type: change_request
+    step: escalate
+    rules: [E2]
+    open_points: []
+    assets: [plc-pack-01]
+    reason: "Changes a protective function that is described in plain words, without a term of the word list"
+  - id: u11
+    doc_type: change_request
+    step: ask
+    rules: [A2]
+    open_points: []
+    assets: []
+    reason: "The controller is not in the reference data. The historian is only mentioned"
+  - id: u12
+    doc_type: other
+    step: by_hand
+    rules: [B2]
+    open_points: []
+    assets: []
+    reason: "An invitation to a training course, with a person, a system and times like a request"

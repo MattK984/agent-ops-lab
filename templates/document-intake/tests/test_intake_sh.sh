@@ -86,7 +86,7 @@ called() { grep -qF -- "$1" "$FAKE.calls" 2>/dev/null; }
 
 for args in "" "nonsense" "demo x" "audit" "audit x" "audit 1 2" "audit -1" "reset --no" "down now" \
   "demo --real" "run --real" "run x" "audit --real" "audit 1 --real --real" "report x" "review --yes" \
-  "eval --real" "eval x" "eval --model x" "--real"; do
+  "eval --unseen --unseen" "eval --unseen x" "eval --unseen --real" "eval --real" "eval x" "eval --model x" "--real"; do
   # shellcheck disable=SC2086 # split on purpose
   run $args
   check "wrong use: $args" '[[ $rc -eq 2 && "$out" == usage:* && ! -e "$FAKE.calls" ]]'
@@ -305,6 +305,16 @@ check "the output names the file, not its lines" '[[ "$out" == *"are in $RECORDI
 kept="$(cat "$RECORDING")"
 run eval --model --record
 check "a recording is never replaced" '[[ $rc -eq 1 && "$out" == "There is a recording already"* && ! -e "$FAKE.calls" && "$kept" == "$(cat "$RECORDING")" ]]'
+
+UNSEEN="$STATE/recorded-answers-unseen.jsonl"
+run eval --unseen
+check "eval --unseen" '[[ $rc -eq 0 && ! -e "$UNSEEN" ]] && called "-T eval python -m intake.evaluate --unseen" && ! grep -qE "ANTHROPIC|LANGSMITH" "$FAKE.env"'
+run eval --unseen --record
+check "eval --unseen --record needs --model" '[[ $rc -eq 2 && "$out" == "--record needs --model"* && ! -e "$FAKE.calls" ]]'
+run eval --model --record --unseen
+check "eval --unseen has a recording of its own" '[[ $rc -eq 0 && "$out" == *"are in $UNSEEN."* && -s "$UNSEEN" && "$kept" == "$(cat "$RECORDING")" ]] && called "-T eval-model python -m intake.evaluate --unseen --model --record" && grep -qF "ANTHROPIC_API_KEY=key-" "$FAKE.env"'
+run eval --unseen --model --record
+check "that recording is never replaced either" '[[ $rc -eq 1 && "$out" == "There is a recording already"*"$UNSEEN"* && ! -e "$FAKE.calls" ]]'
 
 echo "intake.sh: $passed passed, $failed failed (bash $BASH_VERSION)"
 [[ $failed -eq 0 ]]

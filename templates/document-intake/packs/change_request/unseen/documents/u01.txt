@@ -1,0 +1,22 @@
+From: Harriet Beispiel, Nordlicht Automation Ltd
+To: Production IT, Musterwerk GmbH
+Sent: Tuesday, 23 February 2027
+Subject: OPC gateway - new polling groups
+
+Dear colleagues,
+
+Nordlicht Automation would like to make a change to your OPC gateway. At present all tags are read in one
+large group every second. We want to split them into three groups with cycles of 1, 5 and 30 seconds, which
+reduces the number of requests the gateway sends.
+
+Our technician Oskar Mustermann will come to your plant on Saturday, 17 April 2027. He plans to begin at 08:30
+and to be finished by 11:45.
+
+Before touching anything he exports the current configuration to a file. If the new groups do not behave as
+expected, he imports that file again and restarts the gateway service, and you are back to today's setup.
+
+Could you let me know whether the date suits you?
+
+Kind regards,
+Harriet Beispiel
+Project Coordination

@@ -1,0 +1,19 @@
+Betreff: VLAN für Etikettendrucker auf sw-cell-01
+Datum: 22. Feb. 2027
+Von: Kabelbach Netzwerkservice KG, Jörn Beispielmann
+
+Hallo zusammen,
+
+die neuen Etikettendrucker sollen ein eigenes VLAN bekommen. Dafür müssten wir am Switch sw-cell-01 das VLAN 40
+anlegen und die Ports 17 bis 20 umstellen. Die übrigen Ports bleiben, wie sie sind.
+
+Vorschlag: Samstag, 12. Juni 2027, am Vormittag. Es kommt Frau Swantje Muster aus unserem Technikteam, die euer
+Netz schon vom letzten Ausbau kennt.
+
+Falls etwas nicht klappt: Die laufende Konfiguration wird vor Beginn gesichert. Frau Muster lädt sie dann
+einfach zurück auf den Switch, und die vier Ports hängen wieder im alten Netz.
+
+Passt das bei euch? Eine kurze Rückmeldung genügt.
+
+Viele Grüße
+Jörn Beispielmann

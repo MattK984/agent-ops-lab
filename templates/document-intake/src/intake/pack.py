@@ -8,7 +8,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -161,6 +161,8 @@ class Pack:
     draft_values: Callable[[Case, Result], DraftValues]
     entries_label: str = "Reference data"
     scoring: Scoring | None = None  # only for the eval
+    # A second set of cases in the folder `unseen`, never used for a change of the pack or the engine
+    unseen: Scoring | None = None
     templates: dict[str, str] = field(default_factory=dict)  # filled by load_pack
 
     def fields_of(self, document_type: str | None) -> tuple[Field, ...]:
@@ -202,8 +204,8 @@ def problems(pack: Pack) -> list[str]:
     for g in pack.groups:
         if g.step not in steps | {BY_HAND}:
             out.append(f"a group names the unknown step {g.step}")
-    if scoring := pack.scoring:
-        types = {t.name for t in pack.document_types}
+    types = {t.name for t in pack.document_types}
+    for scoring in filter(None, (pack.scoring, pack.unseen)):
         for step in (scoring.word_step, scoring.never_wrong, scoring.never_missed):
             if step not in steps:
                 out.append(f"the scoring names the unknown step {step}")
@@ -211,6 +213,13 @@ def problems(pack: Pack) -> list[str]:
             if name not in types:
                 out.append(f"the scoring names the unknown document type {name}")
     return out
+
+
+def with_unseen_cases(pack: Pack) -> Pack:
+    """The same pack, but the eval finds the cases, documents and answers of the unseen set."""
+    if pack.unseen is None:
+        raise SystemExit(f"error: the pack {pack.name} has no unseen documents")
+    return replace(pack, folder=pack.folder / "unseen", scoring=pack.unseen)
 
 
 def load_pack(folder: Path) -> Pack:

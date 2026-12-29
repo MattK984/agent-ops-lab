@@ -1,0 +1,18 @@
+Subject: Trend pages on scada-01
+26 February 2027
+
+Hello Musterwerk team,
+
+As discussed with your shift leads, we at Bluebarrow Control Systems would like to rework the trend pages on
+scada-01, so that operators can compare two batches on a single screen instead of flipping back and forth. My
+colleague Imogen Testerby would do the work on 17 April 2027, starting at nine in the morning (09:00) and
+wrapping up by 15:00. The manufacturer of the SCADA system has looked at the new pages and approved the change
+for your installation, so nothing is outstanding on that side. Imogen takes a full project backup first thing;
+should the new pages cause trouble, she will simply restore that backup and your operators will see the screens
+they know today. The curves still draw their data from hist-01, by the way, but hist-01 itself is not changed.
+
+Shall I send you the drafts?
+
+Best wishes,
+Desmond Placeholder
+Bluebarrow Control Systems

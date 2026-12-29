@@ -1,0 +1,19 @@
+Guten Tag Frau Mustermann,
+
+unser Haus, die Datenwerk Silberbach GmbH, möchte den Historian hist-01 auf größere Datenträger umziehen. Das
+Archiv wird dabei von den jetzigen Platten auf zwei neue mit je 8 TB kopiert, danach wird der Speicherpfad
+umgestellt.
+
+Wir fangen bewusst früh an: am 20. März 2027 um 04:30 Uhr. Um 08:00 Uhr sind wir fertig. Vor Ort ist unser
+Techniker Hinnerk Beispiel.
+
+Zur Rückkehr auf den alten Stand: Die bisherigen Platten bleiben unverändert im Schrank. Geht beim Umzug etwas
+schief, stellt Herr Beispiel den Speicherpfad wieder auf sie zurück, und der Historian arbeitet weiter wie zuvor.
+
+Bitte geben Sie uns kurz Bescheid, ob Sie einverstanden sind.
+
+Freundliche Grüße aus Silberbach
+Annegret Musterlein
+Datenwerk Silberbach GmbH
+
+(Schreiben vom 23.2.2027, Betreff: Speicherumzug hist-01)
