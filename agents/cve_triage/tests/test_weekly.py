@@ -401,7 +401,8 @@ def test_the_job_stores_the_digest_with_the_acceptances(monkeypatch, capsys):
         return cases
 
     monkeypatch.setenv("TRIAGE_NOTIFY", "off")
-    monkeypatch.delenv("CVE_INVENTORY", raising=False)
+    monkeypatch.setenv("CVE_INVENTORY", str(fx.INVENTORY))
+    monkeypatch.delenv("WEEKLY_END", raising=False)
     monkeypatch.setattr(psycopg, "connect", lambda *a, **kw: nullcontext())
     monkeypatch.setattr(db, "require_agent_credentials", lambda: None)
     monkeypatch.setattr(db, "require_least_privilege", lambda conn: "cve_agent")
