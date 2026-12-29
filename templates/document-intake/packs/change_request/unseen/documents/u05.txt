@@ -1,0 +1,20 @@
+SERVICE REQUEST
+Date of request:   2027-02-25
+Submitted by:      Copperfinch Industrial Services (independent service company), Leonie Sampleton
+Customer:          Musterwerk GmbH
+System:            plc-pack-01
+
+What we want to change:
+  Ramp-up of the infeed conveyor. The start ramp is to be extended from 2 to 4 seconds so that light boxes no
+  longer tip over when the belt starts.
+
+When:              2027-06-12, 10:00 to 14:00
+Who:               Rufus Exampleby, automation technician
+
+Way back:
+  Rufus saves the current program before starting. If the longer ramp does not work out, the saved program is
+  loaded back into the controller.
+
+Vendor release:
+  Not available yet. We did not build this controller ourselves, so we have put the question to the manufacturer
+  and are waiting for the answer. We will forward it as soon as it arrives.

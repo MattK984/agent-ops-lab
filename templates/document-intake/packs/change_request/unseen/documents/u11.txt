@@ -1,0 +1,20 @@
+Betr.: Kühlwasseranlage, Anpassung der Pumpenregelung
+Eiswinkel Anlagenbau GmbH, 25. Februar 2027
+
+Sehr geehrter Herr Musterhuber,
+
+am 20. März 2027 würden wir gern an die Kühlwasseranlage. Unser Techniker Korbinian Beispielhofer ist von 08:00 bis
+14:30 Uhr bei Ihnen eingeplant.
+
+Worum geht es? Die Steuerung plc-cool-03 schaltet die beiden Pumpen heute nach festen Zeiten um. Nach der
+Änderung wechselt sie nach Betriebsstunden, damit beide Pumpen gleich lange laufen. Die Freigabe des
+Steuerungsherstellers für genau diese Änderung an Ihrer Anlage liegt uns vor.
+
+Die Messwerte der Steuerung werden auch in hist-01 aufgezeichnet. Daran ändert sich nichts, hist-01 bleibt
+unangetastet.
+
+Wenn die neue Umschaltung nicht wie gewünscht arbeitet, überträgt Herr Beispielhofer das alte Programm aus der
+Datensicherung zurück. Die Pumpen wechseln dann wieder nach festen Zeiten.
+
+Es grüßt Sie
+Notburga Exempel, Projektleitung

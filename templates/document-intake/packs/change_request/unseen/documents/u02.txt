@@ -1,0 +1,28 @@
+Falkenried Verpackungstechnik GmbH
+Abteilung Kundendienst
+
+Musterwerk GmbH
+Instandhaltung
+
+                                                                        Falkenried, den 24.02.2027
+
+Antrag auf Programmänderung an der Steuerung plc-pack-01 (Verpackungslinie)
+
+Sehr geehrte Damen und Herren,
+
+hiermit beantragen wir, das Programm der oben genannten Steuerung anzupassen. Künftig soll die Linie neben den
+Kartons mit 12 Stück auch Kartons mit 18 Stück verarbeiten. Dazu wird der Baustein für die Stückzählung
+erweitert und ein weiteres Rezept angelegt.
+
+Die Arbeiten führt unser Servicetechniker, Herr Tilman Beispiel, am 12.06.2027 in der Zeit von 07:00 Uhr bis
+13:30 Uhr aus.
+
+Der Hersteller der Steuerung hat die Änderung für diese Anlage geprüft und schriftlich freigegeben.
+
+Sollte die Umstellung misslingen, spielt Herr Beispiel den zuvor gesicherten Programmstand wieder ein. Die Linie
+läuft dann wie bisher mit Kartons zu 12 Stück.
+
+Mit freundlichen Grüßen
+
+Roswitha Musterfrau
+Leiterin Kundendienst

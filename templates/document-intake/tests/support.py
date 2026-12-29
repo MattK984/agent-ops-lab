@@ -28,6 +28,7 @@ ROOT = Path(__file__).parent.parent
 PACK = load_pack(ROOT / "packs" / "change_request")
 VISIT = load_pack(Path(__file__).parent / "visit_pack")
 ALL_DOCUMENTS = PACK.folder / "documents"
+UNSEEN_DOCUMENTS = PACK.folder / "unseen" / "documents"
 # Answers written by hand that never change, for every test that is not about the answers of the pack: a recording
 # of the real model replaces those. Most tests need three documents only: c01, c05 and c08
 FIXED_ANSWERS = Path(__file__).parent / "data" / "answers.jsonl"

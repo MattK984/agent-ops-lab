@@ -1,0 +1,19 @@
+Hi all,
+
+Gideon here from Tanglewood Interfaces, writing on Wed 24 Feb 2027.
+Re: extra tags on opc-gw-01
+
+Quick one from us. Your energy team asked for the twelve new power meters to show up in their reports, so we'd
+like to add those meters as tags on opc-gw-01. That's all we'd be changing.
+
+Philippa Dummyfield is our technician for this one. She's free on Saturday the 20th of March 2027 and would be
+with you from 1 pm until 4 pm.
+
+You usually ask how we'd get back to the old state. Honestly, we haven't planned anything for that. We've added
+tags like these dozens of times and nothing can go wrong here, so there's no fallback in our plan.
+
+Shout if the afternoon doesn't suit!
+
+Cheers,
+Gideon Mockridge
+Tanglewood Interfaces

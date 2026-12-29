@@ -1,0 +1,24 @@
+Subject: Cleaning mode for the packaging line, plc-pack-01
+From: Wendeline Mustermann (Larkhill Packaging Controls)
+Date: Mon, 22 Feb 2027
+
+Good morning,
+
+your cleaning crew asked us for a mode in which the belts creep along slowly while they wipe them down. We can add
+that to the program of plc-pack-01.
+
+- Appointment: 12 June 2027, 06:30 until 12:30
+- Technician on site: Alistair Beispiel
+
+One thing you should know: the change also alters the function that protects people by stopping the machine as
+soon as somebody opens a cover. In cleaning mode the belts would keep moving slowly with a cover open; in normal
+operation the machine would still stop as it does now.
+
+- Manufacturer: has approved this change for your line, confirmation received last week
+- If it goes wrong: Alistair loads the previous program from the backup he makes that morning, and the line runs
+  exactly as before
+
+Would you please confirm the appointment?
+
+Many thanks
+Wendeline

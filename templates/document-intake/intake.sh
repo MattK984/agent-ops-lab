@@ -14,6 +14,7 @@
 # The labelled examples
 #   ./intake.sh eval              score the stored answers. No key, no network
 #   ./intake.sh eval --model [--record]   score the real model; --record keeps its first answers
+#   ./intake.sh eval --unseen ...     the same with the documents that were never used for a change
 #
 # Needs Docker with Compose and nothing else. Runs with bash 3.2 (macOS), so: no associative arrays, no
 # ${x,,}, no mapfile, and no empty array under `set -u`.
@@ -42,7 +43,7 @@ die() {
 
 usage() {
   echo "usage: ./intake.sh demo | run | review [--real] | audit <id> [--real] | report [--real] | down [--real] |"
-  echo "                   eval [--model [--record]] | reset [--yes]"
+  echo "                   eval [--unseen] [--model [--record]] | reset [--yes]"
 }
 
 # ---------------------------------------------------------------- demo, real use, eval
@@ -289,9 +290,9 @@ show_result() {
   if [[ -n "$1" ]]; then rm -f "$1.new"; fi
 }
 
-evaluate() { # $1 = nothing, --model or --model --record
+evaluate() { # $1 = nothing, --model or --model --record, each also after --unseen
   local code=0 reason service=eval file=""
-  if [[ -n "$1" ]]; then service=eval-model; fi
+  if [[ "$1" == *--model* ]]; then service=eval-model; fi
   if [[ "$1" == *--record ]]; then file="$RECORDING"; fi
   build eval
   # shellcheck disable=SC2086 # split on purpose
@@ -341,12 +342,22 @@ case "$command" in
   audit) [[ "$rest" =~ ^[0-9]+$ ]] || wrong_use ;;
   reset) [[ -z "$rest" || "$rest" == --yes ]] || wrong_use ;;
   eval)
+    unseen=""
+    case " $rest " in *" --unseen "*)
+      unseen="--unseen"
+      RECORDING="$STATE/recorded-answers-unseen.jsonl"
+      rest=" $rest "
+      rest="${rest/ --unseen / }" # once; a second one is wrong use
+      rest="${rest# }" rest="${rest% }"
+      ;;
+    esac
     case "$rest" in
       "" | --model | "--model --record") ;;
       "--record --model") rest="--model --record" ;;
       --record) die "--record needs --model: only answers of the real model are recorded." 2 ;;
       *) wrong_use ;;
     esac
+    rest="$unseen${unseen:+${rest:+ }}$rest"
     ;;
   *) wrong_use ;;
 esac
@@ -365,7 +376,7 @@ case "$command$FLAG $rest" in
     need_settings REVIEWER_NAME
     ;;
   "report --real "*) load_settings "INTAKE_PRICE_INPUT INTAKE_PRICE_OUTPUT" ;;
-  "eval --model"*)
+  "eval --model"* | "eval --unseen --model"*)
     load_settings "ANTHROPIC_API_KEY INTAKE_MODEL INTAKE_PRICE_INPUT INTAKE_PRICE_OUTPUT LANGSMITH_API_KEY LANGSMITH_ENDPOINT"
     need_settings ANTHROPIC_API_KEY
     if [[ "$rest" == *--record && -e "$RECORDING" ]]; then

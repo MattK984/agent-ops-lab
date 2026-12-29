@@ -40,7 +40,7 @@ examples never go out of date.
 | `./intake.sh audit <id> [--real]` | Prints the history of one proposal |
 | `./intake.sh report [--real]` | Documents by step and decision, time to decision, tokens and cost per completed document |
 | `./intake.sh down [--real]` | Stops everything. The data stays |
-| `./intake.sh eval [--model [--record]]` | [Scores the 16 examples](#does-it-read-well-enough), with the stored answers or with the model |
+| `./intake.sh eval [--unseen] [--model [--record]]` | [Scores the 16 examples](#does-it-read-well-enough), or the [12 unseen documents](#unseen-documents), with the stored answers or with the model |
 | `./intake.sh reset` | Deletes the data of the demo and nothing else. Asks first; `--yes` skips the question |
 
 - **`--real` means real use, without it a command means the demo.** Each has its own Compose project, database and passwords. `reset --real` refuses: the
@@ -104,6 +104,18 @@ before real documents.
 The [pass mark](SPEC.md#eval) was fixed before the first run. The eval uses no database and leaves nothing behind. With `--record` the script also keeps
 the answers of the first repetition in `.intake/recorded-answers.jsonl`; it never replaces such a file. **To let the demo show them,** copy the file over
 `packs/change_request/answers.jsonl`. The answer of c13 is in `answers-by-hand.jsonl` and stays written by hand.
+
+### Unseen documents
+
+`./intake.sh eval --unseen --model --record` does the same with 12 documents that nobody has used for a change. Their
+recording goes to `.intake/recorded-answers-unseen.jsonl`.
+
+- **Written by an AI agent that got one line of facts per document.** It saw neither prompt nor code nor the 16 examples. A test makes sure that no
+  document shares five words in a row with the prompt. Two stock phrases of German letters in u02 also appear in the examples; they were left as written.
+- **Texts, labels and [pass mark](SPEC.md#unseen-documents) were fixed before the first run:** at least 11 of 12 on average, the other conditions as above.
+- **One document is expected to fail.** u07 writes its date as "20th of March 2027", and the guard does not know this form. It was found before the first run
+  and left as it is: a fix because of an unseen document would make the set a seen one.
+- The set has not been run with a model yet. The stored answers are written by hand and only show that the labels follow from the rules.
 
 With a LangSmith key in `.env`, `eval --model` also stores its results there as an experiment.
 
