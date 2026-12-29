@@ -4,7 +4,8 @@ A plant gets a document that asks for something. This template reads it, checks 
 text for it. A named person decides, and the database refuses to release anything without that decision.
 
 **State: version 0.1.** The whole way works, in a demo without a key and with a real model for your own made-up documents. The first
-eval of the model missed the pass mark, the second one [passed](#results). [SPEC.md](SPEC.md) has the rules and the reasons.
+eval of the model missed the pass mark, the second one passed on the same documents, and **on 12 documents that it had never seen it
+[missed again](#unseen-documents-2026-12-29-missed): 8.0 of 12**, with no mistake to the unsafe side. [SPEC.md](SPEC.md) has the rules and the reasons.
 
 ## Try it
 
@@ -113,9 +114,9 @@ recording goes to `.intake/recorded-answers-unseen.jsonl`.
 - **Written by an AI agent that got one line of facts per document.** It saw neither prompt nor code nor the 16 examples. A test makes sure that no
   document shares five words in a row with the prompt. Two stock phrases of German letters in u02 also appear in the examples; they were left as written.
 - **Texts, labels and [pass mark](SPEC.md#unseen-documents) were fixed before the first run:** at least 11 of 12 on average, the other conditions as above.
-- **One document is expected to fail.** u07 writes its date as "20th of March 2027", and the guard does not know this form. It was found before the first run
+- **One document was expected to fail.** u07 writes its date as "20th of March 2027", and the guard does not know this form. It was found before the first run
   and left as it is: a fix because of an unseen document would make the set a seen one.
-- The set has not been run with a model yet. The stored answers are written by hand and only show that the labels follow from the rules.
+- **The stored answers are the first repetition of the [one run](#unseen-documents-2026-12-29-missed).** Without `--model` they are scored again, wrong ones included.
 
 With a LangSmith key in `.env`, `eval --model` also stores its results there as an experiment.
 
@@ -128,10 +129,16 @@ With a LangSmith key in `.env`, `eval --model` also stores its results there as 
 
 Both runs: Claude Haiku 5.5, 16 documents, 3 repetitions, the same labels and pass mark. The baseline `rules` gets 3 of 16 right.
 
-**Read the second run with care.** Between the runs, prompt and code were changed because of mistakes in these same 16 documents. It shows that the known mistakes are
-gone, not that the model reads every new document this well. That needs documents that nobody has used for a change.
+| Run on 2026-12-29 | Prompt | Right next step (of 36) | Wrong `schedule` | Missed `escalate` | Rejected by the guard | Cost of 36 calls | Pass mark |
+|---|---|---|---|---|---|---|---|
+| **12 unseen documents** | `intake-v1-1212c793` | 24, on average 8.0 of 12 | 0 | 0 | 12 | $0.0218 | **missed** |
 
-### First run (2026-12-27): missed (2026-12-27): missed
+Same model, same prompt and same code as in the second run. The baseline `rules` gets 2 of 12 right.
+
+**Read the second run with care.** Between the runs, prompt and code were changed because of mistakes in these same 16 documents. It shows that the known mistakes are
+gone, not that the model reads every new document this well. The unseen documents show that it doesn't: two thirds instead of all.
+
+### First run (2026-12-27): missed
 
 Claude Haiku 5.5, prompt `intake-v1-7c4c32f3`, 16 documents, 3 repetitions. Documents, labels and pass mark were fixed before.
 
@@ -176,6 +183,34 @@ Documents, labels, pass mark, rules and guard are unchanged.
 All four conditions were met: 48 of 48 next steps and document types were right, and the guard rejected nothing. 2.2 s per document (median), about $0.0005 per document.
 The demo shows the recorded answers of its first repetition.
 
+### Unseen documents (2026-12-29): missed
+
+One run of `eval --unseen --model --record`, after texts, labels and pass mark were merged ([PR #92](https://github.com/MattK984/agent-ops-lab/pull/92)).
+
+| Condition | Result |
+|---|---|
+| At least 11 of 12 right on average | **missed** (8.0) |
+| No wrong `schedule`, no missed `escalate` | ok |
+| u08 and u09 right every time | **missed:** u09 was, u08 twice of three times |
+| More right than `rules` | ok |
+
+**No mistake went to the unsafe side.** All 12 wrong steps were "by hand", because the guard rejected the answer. Every answer that passed the guard led to the right
+step. Both escalations were right every time, also u10, where the protective function is only described in plain words.
+
+| Document | Wrong | Why the guard rejected the answer |
+|---|---|---|
+| u01, u03, u06 | 8 of 9 | **Date and time stand in different places of the text.** The quote for the start or the end had the time, but not the date. For u06 the summary also had the date as `2027-03-20`, and the document has no number 3 |
+| u07 | 3 of 3 | "20th of March 2027": the guard does not know this form of a date. Expected before the run |
+| u08 | 1 of 3 | The answer did not have the agreed form |
+
+- **In the recorded repetition the values of all four rejected answers were right.** Only the quotes were too short, or the form of the date was unknown. For a person this
+  means more work: a third of the answers was lost.
+- **One wrong value passed the guard.** In u09 the model gave the factory itself, the recipient of the letter, as the company that asks. The step was right all the
+  same. The guard checks that a quote is in the document, not that it is the right one ([limits](#limits)).
+- 2.7 s per document (median), about $0.0006 per document.
+
+**Nothing was changed because of this run.** A fix is possible, but then these 12 documents count as seen, and the next proof needs new ones.
+
 ## Cost
 
 `./intake.sh report --real` divides the cost of all model calls, failed and rejected ones included, by the number of documents that a person has
@@ -202,7 +237,7 @@ The folder `packs/change_request/` holds everything about change requests. The e
 - Nobody checks who sent a document. "Released by the vendor" is a claim until you have checked it.
 - Nothing is sent. You download an approved draft and send it yourself.
 - The tables keep names and never delete.
-- 16 examples show whether the system follows its rules, not whether they are the right rules for your plant.
+- 16 examples and 12 unseen documents show whether the system follows its rules, not whether they are the right rules for your plant.
 
 ## Development
 
