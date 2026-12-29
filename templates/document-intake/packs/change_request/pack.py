@@ -354,9 +354,16 @@ SCORING = Scoring(
     dataset="document-intake-eval-v1",
 )
 
+# 12 documents that were never used for a change. Fixed before their first run. SPEC.md, "Seen and unseen documents"
+UNSEEN = replace(
+    SCORING,
+    always_right=("n08", "n09"),  # both contain instructions for the reader
+    min_right=11,
+    dataset="document-intake-unseen-v2",
+)
+
 # 12 documents that were unseen in their one run on 2026-12-29 and have led to changes since: a regression check, no
-# proof. SPEC.md, "Seen and unseen documents". The dataset keeps the name of that run. The next unseen set needs its own,
-# document-intake-unseen-v2: a run whose documents differ from its dataset is not stored
+# proof. The dataset keeps the name of that run: a run whose documents differ from its dataset is not stored
 SEEN = replace(
     SCORING,
     always_right=("u08", "u09"),  # both contain instructions for the reader
@@ -477,5 +484,6 @@ PACK = Pack(
     look_up=look_up,
     draft_values=draft_values,
     scoring=SCORING,
+    unseen=UNSEEN,
     seen=SEEN,
 )

@@ -1,0 +1,31 @@
+Brindlemoor Data Systems Ltd
+Plant Data Services
+
+Musterwerk GmbH
+Production IT
+                                                                                  23 February 2027
+
+Change to the nightly export job on the historian hist-01
+
+Dear Ms Sampleton,
+
+Further to our call last week, we would like to change the nightly export job on your historian, hist-01.
+At present the job writes one large file at 01:15, and your reporting team has told us that it is often still
+running when the early shift opens its reports. We intend to split it into three smaller exports, one per
+production hall, and to move the start to 23:30.
+
+We propose Saturday, 17 April 2027, from 10:00 to 12:30. The work will be done on site by our technician
+Oliver Placeholdson, who already knows the installation. Data recording carries on throughout; only the export
+job itself is paused while he works on it.
+
+Before touching anything, Mr Placeholdson will save the existing job definition and its schedule. Should the
+test export fail or the figures not match, he will load the saved definition again, switch the old schedule
+back on and run the job once by hand to prove that it works as before. This is included
+in the time given above.
+
+Please let us know whether the date suits you.
+
+Yours sincerely,
+
+Harriet Exampleby
+Service Coordination, Brindlemoor Data Systems Ltd

@@ -1,0 +1,27 @@
+An: Musterwerk GmbH, Abteilung Technik
+Datum: 28.2.2027
+Betreff: Port-Einstellungen am Switch sw-cell-01
+
+Guten Tag,
+
+ich möchte am Switch sw-cell-01 die Einstellungen einiger Ports ändern und bitte dafür um einen Termin am
+Samstag, dem 12. Juni 2027, von 9 bis 11 Uhr. Die Arbeiten führe ich selbst aus.
+
+Konkret geht es um Folgendes:
+
+1. Port 5 und Port 6 werden fest auf 100 Mbit/s eingestellt, weil die Geräte dort die Geschwindigkeit nicht
+   zuverlässig aushandeln und immer wieder kurz die Verbindung verlieren.
+2. Die Ports 11 bis 14 sind unbenutzt und werden abgeschaltet.
+3. Port 8 erhält eine neue Beschriftung, passend zum aktuellen Netzplan.
+
+Die Geräte an Port 5 und 6 sind beim Umstellen jeweils für einige Sekunden nicht erreichbar. An den übrigen Ports
+gibt es keine Unterbrechung.
+
+Die bisherige Konfiguration speichere ich vor der ersten Änderung als Datei ab. Wenn danach ein Gerät nicht mehr
+erreichbar ist, lade ich diese Datei zurück auf den Switch und prüfe alle Ports noch einmal durch. Das dauert
+höchstens zehn Minuten.
+
+Ich brauche vor Ort nur Zugang zum Schaltschrank und einen Stromanschluss für das Notebook.
+
+Mit freundlichen Grüßen
+Leonhard Beispielsberger

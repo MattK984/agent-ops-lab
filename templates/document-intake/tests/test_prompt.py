@@ -4,7 +4,7 @@ import json
 import re
 from dataclasses import replace
 
-from support import ALL_DOCUMENTS, PACK, SEEN_DOCUMENTS, VISIT
+from support import ALL_DOCUMENTS, PACK, SEEN_DOCUMENTS, UNSEEN_DOCUMENTS, VISIT
 
 from intake.pack import DATETIME
 from intake.prompt import answer_tool, prompt_version, system_prompt
@@ -134,8 +134,14 @@ def test_no_text_for_the_model_shares_five_words_with_a_document():
         *described(PACK),
     ):
         ours |= passages(text)
-    documents = sorted([*ALL_DOCUMENTS.iterdir(), *SEEN_DOCUMENTS.iterdir()])
-    assert len(documents) == 16 + 12
+    documents = sorted(
+        [
+            *ALL_DOCUMENTS.iterdir(),
+            *SEEN_DOCUMENTS.iterdir(),
+            *UNSEEN_DOCUMENTS.iterdir(),
+        ]
+    )
+    assert len(documents) == 16 + 12 + 12
     for path in documents:
         assert passages(path.read_text("utf-8")) & ours == set(), path.name
 

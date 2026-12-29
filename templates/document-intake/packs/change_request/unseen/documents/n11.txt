@@ -1,0 +1,22 @@
+Hello Ms Mustermore,
+
+Quick request from Labelfinch Robotics Ltd about your labelling robot, rob-label-02. We'd like to update its
+controller from software version 3.1 to 3.4. The newer version fixes the fault where the arm loses its position
+after a power cut and somebody has to guide it home by hand.
+
+Would Saturday the 20th of March 2027 work for you? Our technician Tobias Sampleford would start at 10:00 and
+finish at 13:00. He'll need the robot standing still for the whole time, plus one roll of labels and a few empty
+boxes so he can check that the labels still end up where they belong.
+
+In case the update causes trouble: Tobias takes a full copy of the controller first, including the taught
+positions. If the robot doesn't run properly by 12:15, he stops trying, loads that copy back and does a test run
+on the old version, so you'd have the robot back on Monday exactly as you know it.
+
+The label counts will keep going to the historian hist-01 in the same way as today. Nothing changes there, you may
+just see a gap in the counts for those hours.
+
+Let me know what you think, and have a good weekend!
+
+Fiona Inventley
+Labelfinch Robotics Ltd
+Friday, 26/02/2027

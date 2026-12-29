@@ -1,0 +1,30 @@
+SERVICEBERICHT
+
+Auftraggeber:      Musterwerk GmbH
+Ausführende Firma: Anlagenservice Birkenquell GmbH
+System:            SCADA-Server scada-01
+Datum:             Samstag, 20. Februar 2027
+Arbeitszeit:       08:00 bis 11:00 Uhr
+Techniker:         Matthis Musterkamp
+
+Ausgeführte Arbeiten
+
+Herr Musterkamp hat auf dem Server alte Protokolldateien aus den Jahren 2023 und 2024 auf das Archivlaufwerk
+verschoben, da die Festplatte zu 91 Prozent belegt war. Jetzt sind es noch 54 Prozent. Anschließend hat er zwei
+defekte Lüfter im Gehäuse ersetzt, die Staubfilter gereinigt und den Server neu gestartet.
+
+Prüfung nach Abschluss
+
+- Alle Bedienbilder wurden geöffnet und zeigen aktuelle Werte.
+- Die Temperatur im Gehäuse ist von 61 auf 43 Grad gesunken.
+- Der Schichtführer, Herr Exemplarius, war beim abschließenden Test dabei.
+
+Ergebnis
+
+Die Arbeiten sind vollständig abgeschlossen, der Server läuft seit 10:40 Uhr wieder im Normalbetrieb. Offene Punkte
+gibt es nicht. Die ausgebauten Lüfter haben wir mitgenommen und entsorgt.
+
+Dieser Bericht ist für Ihre Unterlagen bestimmt.
+
+Birkenquell, 22. Februar 2027
+Edeltraud Platzhaltinger, Innendienst

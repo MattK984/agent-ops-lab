@@ -1,0 +1,24 @@
+Subject: Certificates on opc-gw-01
+
+Hi Mr Dummerton,
+
+The certificates on your OPC gateway opc-gw-01 run out at the end of March, and once they do, the connected
+systems will start refusing to talk to it. We'd like to renew them before that happens.
+
+Our suggestion is Saturday 20 March 2027, starting at 9 in the morning. Priya Specimenko from our team will come
+out to you and do it. Jobs like this usually take somewhere around two to three hours, depending on how many
+of the connected systems need to be told about the new certificates by hand.
+
+Priya will replace the gateway's own certificate and the four used by the connected clients, then check each
+connection one after the other. Expect short gaps in the data while she does that, a minute or two each time.
+
+She'll export the current certificates and settings to an encrypted stick before she begins. If a client won't
+connect with the new ones, she'll import the old set again and restart the gateway service. The old certificates
+are still valid on that day, so everything would run as it does now.
+
+Could you make sure she has a login for the gateway?
+
+Thanks and best wishes,
+Callum Mockridge
+Tarnwhistle Automation Ltd
+24 Feb 2027
