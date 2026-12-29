@@ -50,3 +50,8 @@ No new service, migration, role, timer or setting. `cve_agent` may already read 
   rendering | **Trade-off:** a later change to the text can't leak a name by accident (2026-12-29)
 - **The view for current decisions is not used** | **Alternative:** use it and drop newer decisions afterwards |
   **Trade-off:** its filter is repeated once, but a digest for an earlier date finds the decision that counted then (2026-12-29)
+
+## Umsetzung
+
+Built as planned. The status of one pair is decided in a step of its own without a database, so both limits of the window
+are tested offline. The parameter of the status logic keeps its name (note G8).

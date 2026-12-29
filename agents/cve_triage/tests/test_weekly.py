@@ -6,6 +6,7 @@ the cve_agent role for the reads and writes the scheduled job does.
 """
 
 import os
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 
 import fixtures as fx
@@ -385,6 +386,32 @@ def test_without_a_case_the_digest_is_the_same():
     assert weekly.stats(new) == weekly.stats(old)
     assert "acceptance" not in weekly.render(old) + weekly.caption(old)
     assert "acceptances" not in weekly.stats(old)
+
+
+def test_the_job_stores_the_digest_with_the_acceptances(monkeypatch, capsys):
+    """main() asks for them after load(), with the inventory; nothing here needs a database."""
+    import psycopg
+
+    from cve_triage import db
+
+    cases, saved = four_cases(), []
+
+    def acceptances(_conn, d, inventory):
+        assert d == data() and inventory.hosts
+        return cases
+
+    monkeypatch.setenv("TRIAGE_NOTIFY", "off")
+    monkeypatch.delenv("CVE_INVENTORY", raising=False)
+    monkeypatch.setattr(psycopg, "connect", lambda *a, **kw: nullcontext())
+    monkeypatch.setattr(db, "require_agent_credentials", lambda: None)
+    monkeypatch.setattr(db, "require_least_privilege", lambda conn: "cve_agent")
+    monkeypatch.setattr(weekly, "load", lambda *a: data())
+    monkeypatch.setattr(weekly, "acceptances", acceptances)
+    monkeypatch.setattr(weekly, "save", lambda conn, d, md: saved.append((d, md)) or 1)
+    weekly.main()
+    ((d, md),) = saved
+    assert d["acceptances"] == cases and "decide again · 4\n" in md
+    assert '"ends_soon": 2' in capsys.readouterr().out
 
 
 def test_no_name_and_no_free_text_of_a_decision():
