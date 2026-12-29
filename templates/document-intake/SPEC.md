@@ -1,8 +1,9 @@
 # Document intake template: spec and architecture
 
 **State:** agreed on 2026-12-26. Version 0.1 is built ([README](README.md)): the demo with 16 documents, real use with the model, `report` and `eval`. **The first
-eval of the real model on 2026-12-27 missed the pass mark** with 13.0 of 16. After a fix, the second one passed with 16.0 of 16 ([results](README.md#results)). The
-stored answers are those of its first repetition.
+eval of the real model on 2026-12-27 missed the pass mark** with 13.0 of 16. After a fix, the second one passed with 16.0 of 16 on the same documents. **On 12 unseen documents it missed again** on
+2026-12-29, with 8.0 of 12 and no mistake to the unsafe side ([results](README.md#results)). The stored answers of the demo are those of the first repetition of
+the second eval.
 
 A plant receives documents that ask for something: a supplier wants to update a controller, a partner needs access, a vendor sends a
 form. This template turns such a document into one checked proposal, and a named person decides. You get a working example
@@ -343,7 +344,8 @@ plant.
 ### Unseen documents
 
 Prompt and code were changed because of mistakes in the 16 documents, so a second set measures what is left of that: `packs/change_request/unseen/`, 12
-documents, scored by `eval --unseen`. The demo does not read them.
+documents, scored by `eval --unseen`. The demo does not read them. **Result of the one run on 2026-12-29: missed,** 8.0 of 12
+([details](README.md#unseen-documents-2026-12-29-missed)).
 
 - **Rule: nothing is changed because of this set.** Once a mistake in it has led to a change of prompt, code or rules, it counts as seen, and the next proof needs a
   new set.

@@ -265,7 +265,7 @@ The same model also answers questions about private notes, fully offline: 8 of 1
 | `docs/news-digest/` | News digest: what it does, setup, limits, evals |
 | `docs/doc-triage/` | Document triage: what it does, rules, roles, setup, limits, evals |
 | `docs/hive/` | Shared memory: the main ideas, a case study, what it stores, questions, roles, setup, limits; the MCP server |
-| `templates/document-intake/` | A [template for others](templates/document-intake/README.md): a document comes in, code checks what was read, a person approves. `./intake.sh demo` runs it on 16 made-up documents without a key and needs only Docker; `./intake.sh run` reads your own made-up documents with a model. The first eval of the model missed its pass mark, the second one after a fix passed ([results](templates/document-intake/README.md#results), [spec](templates/document-intake/SPEC.md)). It has its own Compose project and never runs on the server |
+| `templates/document-intake/` | A [template for others](templates/document-intake/README.md): a document comes in, code checks what was read, a person approves. `./intake.sh demo` runs it on 16 made-up documents without a key and needs only Docker; `./intake.sh run` reads your own made-up documents with a model. The first eval of the model missed its pass mark, the second one after a fix passed, and on 12 documents that it had never seen it missed again (8 of 12, no mistake to the unsafe side; [results](templates/document-intake/README.md#results), [spec](templates/document-intake/SPEC.md)). It has its own Compose project and never runs on the server |
 | `docs/local-ai/` | Case study: a 9B model on a laptop, as the triage model and as an assistant for private notes |
 | `CODING_STANDARDS.md` | Judgement rules for people and coding agents working on this repo |
 | `GLOSSARY.md` | The project's terms (P1 alert, notification, action, pair, open finding …) and the words to avoid |
@@ -347,7 +347,7 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pyt
 | 2.4 | Dec 28 – Jan 10, 2027 | [News digest](#automation-2-news-digest) (done early, Dec 2026) + local assistant (assistant, [case study](docs/local-ai/README.md) and the [CVE dashboard](#dashboard) done early, Dec 2026) | In progress |
 | 2.5 | Jan 11 – Jan 24 | [Document triage with a human approval gate](#automation-3-document-triage-with-human-approval) (live since Dec 2026) · synthetic plant (OT) estate as the lead demo for CVE triage (plant estate done early, Dec 2026) | In progress |
 | 2.6 | Jan 25 – Feb 7 | Skeleton of the [document intake template](templates/document-intake/README.md) for industry and OT (done early, Dec 2026) | Shipped |
-| 2.7 | Feb 8 – Feb 21 | [Template](templates/document-intake/README.md) v0.1 end to end (built early, Dec 2026; the first eval missed the pass mark, the second one passed) | In progress |
+| 2.7 | Feb 8 – Feb 21 | [Template](templates/document-intake/README.md) v0.1 end to end (built early, Dec 2026; the first eval missed the pass mark, the second one passed, 12 unseen documents missed it again) | In progress |
 
 ## Stack
 
