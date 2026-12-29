@@ -50,4 +50,11 @@ No new service, table, role or setting.
 - **Only the forms in the table of the brief** | **Alternative:** also close relatives such as "29. Mai bis 30. Mai 2027" or "between 1 and 4 pm" |
   **Trade-off:** the list stays closed as agreed; of such a range only the second part is found (2026-12-29)
 - **"12 am 20.03.2027" is no longer read as 00:00** | **Alternative:** apply note C3 to times with minutes only | **Trade-off:** it is the same German
-  "am", and the guard gets stricter, not weaker (2026-12-29)
+  "am", and the guard gets stricter, not weaker. "8 am 20.03.2027" stays 08:00, it is the same in both languages (2026-12-29)
+
+## Umsetzung
+
+Built as planned. Found on the way:
+
+- The old and the new search were compared on 120,000 random texts. Two forms of today were lost at first ("8 am 20.03." and "20.03.08:00") and are back, each with a test.
+- On a wide screen the second passage stood below the label. The style sheet now keeps it below the first one.
