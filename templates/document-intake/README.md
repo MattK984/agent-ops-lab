@@ -41,7 +41,7 @@ examples never go out of date.
 | `./intake.sh audit <id> [--real]` | Prints the history of one proposal |
 | `./intake.sh report [--real]` | Documents by step and decision, time to decision, tokens and cost per completed document |
 | `./intake.sh down [--real]` | Stops everything. The data stays |
-| `./intake.sh eval [--unseen] [--model [--record]]` | [Scores the 16 examples](#does-it-read-well-enough), or the [12 unseen documents](#unseen-documents), with the stored answers or with the model |
+| `./intake.sh eval [--seen \| --unseen] [--model [--record]]` | [Scores the 16 examples](#does-it-read-well-enough), or [another set](#seen-and-unseen-documents), with the stored answers or with the model |
 | `./intake.sh reset` | Deletes the data of the demo and nothing else. Asks first; `--yes` skips the question |
 
 - **`--real` means real use, without it a command means the demo.** Each has its own Compose project, database and passwords. `reset --real` refuses: the
@@ -86,6 +86,8 @@ before real documents.
 
 - **The part that reads documents can't approve them.** Worker and page have their own database roles, and both check them at the start.
 - **The model only reads.** Code checks every quote against the document, applies the rules and fills in the draft. An instruction in a document can't change a rule.
+- **A date or a time that is not in the document is rejected.** If they stand in different sentences, the model gives two passages. The page and `audit` show both,
+  labelled `date:` and `time:`.
 - **The database refuses a release** without an approval with the same hash, and always for "by hand". All six tables are append-only.
 - **The worker of the demo has no way out to the internet. The worker of real use has one,** because it calls the model. It is the only container of real use with the
   key; `audit`, `report` and the page get neither the key nor that network. The page has a second network, because a published port needs one, and calls
@@ -106,17 +108,24 @@ The [pass mark](SPEC.md#eval) was fixed before the first run. The eval uses no d
 the answers of the first repetition in `.intake/recorded-answers.jsonl`; it never replaces such a file. **To let the demo show them,** copy the file over
 `packs/change_request/answers.jsonl`. The answer of c13 is in `answers-by-hand.jsonl` and stays written by hand.
 
-### Unseen documents
+### Seen and unseen documents
 
-`./intake.sh eval --unseen --model --record` does the same with 12 documents that nobody has used for a change. Their
-recording goes to `.intake/recorded-answers-unseen.jsonl`.
+`./intake.sh eval --seen` scores 12 more documents. They were unseen in their [one run](#unseen-documents-2026-12-29-missed). That run led to changes of guard, prompt and
+rules, so **since 2026-12-29 the set counts as seen**. With `--model` it still prints `pass mark: passed` or `missed`, but on a seen set this is a regression
+check and no proof. The recording goes to `.intake/recorded-answers-seen.jsonl`.
+
+`./intake.sh eval --unseen` is for documents that nobody has used for a change. **There are none at the moment,** so it stops with a message before anything is sent. The
+next proof needs new ones; their recording will go to `.intake/recorded-answers-unseen.jsonl`.
+
+About the 12 documents:
 
 - **Written by an AI agent that got one line of facts per document.** It saw neither prompt nor code nor the 16 examples. A test makes sure that no
   document shares five words in a row with the prompt. Two stock phrases of German letters in u02 also appear in the examples; they were left as written.
-- **Texts, labels and [pass mark](SPEC.md#unseen-documents) were fixed before the first run:** at least 11 of 12 on average, the other conditions as above.
-- **One document was expected to fail.** u07 writes its date as "20th of March 2027", and the guard does not know this form. It was found before the first run
-  and left as it is: a fix because of an unseen document would make the set a seen one.
-- **The stored answers are the first repetition of the [one run](#unseen-documents-2026-12-29-missed).** Without `--model` they are scored again, wrong ones included.
+- **Texts, labels and [pass mark](SPEC.md#seen-and-unseen-documents) were fixed before the first run:** at least 11 of 12 on average, the other conditions as above.
+- **One document was expected to fail.** u07 writes its date as "20th of March 2027", and the guard did not know this form then. It was found before the first run
+  and left as it was: a fix because of an unseen document would have made the set a seen one.
+- **The stored answers are the first repetition of the one run.** Without `--model` they are scored again and give 9 of 12, the run had 8 in this repetition: the guard now
+  knows the date of u07. **That is a replay of old answers through the changed guard and no result of a run.**
 
 With a LangSmith key in `.env`, `eval --model` also stores its results there as an experiment.
 
@@ -209,7 +218,16 @@ step. Both escalations were right every time, also u10, where the protective fun
   same. The guard checks that a quote is in the document, not that it is the right one ([limits](#limits)).
 - 2.7 s per document (median), about $0.0006 per document.
 
-**Nothing was changed because of this run.** A fix is possible, but then these 12 documents count as seen, and the next proof needs new ones.
+### Changed after the run with unseen documents
+
+This run led to the following changes, so the 12 documents are seen now, and the next proof needs new ones. **Nobody has measured yet whether the model reads better with them.**
+
+- For a time the model gives two passages, one with the time of day and one with the full date. Code checks both.
+- The guard knows more of the usual [forms of dates and times](SPEC.md#dates-and-times), and a date or a time of the document may have another form in the summary.
+- The provider enforces the form of the answer (`strict`), and `eval` says what it got at a wrong place, for example `fields: dict_type, got a text`.
+- If a request names the plant itself as the company that asks, the company counts as missing (rule A1).
+
+Texts, labels, pass marks and the numbers above are unchanged.
 
 ## Cost
 
@@ -234,10 +252,11 @@ The folder `packs/change_request/` holds everything about change requests. The e
 
 - An example, not a product: made-up documents only, plain text only, one reviewer, one computer.
 - The guard checks that a quote is in the document, not that it is the right one. For free text, compare value and quote yourself.
+- For a time, code checks that both passages are in the document, not that they belong together. A date of the letter paired with a time of the work is possible: read both.
 - Nobody checks who sent a document. "Released by the vendor" is a claim until you have checked it.
 - Nothing is sent. You download an approved draft and send it yourself.
 - The tables keep names and never delete.
-- 16 examples and 12 unseen documents show whether the system follows its rules, not whether they are the right rules for your plant.
+- 16 examples and 12 more documents show whether the system follows its rules, not whether they are the right rules for your plant.
 
 ## Development
 
