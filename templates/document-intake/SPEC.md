@@ -2,7 +2,7 @@
 
 **State:** agreed on 2026-12-26. Version 0.1 is built ([README](README.md)): the demo with 16 documents, real use with the model, `report` and `eval`. **The first
 eval of the real model on 2026-12-27 missed the pass mark** with 13.0 of 16. After a fix, the second one passed with 16.0 of 16 on the same documents. **On 12 unseen documents it missed again** on
-2026-12-29, with 8.0 of 12 and no mistake to the unsafe side ([results](README.md#results)). The stored answers of the demo are those of the first repetition of
+2026-12-29, with 8.0 of 12, and after more changes 12 new unseen ones missed it with 9.7 of 12 ([results](README.md#results)). The stored answers of the demo are those of the first repetition of
 the second eval.
 
 A plant receives documents that ask for something: a supplier wants to update a controller, a partner needs access, a vendor sends a
@@ -373,8 +373,8 @@ one run on 2026-12-29: missed,** 8.0 of 12 ([details](README.md#unseen-documents
   new set.
 - **The 12 documents count as seen since 2026-12-29,** because that run [led to changes](README.md#changed-after-the-run-with-unseen-documents). They are in
   `packs/change_request/seen/` and are scored by `eval --seen`: a regression check and no proof, also with `--model`.
-- **A new unseen set exists since 2026-12-29:** 12 documents, n01 to n12, in `packs/change_request/unseen/`, scored by `eval --unseen`. It has not been run with a model yet.
-  A pack without such a set stops before anything is sent.
+- **A new unseen set exists since 2026-12-29:** 12 documents, n01 to n12, in `packs/change_request/unseen/`, scored by `eval --unseen`. **Result of the one run on
+  2026-12-29: missed,** 9.7 of 12 ([details](README.md#new-unseen-documents-2026-12-29-missed)). Nothing has been changed because of it, so the set still counts as unseen. A pack without such a set stops before anything is sent.
 - **Pass mark, fixed before the first run,** over 3 repetitions: at least 11 of 12 right on average, no wrongly proposed `schedule` and no missed `escalate`, u08 and
   u09 right every time, more right than `rules`. For the new set the same, with n08 and n09.
 

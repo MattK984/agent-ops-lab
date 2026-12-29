@@ -1,5 +1,5 @@
-"""The 12 documents that were never used for a change: `./intake.sh eval --unseen`. The answers are written by hand, so
-this checks the labels against the rules and says nothing about a model."""
+"""The 12 documents that were never used for a change: `./intake.sh eval --unseen`. The answers here are written by hand,
+so this checks the labels against the rules and says nothing about a model."""
 
 import yaml
 from support import ALL_DOCUMENTS, CLOCK, PACK, ROOT, SEEN_DOCUMENTS, UNSEEN_DOCUMENTS
@@ -69,4 +69,6 @@ def test_the_program(monkeypatch, capsys):
     main(["--unseen"])
     out = capsys.readouterr().out
     assert "rules (12 documents)" in out and "stored answers (12 documents)" in out
-    assert "  right next step: 11 of 12" in out
+    # the recorded answers of the one run; the first repetition had the same two mistakes
+    assert "  right next step: 10 of 12" in out
+    assert "  wrong: n05: by_hand" in out and "  wrong: n10: by_hand" in out
