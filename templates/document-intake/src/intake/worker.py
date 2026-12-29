@@ -29,7 +29,7 @@ from intake.answer import Outcome, Reader, StoredAnswers
 from intake.documents import Document, read_folder
 from intake.mode import Mode
 from intake.model import ModelReader, ModelStopped
-from intake.pack import Case, Pack, Result
+from intake.pack import Case, Pack, Result, Value
 from intake.store import NewProposal, WorkerStore, proposal_hash
 from intake.text import clean
 
@@ -55,6 +55,12 @@ class State(TypedDict, total=False):
     proposal_id: int
 
 
+def _field_facts(v: Value) -> dict[str, str | None]:
+    """No key for a passage that was not given: the hash is then the one of the time before there was such a key."""
+    date = {} if v.date_quote is None else {"date_quote": v.date_quote}
+    return {"value": v.value, "quote": v.quote} | date
+
+
 def facts_of(
     outcome: Outcome, case: Case | None, result: Result, clock: datetime
 ) -> dict[str, Any]:
@@ -67,8 +73,7 @@ def facts_of(
         "doc_type": case.doc_type if case else None,
         "summary": answer.summary if answer else None,
         "fields": {
-            name: {"value": v.value, "quote": v.quote}
-            for name, v in (case.fields if case else {}).items()
+            name: _field_facts(v) for name, v in (case.fields if case else {}).items()
         },
         "entries": [
             {

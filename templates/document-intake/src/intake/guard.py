@@ -92,18 +92,40 @@ def _check_field(f: Field, given: FieldAnswer, document: str) -> list[str]:
         out.append(f"{f.name} is not in its quote")
     if f.kind == CHOICE and given.value not in f.choices:
         out.append(f"{f.name} is not one of the allowed values")
+    if given.date_quote is not None:
+        out += _check_date_quote(f, given.date_quote, document)
     if f.kind == DATETIME:
         out += _check_time(f.name, given)
     return out
 
 
+def _check_date_quote(f: Field, date_quote: str, document: str) -> list[str]:
+    if f.kind != DATETIME:
+        return [f"{f.name} has a date quote but is not a time"]
+    out = []
+    if len(date_quote) > MAX_QUOTE:
+        out.append(f"{f.name}: date quote over {MAX_QUOTE} characters")
+    if not quote_found(date_quote, document):
+        out.append(f"{f.name}: date quote is not in the document")
+    return out
+
+
 def _check_time(name: str, given: FieldAnswer) -> list[str]:
+    """Without a passage of its own, the date is in the quote like the time. With one, a date in the quote must not
+    contradict it. That the two passages belong together is for the reviewer to see."""
     at = dates.parse_local(given.value)
     if at is None:
         return [f"{name} is not a date and time"]
     out = []
-    if at.date() not in dates.dates_in(given.quote or ""):
-        out.append(f"{name}: date is not in its quote")
+    in_quote = dates.dates_in(given.quote or "")
+    if given.date_quote is None:
+        if at.date() not in in_quote:
+            out.append(f"{name}: date is not in its quote")
+    else:
+        if at.date() not in dates.dates_in(given.date_quote):
+            out.append(f"{name}: date is not in its date quote")
+        if in_quote and at.date() not in in_quote:
+            out.append(f"{name}: the quote has another date")
     if at.time() not in dates.times_in(given.quote or ""):
         out.append(f"{name}: time is not in its quote")
     return out
@@ -131,7 +153,9 @@ def _check_summary(summary: str, document: str) -> list[str]:
         out.append("summary contains a link")
     if find_cves(_norm(summary)) - find_cves(_norm(document)):
         out.append("summary contains a CVE id that is not in the document")
-    if numbers(summary) - numbers(document):
+    # A date or a time of the document may be written in another form: 2027-03-20 for "20 March 2027"
+    rest = dates.without_known(_norm(summary), _norm(document))
+    if numbers(rest) - numbers(document):
         out.append("summary contains a number that is not in the document")
     return out
 

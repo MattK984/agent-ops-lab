@@ -19,7 +19,7 @@ from intake.answer import HAND_WRITTEN, source_text
 from intake.dates import show, show_real
 from intake.decide import LARGEST_ID
 from intake.mode import Mode
-from intake.store import History
+from intake.store import History, passages
 from intake.text import clean, visible
 
 
@@ -36,8 +36,13 @@ def _facts(facts: dict[str, Any]) -> list[str]:
     if facts["summary"]:
         lines.append(f"  summary: {clean(facts['summary'])}")
     for name, f in facts["fields"].items():
-        quote = f'"{clean(f["quote"])}"' if f["quote"] else "no quote"
-        lines.append(f"  {name}: {clean(f['value'])} <- {quote}")
+        quotes = [
+            f'{label}: "{clean(quote)}"' if label else f'"{clean(quote)}"'
+            for label, quote in passages(f)
+        ]
+        lines.append(
+            f"  {name}: {clean(f['value'])} <- {', '.join(quotes) or 'no quote'}"
+        )
     for e in facts["entries"]:
         lines.append(f"  {'named' if e['counts'] else 'also named'}: {clean(e['id'])}")
     return lines

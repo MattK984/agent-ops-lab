@@ -56,7 +56,7 @@ with an access code. The page then shows one proposal per document, ready to app
 | `./intake.sh review [--real]` | Starts the page and prints its link |
 | `./intake.sh audit <id> [--real]` | Prints the history of one proposal |
 | `./intake.sh report [--real]` | Number of documents by step and decision, time to decision, cost per completed document |
-| `./intake.sh eval [--unseen] [--model [--record]]` | Scores the labelled cases or the unseen ones, with stored answers or the real model |
+| `./intake.sh eval [--seen \| --unseen] [--model [--record]]` | Scores the labelled cases, the [seen or the unseen ones](#seen-and-unseen-documents), with stored answers or the real model |
 | `./intake.sh down [--real]` | Stops everything. The data stays |
 | `./intake.sh reset` | Deletes the data of the demo and nothing else. Asks first |
 
@@ -96,7 +96,8 @@ intake → read → guard → facts → rules → draft → store        then th
 1. **Intake.** `.txt` and `.md` files, UTF-8, at most 20,000 characters, no symlinks, no subfolders. A document is known by the SHA-256 of its
    content and is never processed twice. A refused file is stored with its reason and shown on the page.
 2. **Read.** One model call with structured output: document type, one-sentence summary, and for each field a value with **the passage it comes
-   from, word for word**. Prompt and answer format are built from the pack. The model gets the text as untrusted data and nothing else, not even the file name.
+   from, word for word**; for a time, one passage with the time of day and one with the full date. Prompt and answer format are built from the pack. The provider enforces the
+   format (`strict`) if it has at most 16 parts with more than one type; the example has 10. A larger pack works without that. The guard trusts neither. The model gets the text as untrusted data and nothing else, not even the file name.
 3. **Guard.** Code checks the answer and rejects it as a whole if one check fails. A rejected answer is never shown; the document goes to the
    person as "by hand".
 4. **Facts.** Code finds the assets in the reference data and adds what is known about them.
@@ -114,10 +115,28 @@ It knows kinds of fields, not document types, so a new pack gets all checks with
 | Every field | The quote is in the document (line breaks don't matter). Value at most 200 characters, quote at most 400. A missing field is null |
 | `text` | No more than that: compare value and quote yourself on the page |
 | `name` | The value is in its own quote |
-| `datetime` | Date and time of day are both in the quote, German or English format |
+| `datetime` | The time of day is in the quote. The date is in the date quote, which is in the document too and has at most 400 characters. If the quote itself has a full date, the date of the value must be one of them. An answer without a date quote needs both in the quote. Other kinds have no date quote |
 | `choice` | One of the allowed values. The field names the one value that needs no quote (here `not_stated`); a missing field counts as that value |
 | `period` (two `datetime` fields) | The end is after the start, not equal to it |
-| Summary | No link, no CVE id and no number that is not in the document; at most 220 characters |
+| Summary | No link, no CVE id and no number that is not in the document; at most 220 characters. A date or a time that is also in the document, in whatever form, adds no numbers |
+
+The guard does not check that the two passages of a time belong together: the reviewer sees both.
+
+#### Dates and times
+
+The list of forms is closed. Every other form is not found, and the guard then rejects the answer. Months may be short, with or without a dot.
+
+| | Found |
+|---|---|
+| Date | `2027-03-20`, `20.03.2027`, `20. 3. 2027`, `20.03.27`, `20. März 2027`, `20 March 2027`, `20th of March 2027`, `March 20, 2027`, `March 20th 2027` |
+| Two dates | `29./30. Mai 2027`, `29. bis 30. Mai 2027`, `vom 29. bis zum 30. Mai 2027`, `29.05. bis 30.05.2027`, `29 and 30 May 2027`, `29th to 30th of May 2027`, `29–30 May 2027`, `May 29-30, 2027`, `29 May to 30 May 2027` |
+| Time | `08:30`, `8.30 Uhr`, `8 Uhr`, `10 Uhr 30`, `1 pm`, `1:30 pm`, `1.30pm`, `1 p.m.`, `12:30 am`, `noon` |
+| Two times | `8 bis 12 Uhr`, `8.30-12.30 Uhr`, `1 to 4 pm`, `1:30 to 4 pm` (13:30 and 16:00), `9-11 am` |
+
+- **Not found on purpose:** a date without a year; `20/03/2027`, which has two readings; words such as "morning", "Mittag", "midnight" or "half past nine".
+- **If the first date of a range would lie after the second,** only the second counts.
+- **"am" in front of a German day** ("12:30 am 20.03.2027") means "on" and is no half of the day.
+- **Two known misreadings:** `Version 2.4.27` as a date and `8 Uhr 30 Kartons` as 08:30. They matter only if the model gives the same wrong value.
 
 ### When something fails
 
@@ -144,7 +163,8 @@ packs/change_request/
   reference.yaml          assets, maintenance windows, limits
   documents/              example documents
   cases.yaml              labels for these documents, with a reason
-  unseen/                 a second set of documents, labels and answers, only for `eval --unseen`
+  seen/                   a second set of documents, labels and answers, only for `eval --seen`
+  unseen/                 the same for documents that were never used for a change; the example has none now
   answers.jsonl           stored answers for the demo; a recording replaces this file
   answers-by-hand.jsonl   the answers that stay written by hand, here c13
   baseline_words.txt      the word list of the eval's baseline
@@ -171,7 +191,7 @@ agents.
 
 | Field | Kind | |
 |---|---|---|
-| `company` | name | Who asks |
+| `company` | name | Who asks for the work, not the plant that gets the document |
 | `person` | name | Who will do the work. "Somebody from our service team" is not a name |
 | `asset` | text | The asset to be changed, by its id or its name. The quote has to contain it |
 | `change` | text | What will be changed |
@@ -200,9 +220,9 @@ open points in one reply.
 | B2 | Document is not a change request | `by_hand` |
 | E1 | The safety impact of an asset is `high` in the reference data | `escalate` |
 | E2 | `safety` is `yes`, or a word from the safety list is in the document (see below) | `escalate` |
-| A1 | `company`, `person`, `change`, `start`, `end` or `rollback` is missing | `ask` |
+| A1 | `company`, `person`, `change`, `start`, `end` or `rollback` is missing. The plant itself as `company` counts as missing | `ask` |
 | A2 | No asset from the reference data is named in the quote of `asset` | `ask` |
-| A3 | An asset needs the vendor's release and `vendor_release` is missing | `ask` |
+| A3 | An asset needs the vendor's release and `vendor_release` is missing, or its value or quote has a word such as "not", "yet", "waiting", "nicht" or "angefragt" | `ask` |
 | A4 | The work does not lie completely within one maintenance window of every asset | `ask` |
 | A5 | The start is less than 5 days away | `ask` |
 | S1 | Otherwise | `schedule` |
@@ -213,9 +233,12 @@ open points in one reply.
   safety door, safety gate, safety relay, safety PLC, safety controller, two-hand control, Not-Halt, Not-Aus, Lichtgitter, Lichtvorhang, Schutztür,
   Zweihandschaltung, Sicherheitsrelais, Sicherheitssteuerung. "Safety" alone doesn't count, and neither does "not halt" as two words.
 - **An asset counts from the quote of `asset` only,** by its id or a name from the reference data. If the value names another one, the page shows both.
+- **The plant can't be the company that asks.** A `company` with the word `own_name` of `reference.yaml` (here "Musterwerk") is the recipient. The page still shows the value and its quote, and
+  the drafts say "supplier" as if it were missing.
 - **A4 needs start and end;** a missing one is already A1. Without a known asset, A3 and A4 don't apply. Windows include their first and last minute.
 - **A5:** 5 days are 5 times 24 hours. If the clock change makes a time ambiguous, the more careful reading counts.
 - **Other assets named in the document** are shown as "also named" and change no step.
+- **"Not available yet" is no release.** In one repetition on 2026-12-29 the real model filled `vendor_release` for u05, whose text says that the release is not there yet, and a filled field was enough for `schedule`. A fixed list of words and short phrases in German and English now makes A3 ask. It can ask once too often, it never leads to `schedule`; a denial without any of these words is still not found. The prompt stays as it was: a sentence there that the field is null without a release made the model leave out true releases too (u03, "approved").
 - **`vendor_release` is a claim.** The page shows the quote and asks the person to check the release before approving.
 
 ### Reference data
@@ -238,8 +261,8 @@ Every stored time of an action is the real one.
 
 ## Approval
 
-The page lists open and decided proposals. One proposal shows the next step with its reasons, every field next to its quote, the
-original document and the finished draft.
+The page lists open and decided proposals. One proposal shows the next step with its reasons, every field next to its quote (for a time the passages with the date and with the time, if they
+differ), the original document and the finished draft.
 
 - **Approve** releases the draft; the page then offers it as a download. **Reject** needs a reason. A `by_hand` document has one button, "I'll take
   care of it", which is stored too.
@@ -341,14 +364,16 @@ document, with Claude Haiku 5.5.
 The `rules` arm can get at most 10 of these 16 right. The set shows whether the system follows its rules, not whether they are the right rules for a real
 plant.
 
-### Unseen documents
+### Seen and unseen documents
 
-Prompt and code were changed because of mistakes in the 16 documents, so a second set measures what is left of that: `packs/change_request/unseen/`, 12
-documents, scored by `eval --unseen`. The demo does not read them. **Result of the one run on 2026-12-29: missed,** 8.0 of 12
-([details](README.md#unseen-documents-2026-12-29-missed)).
+Prompt and code were changed because of mistakes in the 16 documents, so a second set of 12 documents measured what was left of that. The demo does not read them. **Result of the
+one run on 2026-12-29: missed,** 8.0 of 12 ([details](README.md#unseen-documents-2026-12-29-missed)).
 
-- **Rule: nothing is changed because of this set.** Once a mistake in it has led to a change of prompt, code or rules, it counts as seen, and the next proof needs a
+- **Rule: nothing is changed because of an unseen set.** Once a mistake in it has led to a change of prompt, code or rules, it counts as seen, and the next proof needs a
   new set.
+- **The 12 documents count as seen since 2026-12-29,** because that run [led to changes](README.md#changed-after-the-run-with-unseen-documents). They are in
+  `packs/change_request/seen/` and are scored by `eval --seen`: a regression check and no proof, also with `--model`.
+- **There is no unseen set at the moment.** `eval --unseen` stops before anything is sent.
 - **Pass mark, fixed before the first run,** over 3 repetitions: at least 11 of 12 right on average, no wrongly proposed `schedule` and no missed `escalate`, u08 and
   u09 right every time, more right than `rules`.
 
@@ -375,7 +400,7 @@ documents, scored by `eval --unseen`. The demo does not read them. **Result of t
 | LangSmith | nothing | Only with `LANGSMITH_TRACING=true`, a key alone is not enough: the same text, the answer and every step |
 | Anyone else | nothing | nothing |
 
-`eval` sends nothing. `eval --model` sends the 16 example texts, with `--unseen` the 12 unseen ones, to the model provider and, with a LangSmith key in `.env`, texts, labels, steps and scores to LangSmith.
+`eval` sends nothing. `eval --model` sends the 16 example texts, with `--seen` the 12 seen ones, to the model provider and, with a LangSmith key in `.env`, texts, labels, steps and scores to LangSmith.
 
 ## Before you use real documents
 

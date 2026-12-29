@@ -47,11 +47,13 @@
 {% else %}
 <dd>{{ r.value | visible }}</dd>
 {% endif %}
-{% if r.quote %}
-<dd class="quote">{{ r.quote | visible }}</dd>
-{% elif r.value is not none %}
+{% for label, quote in r.passages %}
+<dd class="quote">{% if label %}<span class="soft">{{ label }}:</span> {% endif %}{{ quote | visible }}</dd>
+{% else %}
+{% if r.value is not none %}
 <dd class="soft">no passage</dd>
 {% endif %}
+{% endfor %}
 {% if r.note %}
 <dd class="note">{{ r.note }}</dd>
 {% endif %}

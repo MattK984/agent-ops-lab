@@ -1,5 +1,7 @@
 # Reference data of the example: made up, for the fictional Musterwerk GmbH. All times are Europe/Berlin.
 #
+# organisation:    the plant itself, as it signs its letters
+# own_name:        the word that names it. A company with this word is the plant, so it can't be the one that asks
 # names:           how a document may call the asset, besides its id. The first one is shown
 # vendor_release:  true = the vendor of the system must have released the change
 # safety_impact:   high = every change is escalated
@@ -7,6 +9,7 @@
 #                  be checked by eye, and shutdowns follow no pattern
 
 organisation: Musterwerk GmbH
+own_name: Musterwerk
 min_notice_days: 5   # a day is 24 hours
 
 assets:

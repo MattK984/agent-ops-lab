@@ -52,6 +52,7 @@ class Step:
 class Value:
     value: str
     quote: str | None
+    date_quote: str | None = None  # only for a time, and only if it was given
 
 
 @dataclass(frozen=True)
@@ -161,8 +162,10 @@ class Pack:
     draft_values: Callable[[Case, Result], DraftValues]
     entries_label: str = "Reference data"
     scoring: Scoring | None = None  # only for the eval
-    # A second set of cases in the folder `unseen`, never used for a change of the pack or the engine
+    # More sets of cases, each in the folder of its name: `unseen` was never used for a change of the pack or the
+    # engine. Once it was, it is `seen`: a regression check and no proof
     unseen: Scoring | None = None
+    seen: Scoring | None = None
     templates: dict[str, str] = field(default_factory=dict)  # filled by load_pack
 
     def fields_of(self, document_type: str | None) -> tuple[Field, ...]:
@@ -205,7 +208,7 @@ def problems(pack: Pack) -> list[str]:
         if g.step not in steps | {BY_HAND}:
             out.append(f"a group names the unknown step {g.step}")
     types = {t.name for t in pack.document_types}
-    for scoring in filter(None, (pack.scoring, pack.unseen)):
+    for scoring in filter(None, (pack.scoring, pack.unseen, pack.seen)):
         for step in (scoring.word_step, scoring.never_wrong, scoring.never_missed):
             if step not in steps:
                 out.append(f"the scoring names the unknown step {step}")
@@ -220,6 +223,13 @@ def with_unseen_cases(pack: Pack) -> Pack:
     if pack.unseen is None:
         raise SystemExit(f"error: the pack {pack.name} has no unseen documents")
     return replace(pack, folder=pack.folder / "unseen", scoring=pack.unseen)
+
+
+def with_seen_cases(pack: Pack) -> Pack:
+    """The same for the seen set."""
+    if pack.seen is None:
+        raise SystemExit(f"error: the pack {pack.name} has no seen documents")
+    return replace(pack, folder=pack.folder / "seen", scoring=pack.seen)
 
 
 def load_pack(folder: Path) -> Pack:

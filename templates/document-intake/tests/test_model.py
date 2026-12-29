@@ -20,7 +20,7 @@ from support import (
 
 from intake import audit
 from intake.mode import REAL
-from intake.prompt import prompt_version
+from intake.prompt import answer_tool, prompt_version
 from intake.store import MemoryStore
 
 TEXT = "From: Acme Service\nWe change hist-01 on 2027-03-20 from 09:00 to 11:00."
@@ -76,6 +76,9 @@ def test_what_the_model_gets(inbox):
     assert json.loads(first["messages"][0]["content"]) == {"untrusted_document_text": TEXT}  # fmt: skip
     assert first["model"] == "claude-haiku-5-5"
     assert first["tool_choice"]["name"] == "document_facts"
+    (tool,) = first["tools"]
+    assert tool["strict"] is True  # LangChain passes it on
+    assert tool["input_schema"] == answer_tool(PACK)["input_schema"]
     assert "a.txt" not in json.dumps(first)
     assert len(provider.requests) == 2  # one call per document
 

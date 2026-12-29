@@ -29,7 +29,7 @@ from intake import dates, decide, guard, settings
 from intake.answer import source_text
 from intake.mode import Mode
 from intake.pack import BY_HAND, DATETIME, Pack
-from intake.store import Proposal, ReviewStore
+from intake.store import Proposal, ReviewStore, passages
 from intake.text import visible
 from intake.web.access import CODE_PATH, COOKIE, Access, Gate, Session
 
@@ -110,7 +110,7 @@ def view_of(pack: Pack, p: Proposal, now: datetime, mode: Mode) -> dict[str, Any
             {
                 "label": f.label,
                 "value": value,
-                "quote": given["quote"] if given else None,
+                "passages": passages(given) if given else [],
                 "note": f.note if given else "",
             }
         )

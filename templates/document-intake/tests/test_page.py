@@ -26,6 +26,7 @@ from support import (
     stored_answers,
 )
 
+from intake import audit
 from intake.decide import decide
 from intake.mode import DEMO
 from intake.store import MemoryStore
@@ -224,6 +225,68 @@ def test_one_proposal():
         "The decision is stored with your name: Kim Muster.",
     ):
         assert part in text
+
+
+APART = "We change hist-01.\nOn the 20th of <March> or 20 March 2027.\nFrom 9:00\nto 1:30 pm."
+
+
+def with_a_time(tmp_path, quote, **more):
+    """One proposal whose start has these passages."""
+    raw = {
+        "doc_type": "change_request",
+        "summary": "Fine.",
+        "fields": {"start": {"value": "2027-03-20T09:00", "quote": quote, **more}},
+    }
+    store = MemoryStore()
+    run_folder(store, folder_with(tmp_path / "in", {"a.txt": APART}), FixedReader(raw))
+    return store
+
+
+def shown(store):
+    """The passages of the field on the page, and its line in the audit."""
+    page = signed_in(store).client.get("/proposal/1").text
+    history = store.history(1)
+    assert history is not None
+    (line,) = [x for x in audit.render(history, DEMO).splitlines() if x.startswith("  start: ")]  # fmt: skip
+    return re.findall(r'<dd class="quote">(.*?)</dd>', page, re.DOTALL), line
+
+
+def test_two_different_passages_are_both_shown_with_labels(tmp_path):
+    date_quote = "On the 20th of <March> or 20 March 2027."
+    store = with_a_time(tmp_path, "From 9:00\nto 1:30 pm.", date_quote=date_quote)
+    assert shown(store) == (
+        [
+            '<span class="soft">date:</span> On the 20th of &lt;March&gt; or 20 March 2027.',
+            '<span class="soft">time:</span> From 9:00\nto 1:30 pm.',
+        ],
+        f'  start: 2027-03-20T09:00 <- date: "{date_quote}", time: "From 9:00 to 1:30 pm."',
+    )
+    p = store.proposal(1)
+    assert p.intact and p.facts["fields"]["start"]["date_quote"] == date_quote
+    # the hash covers the passage with the date
+    for changed in ({"date_quote": "20 March 2027"}, {}):
+        start = {k: v for k, v in p.facts["fields"]["start"].items() if k != "date_quote"}  # fmt: skip
+        fields = {"start": start | changed}
+        assert not replace(p, facts={**p.facts, "fields": fields}).intact
+
+
+def test_equal_passages_are_shown_once(tmp_path):
+    """Equal like in the search for a quote: line breaks and spaces don't count."""
+    quote = "20 March 2027.\nFrom 9:00"
+    store = with_a_time(tmp_path, quote, date_quote="20 March 2027. From  9:00")
+    assert shown(store) == ([quote], '  start: 2027-03-20T09:00 <- "20 March 2027. From 9:00"')  # fmt: skip
+
+
+def test_a_proposal_from_before_the_second_passage():
+    """Its facts have no such key. The hash is the one that the version before gave to c01."""
+    page = demo_page()
+    p = page.store.proposal(1)
+    assert p.hash == "28924f7083657d07cdc8ad91f00031c2fec4f355db41b97382dc1334b9308e66"
+    assert set(p.facts["fields"]["start"]) == {"value", "quote"}
+    passages, line = shown(page.store)
+    assert not any("soft" in x for x in passages) and "date:" not in line
+    assert page.decide(1, "approve").status_code == 303
+    assert page.client.get("/proposal/1/draft").status_code == 200
 
 
 def test_refused_files_are_listed(tmp_path):

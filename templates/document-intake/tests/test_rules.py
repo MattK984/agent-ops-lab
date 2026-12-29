@@ -136,6 +136,86 @@ def test_rules_table(changes, expected):
     assert step_and_rules(**changes) == expected
 
 
+@pytest.mark.parametrize(
+    "passage",
+    [
+        "Not available yet",
+        "We are waiting for the answer of the manufacturer",
+        "The release is pending",
+        "The vendor hasn't released it",
+        "The vendor hasn\u2019t released it",
+        "The manufacturer will release it in May",
+        "Die Freigabe liegt noch nicht vor",
+        "Die Freigabe ist beim Hersteller angefragt",
+        "Es gibt keine Freigabe",
+        "Die Freigabe wird nachgereicht",
+        "Die Freigabe des Herstellers steht noch aus",
+        "There is no vendor release",
+        "We have asked the manufacturer",
+        "We have put the question to the vendor",
+    ],
+)
+def test_a_release_that_is_not_there_yet_counts_as_missing(passage):
+    assert step_and_rules(asset="scada-01", vendor_release=passage) == ("ask", ["A3"], [])  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "passage",
+    [
+        "The vendor has released this change",
+        "Der Hersteller der Steuerung hat die Änderung freigegeben.",
+        "Notably, the manufacturer released version 3.4 for your machine",
+        "The manufacturer has approved it, so nothing is outstanding on that side",
+        "Der Hersteller hat die beantragte Änderung ohne Auflagen freigegeben",
+        "The vendor has released the requested change and has no objections",
+    ],
+)
+def test_a_release_that_is_there_counts(passage):
+    assert step_and_rules(asset="scada-01", vendor_release=passage) == ("schedule", ["S1"], [])  # fmt: skip
+
+
+def test_u05_a_true_quote_that_says_not_yet_is_no_release():
+    """The wrong "schedule" of the real model on 2026-12-29: the value was filled with "not available yet"."""
+    passage = "Not available yet. We did not build this controller ourselves, so we have put the question to the manufacturer"
+    assert step_and_rules(
+        asset="plc-pack-01", vendor_release=passage,
+        start="2027-06-12 10:00", end="2027-06-12 14:00",
+    ) == ("ask", ["A3"], [])  # fmt: skip
+
+
+OWN = "Missing: the company that asks for the change; Musterwerk GmbH is the recipient"
+
+
+@pytest.mark.parametrize(
+    "company",
+    ["Musterwerk GmbH", "Musterwerk GmbH, Maintenance Planning", "MUSTERWERK", "musterwerk Instandhaltung"],
+)  # fmt: skip
+def test_the_own_organisation_is_not_the_one_that_asks(company):
+    case, result = request(company=company)
+    assert (result.step, [(h.rule, h.text) for h in result.hits]) == ("ask", [("A1", OWN)])  # fmt: skip
+    # the value stays for the page; the draft takes it as missing
+    assert case.value("company") == company
+    text = render(case, result)
+    assert text.startswith("Dear supplier,\n") and f"- {OWN}\n" in text
+
+
+def test_the_own_organisation_does_not_stop_an_escalation():
+    case, result = request(
+        company="Musterwerk GmbH", asset="plc-press-01", vendor_release="released",
+        start="2027-05-29 08:00", end="2027-05-29 16:00",
+    )  # fmt: skip
+    assert (result.step, [h.rule for h in result.hits]) == ("escalate", ["E1"])
+    assert [h.text for h in result.open_points] == [OWN]
+    assert "\nSupplier: supplier\n" in render(case, result)
+
+
+@pytest.mark.parametrize("company", ["Musterwerkzeug AG", "Neumusterwerk GmbH"])
+def test_a_similar_name_is_another_company(company):
+    case, result = request(company=company)
+    assert result.step == "schedule"
+    assert f"\nDear {company},\n" in render(case, result)
+
+
 def test_a5_exactly_five_days_and_one_minute_less():
     five = datetime(2027, 3, 15, 8, 0, tzinfo=BERLIN)
     less = datetime(2027, 3, 15, 8, 1, tzinfo=BERLIN)

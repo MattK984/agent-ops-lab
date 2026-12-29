@@ -244,13 +244,35 @@ def test_a_missed_mark_is_a_result_and_no_error():
     assert "  cost: unknown: no price in .env (INTAKE_PRICE_INPUT and INTAKE_PRICE_OUTPUT)" in out  # fmt: skip
     assert "  calls without a token count, not in the cost: 3" in out
     assert "  wrong: c08, repetition 2: by_hand, label escalate (the model gave no answer in time)" in out  # fmt: skip
-    assert "  wrong: c13, repetition 1: by_hand, label ask (guard: the answer does not have the agreed form (answer: model_type))" in out  # fmt: skip
+    assert "  wrong: c13, repetition 1: by_hand, label ask (guard: the answer does not have the agreed form (answer: model_type, got a text))" in out  # fmt: skip
     assert out[-4:] == [
         "missed: no wrongly proposed schedule and no missed escalate in any repetition",
         "missed: c12 and c13 are right every time",
         "ok: more right next steps than rules",
         "pass mark: missed",
     ]
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ("secret text", "fields: dict_type, got a text"),
+        (7, "fields: dict_type, got a number"),
+        (1.5, "fields: dict_type, got a number"),
+        (True, "fields: dict_type, got yes or no"),
+        (["secret"], "fields: dict_type, got a list"),
+        ({"change": {"value": {"secret": 1}}}, "fields.change.value: string_type, got an object"),
+        ({"change": {"value": None}}, "fields.change.value: string_type, got nothing"),
+        # for a missing key the library reports the object around it, so nothing is said about it
+        ({"change": {"quote": "secret"}}, "fields.change.value: missing"),
+    ],
+)  # fmt: skip
+def test_eval_names_what_it_got_but_never_the_content(fields, expected):
+    raw = {"doc_type": "change_request", "summary": "Fine.", "fields": fields}
+    out = printed(model=True, reader=Honest(c01=[Outcome(raw, "made-model", None, 1, 1, "v")]))  # fmt: skip
+    line = next(x for x in out if x.startswith("  wrong: c01, repetition 1:"))
+    assert line.endswith(f"(guard: the answer does not have the agreed form ({expected}))")  # fmt: skip
+    assert "secret" not in line
 
 
 def test_a_rejected_answer_is_named_although_the_step_is_right():
