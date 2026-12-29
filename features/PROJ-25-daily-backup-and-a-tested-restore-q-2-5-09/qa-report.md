@@ -1,7 +1,7 @@
 # QA-Bericht: PROJ-25 Daily backup and a tested restore (#90)
 
 **Spec:** [spec.md](spec.md) · **Design:** [design.md](design.md)
-**Getestet am:** 2026-12-29 · **Commit:** `312ef4a`
+**Getestet am:** 2026-12-29 · **Commit:** `dc61a1d` und Folge-Commit
 
 ## Ergebnis
 **Produktionsreif:** Noch offen, bis der Workflow `ci/backup.yml` auf dem PR-Branch grün ist (Notiz C1)
@@ -36,6 +36,7 @@
 ## Automatisierte Tests
 - `ops/tests/test_run_job.sh`: 80 bestanden, darin gestartet: Backup 64, Abholung 48, Restore-Test 37.
 - Gegenprobe: Von 9 absichtlich verfälschten Regeln machen 8 einen Test rot. Die neunte verschiebt die Grenze von 7 Tagen um eine Sekunde.
+- Pflicht-Checks: im ersten Lauf 3 rote Tests in `test_watch_eval.py` (alte Zahl 28 statt 35 Slots), behoben.
 - shellcheck: keine Fehler in den neuen Skripten.
 - Nicht geprüft: echtes Docker, systemd, launchd, macOS, eine echte ssh-Verbindung, Telegram.
 
