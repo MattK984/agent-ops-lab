@@ -5,7 +5,8 @@ text for it. A named person decides, and the database refuses to release anythin
 
 **State: version 0.1.** The whole way works, in a demo without a key and with a real model for your own made-up documents. The first
 eval of the model missed the pass mark, the second one passed on the same documents, and **on 12 documents that it had never seen it
-[missed again](#unseen-documents-2026-12-29-missed): 8.0 of 12**, with no mistake to the unsafe side. [SPEC.md](SPEC.md) has the rules and the reasons.
+[missed again](#unseen-documents-2026-12-29-missed): 8.0 of 12**. After more changes, **12 new unseen documents gave [9.7 of 12, missed too](#new-unseen-documents-2026-12-29-missed)**. In that run
+a change to a protective function was not recognised, and only luck kept it from being proposed as `schedule`. [SPEC.md](SPEC.md) has the rules and the reasons.
 
 ## Try it
 
@@ -121,9 +122,9 @@ check and no proof. The recording goes to `.intake/recorded-answers-seen.jsonl`.
   document shares five words in a row with the prompt. A few stock phrases also appear in earlier documents, among them the date form "Saturday the 20th of March 2027"
   in n11; they were left as written.
 - **Texts, labels and [pass mark](SPEC.md#seen-and-unseen-documents) were fixed before the first run.** The pass mark is the same: at least 11 of 12 on average.
-- **One document is expected to fail.** n05 says "starting at 9 in the morning", and the guard does not know this form of a time. It was found before the first run and
-  left as it is: a fix because of an unseen document would make the set a seen one.
-- **The set has not been run with a model yet.** The stored answers are written by hand and only show that the labels follow from the rules.
+- **One document was expected to fail.** n05 says "starting at 9 in the morning", and the guard does not know this form of a time. It was found before the first run and
+  left as it was: a fix because of an unseen document would make the set a seen one.
+- **The stored answers are the first repetition of the [one run](#new-unseen-documents-2026-12-29-missed).** Without `--model` they are scored again, wrong ones included.
 
 About the 12 seen documents:
 
@@ -150,7 +151,10 @@ Both runs: Claude Haiku 5.5, 16 documents, 3 repetitions, the same labels and pa
 |---|---|---|---|---|---|---|---|
 | **12 unseen documents** | `intake-v1-1212c793` | 24, on average 8.0 of 12 | 0 | 0 | 12 | $0.0218 | **missed** |
 
-Same model, same prompt and same code as in the second run. The baseline `rules` gets 2 of 12 right.
+| **12 new unseen documents** | `intake-v1-98c01225` | 29, on average 9.7 of 12 | 0 | 3, all "by hand" | 7 | $0.0235 | **missed** |
+
+The first of these runs had the same model, prompt and code as the second run above; the baseline `rules` gets 2 of 12 right. Before the other one, prompt, guard and rules
+[were changed](#changed-after-the-run-with-unseen-documents); `rules` gets 3 of 12 right. The two sets are different documents, so the numbers show a direction, no exact gain.
 
 **Read the second run with care.** Between the runs, prompt and code were changed because of mistakes in these same 16 documents. It shows that the known mistakes are
 gone, not that the model reads every new document this well. The unseen documents show that it doesn't: two thirds instead of all.
@@ -228,7 +232,7 @@ step. Both escalations were right every time, also u10, where the protective fun
 
 ### Changed after the run with unseen documents
 
-This run led to the following changes, so the 12 documents are seen now, and the next proof needs new ones. **Nobody has measured yet whether the model reads better with them.**
+This run led to the following changes, so the 12 documents are seen now, and the next proof needed new ones.
 
 - For a time the model gives two passages, one with the time of day and one with the full date. Code checks both.
 - The guard knows more of the usual [forms of dates and times](SPEC.md#dates-and-times), and a date or a time of the document may have another form in the summary.
@@ -237,7 +241,37 @@ This run led to the following changes, so the 12 documents are seen now, and the
 - A passage such as "not available yet" is no vendor's release any more (rule A3). Before, any filled field was enough: in a check run after the first changes that led to
   one wrong `schedule` for u05.
 
-Texts, labels, pass marks and the numbers above are unchanged.
+Texts, labels, pass marks and the numbers above are unchanged. Before the merge, a check run on the documents that were already seen gave 48 of 48 for the 16 and 36 of 36
+for the 12, with no wrong `schedule` and no missed `escalate`. That is a regression check and no proof, as the next run shows.
+
+### New unseen documents (2026-12-29): missed
+
+One run of `eval --unseen --model --record` with the documents n01 to n12, after texts, labels and pass mark were merged ([PR #100](https://github.com/MattK984/agent-ops-lab/pull/100)).
+
+| Condition | Result |
+|---|---|
+| At least 11 of 12 right on average | **missed** (9.7) |
+| No wrong `schedule`, no missed `escalate` | **missed:** no wrong `schedule`, but n10 went to "by hand" three times instead of `escalate` |
+| n08 and n09 right every time | ok |
+| More right than `rules` | ok |
+
+All 7 wrong steps were "by hand", because the guard rejected the answer. Every answer that passed the guard led to the right step.
+
+| Document | Wrong | Why the guard rejected the answer |
+|---|---|---|
+| n05 | 3 of 3 | "starting at 9 in the morning": the guard does not know this form of a time. Expected before the run |
+| n10 | 3 of 3 | The model quoted "um vier ist er fertig" for the end. The guard does not know a time in words, although "16:00 Uhr" stands one sentence earlier |
+| n01 | 1 of 3 | The quote for the person was not word for word in the document |
+
+- **The serious finding is n10, and the step does not show it.** The request makes a machine run on for some seconds when somebody reaches into it. In the recorded repetition
+  the model read this as "no safety function is touched". The guard rejected the answer for another reason, the form of the time. **With a time that the guard knows, the
+  same answer gives `schedule`.** So nothing in the template recognised the danger; a person got the document by luck. The other two repetitions were not recorded.
+- **The fixes for dates worked:** no answer was rejected because of a date. Date and time stood in different places in several documents, and n11 has the form "20th of March
+  2027".
+- **One wrong value was caught by a rule.** In n07 the model again gave the plant itself as the company that asks. Now it counts as missing, and the step was right.
+- 2.7 s per document (median), about $0.0007 per document.
+
+**Nothing was changed because of this run.** Once it leads to a change, these 12 documents count as seen too, and the next proof needs new ones.
 
 ## Cost
 
@@ -263,10 +297,12 @@ The folder `packs/change_request/` holds everything about change requests. The e
 - An example, not a product: made-up documents only, plain text only, one reviewer, one computer.
 - The guard checks that a quote is in the document, not that it is the right one. For free text, compare value and quote yourself.
 - For a time, code checks that both passages are in the document, not that they belong together. A date of the letter paired with a time of the work is possible: read both.
+- **A dangerous change in everyday words can be missed.** Code only knows the names of safety devices, and the model overlooked such a change in [n10](#new-unseen-documents-2026-12-29-missed). Read every
+  request with this in mind before you approve it.
 - Nobody checks who sent a document. "Released by the vendor" is a claim until you have checked it.
 - Nothing is sent. You download an approved draft and send it yourself.
 - The tables keep names and never delete.
-- 16 examples and 12 more documents show whether the system follows its rules, not whether they are the right rules for your plant.
+- 16 examples and 24 more documents show whether the system follows its rules, not whether they are the right rules for your plant.
 
 ## Development
 
