@@ -13,7 +13,7 @@ The markdown summary of one triage run, grouped by priority and host.
 _Avoid_: report, daily digest
 
 **Weekly digest**:
-The Monday summary of open findings and the week's numbers, sent to the operator with its markdown file.
+The Monday summary of open findings, the risk acceptances that need a new decision and the week's numbers, sent to the operator with its markdown file.
 _Avoid_: weekly report, weekly alert
 
 **News digest**:
@@ -155,7 +155,7 @@ A measure the inventory lists for an asset that reduces the risk while a flaw st
 _Avoid_: mitigation, workaround, safeguard
 
 **Acceptance status**:
-Whether a pair's latest risk decision still holds (approvals are ignored), computed by the explain tool: `valid`, `expired`, `invalidated` (KEV added, CVSS up, a later analysis raised the priority, host facts changed, compensating control removed, software changed, or reopened after the decision), `revoked` or `none`. Never stored.
+Whether a pair's latest risk decision still holds (approvals are ignored), computed when the explain tool or the weekly digest needs it, by the same code: `valid`, `expired`, `invalidated` (KEV added, CVSS up, a later analysis raised the priority, host facts changed, compensating control removed, software changed, or reopened after the decision), `revoked` or `none`. Never stored.
 _Avoid_: approved, compliant
 
 **Untrusted feed text**:
