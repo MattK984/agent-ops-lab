@@ -1,0 +1,29 @@
+CHANGE REQUEST
+Submitted to: Musterwerk GmbH, Packaging Department
+Date: Feb 25, 2027
+
+1. Requested by
+Gluewright & Farrow Packaging Services. Contact for this request: Monica Testerly.
+
+2. System
+Packaging line controller plc-pack-01
+
+3. What we want to change
+The glue timing. Since you moved to the heavier cartons, the glue lands slightly too late and some flaps open
+again on the pallet. We want to start the glue 40 milliseconds earlier and shorten each shot a little.
+
+4. When
+Saturday, June 12, 2027, 8:00 a.m. to 11:00 a.m. The line has to be empty and stopped when we start. We will
+need around 200 empty cartons for trial runs.
+
+5. Who
+Our technician Desmond Fakenham will do the work on site.
+
+6. Going back
+Desmond copies the running program and writes down the present timing values first. If the cartons don't hold, he
+puts the saved program back into the controller and runs twenty cartons to check that the line behaves as it does
+today.
+
+7. Where things stand with the manufacturer
+We should be open about this: we wrote to the makers of the controller system at the start of February and have
+not had their go-ahead yet. They are still looking at it. We will pass on their answer as soon as it arrives.

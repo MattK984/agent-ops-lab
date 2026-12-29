@@ -1,0 +1,25 @@
+Betreff: Verpackungslinie – weniger Stillstand beim Hineingreifen
+
+Lieber Herr Mustergruber,
+
+bei unserem Besuch Anfang Februar haben Ihre Leute an der Verpackungslinie erzählt, was sie am meisten ärgert:
+Sobald jemand in die Maschine greift, um einen schiefen Karton geradezurücken, bleibt sie sofort stehen. Danach
+dauert es jedes Mal ein paar Minuten, bis alles wieder läuft.
+
+Das würden wir gern ändern. Wir passen das Programm der Steuerung plc-pack-01 so an, dass die Maschine beim
+Hineingreifen nicht mehr sofort stoppt, sondern noch etwa vier Sekunden langsam weiterläuft. Ist die Hand
+bis dahin wieder draußen, nimmt sie ihr normales Tempo auf, sonst hält sie an. Der Hersteller der Steuerung hat
+der Änderung zugestimmt, die Freigabe liegt uns schriftlich vor.
+
+Kommen würde unser Techniker Hannes Probebauer, und zwar am Samstag, 12. Juni 2027, zwischen 12:00 und 16:00 Uhr.
+Um zwölf fängt er an, um vier ist er fertig, Probelauf mit Ihren Kartons eingeschlossen.
+
+Das heutige Programm speichert er vorher ab. Gefällt Ihnen das Ergebnis nicht oder läuft etwas unrund, spielt er
+es wieder auf, und die Maschine verhält sich genau wie jetzt.
+
+Sagen Sie uns einfach Bescheid, ob der Tag passt.
+
+Herzliche Grüße
+Roswitha Beispielreiter
+Kartonagentechnik Wolkenstieg GmbH
+23.02.27

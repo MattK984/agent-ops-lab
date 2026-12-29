@@ -93,11 +93,12 @@ def test_without_unseen_documents_the_program_stops_before_any_call(
     def refuse(*args, **kwargs):
         raise AssertionError("a reader was made")
 
+    monkeypatch.setenv("INTAKE_PACK", str(VISIT.folder))
     monkeypatch.setenv("ANTHROPIC_API_KEY", "made-up")
     monkeypatch.setattr("intake.evaluate.ModelReader", refuse)
     with pytest.raises(SystemExit) as stop:
         main(["--unseen", *more])
-    assert stop.value.code == "error: the pack change_request has no unseen documents"
+    assert stop.value.code == "error: the pack plant_visit has no unseen documents"
     assert capsys.readouterr().out == ""
 
 

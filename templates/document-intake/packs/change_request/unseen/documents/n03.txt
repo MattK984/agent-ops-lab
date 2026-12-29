@@ -1,0 +1,32 @@
+Leitwarten-Technik Zwirnbach GmbH
+
+An die Musterwerk GmbH
+z. Hd. Frau Beispielhuber, Instandhaltung
+
+                                                                               Zwirnbach, den 24. Februar 2027
+
+Erweiterung des SCADA-Servers scada-01 um eine Alarmliste
+
+Sehr geehrte Frau Beispielhuber,
+
+Ihre Schichtführer wünschen sich eine eigene Übersicht, in der alle offenen Alarme nach Dringlichkeit sortiert
+stehen. Diese Alarmliste möchten wir nun auf dem SCADA-Server scada-01 ergänzen. Die vorhandenen Bilder bleiben,
+wie sie sind; hinzu kommen eine neue Seite und eine Schaltfläche im Hauptmenü.
+
+Vorgesehen ist Samstag, der 20. März 2027. Unser Techniker Torben Mustermeier beginnt um 13 Uhr und ist
+spätestens um 17 Uhr fertig. In dieser Zeit muss der Server einmal neu gestartet werden, die Anlagen
+laufen dabei ohne Bedienbild weiter. Der Hersteller des SCADA-Systems hat die Änderung geprüft und mit Schreiben
+vom 15. Februar 2027 freigegeben.
+
+Die Alarmdaten kommen wie bisher über das OPC-Gateway opc-gw-01, an dem wir nichts verändern.
+
+Vor Beginn legt Herr Mustermeier eine vollständige Sicherung des Projekts an. Sollte die neue Liste nicht
+richtig arbeiten, spielt er diese Sicherung zurück und startet den Server neu, sodass Sie wieder den gewohnten
+Stand haben.
+
+Über eine kurze Bestätigung würden wir uns freuen.
+
+Mit freundlichen Grüßen
+
+Annegret Platzhalter
+Projektleitung

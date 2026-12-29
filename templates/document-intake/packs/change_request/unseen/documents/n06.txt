@@ -1,0 +1,22 @@
+Sehr geehrter Herr Exempelmann,
+
+der Historian hist-01 ist seit einigen Monaten spürbar langsam, vor allem wenn mehrere Kollegen gleichzeitig
+Auswertungen über ein ganzes Jahr abrufen. Unsere Messung vom Januar zeigt, dass der Arbeitsspeicher dann voll ist.
+Wir, die Kieselgrund Rechnerservice GmbH, schlagen deshalb vor, das vorhandene Speichermodul mit 16 GB
+gegen ein größeres mit 64 GB zu tauschen.
+
+Damit die Produktion nichts davon merkt, haben wir einen Sonntag ausgesucht, nämlich den 21. März 2027. Um 8.00 Uhr
+fährt unser Techniker Ruben Mustermannsen den Rechner herunter, baut das neue Modul ein, startet wieder und
+lässt einen Speichertest laufen. Bis 11.00 Uhr ist alles abgeschlossen. Solange der Rechner aus ist, werden keine
+Werte aufgezeichnet; wir rechnen mit ungefähr 45 Minuten.
+
+Das alte Modul bleibt bis zum Schluss griffbereit neben dem Gerät. Läuft der Historian mit dem neuen Speicher
+nicht sauber, baut Herr Mustermannsen das alte Modul wieder ein und startet den Rechner im bisherigen Zustand.
+Zusätzlich zieht er vorher eine Sicherung der Datenbank, falls beim Herunterfahren etwas beschädigt wird.
+
+Das Modul liegt bereits bei uns im Lager. Wenn Sie einverstanden sind, genügt uns eine kurze Antwort bis zum
+10. März.
+
+Mit freundlichem Gruß
+Friederike Testinger
+Kieselgrund Rechnerservice GmbH, 26. Februar 2027

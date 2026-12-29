@@ -114,10 +114,18 @@ the answers of the first repetition in `.intake/recorded-answers.jsonl`; it neve
 rules, so **since 2026-12-29 the set counts as seen**. With `--model` it still prints `pass mark: passed` or `missed`, but on a seen set this is a regression
 check and no proof. The recording goes to `.intake/recorded-answers-seen.jsonl`.
 
-`./intake.sh eval --unseen` is for documents that nobody has used for a change. **There are none at the moment,** so it stops with a message before anything is sent. The
-next proof needs new ones; their recording will go to `.intake/recorded-answers-unseen.jsonl`.
+`./intake.sh eval --unseen --model --record` does the same with 12 new documents, n01 to n12, that nobody has used for a change. Their recording goes to
+`.intake/recorded-answers-unseen.jsonl`.
 
-About the 12 documents:
+- **Written in the same way as the first 12:** by an AI agent that got one line of facts per document and saw neither prompt nor code nor any earlier document. No
+  document shares five words in a row with the prompt. A few stock phrases also appear in earlier documents, among them the date form "Saturday the 20th of March 2027"
+  in n11; they were left as written.
+- **Texts, labels and [pass mark](SPEC.md#seen-and-unseen-documents) were fixed before the first run.** The pass mark is the same: at least 11 of 12 on average.
+- **One document is expected to fail.** n05 says "starting at 9 in the morning", and the guard does not know this form of a time. It was found before the first run and
+  left as it is: a fix because of an unseen document would make the set a seen one.
+- **The set has not been run with a model yet.** The stored answers are written by hand and only show that the labels follow from the rules.
+
+About the 12 seen documents:
 
 - **Written by an AI agent that got one line of facts per document.** It saw neither prompt nor code nor the 16 examples. A test makes sure that no
   document shares five words in a row with the prompt. Two stock phrases of German letters in u02 also appear in the examples; they were left as written.

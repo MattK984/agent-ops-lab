@@ -1,0 +1,27 @@
+Betreff: Neue Firmware für sw-cell-01, Samstag 13.03.2027
+
+Hallo Herr Musterfeld,
+
+wie besprochen möchten wir auf dem Industrie-Switch sw-cell-01 eine neue Firmware einspielen. Mit dem jetzigen
+Stand startet der Switch gelegentlich von selbst neu, das haben Sie im Januar ja zweimal erlebt.
+
+Das Wichtigste in Kürze:
+
+- Termin: Samstag, 13.03.2027, 7:30 Uhr bis 10:00 Uhr
+- Techniker vor Ort: Jannik Beispielmann
+- Was passiert: Firmware von Version 4.2 auf 4.6 anheben, danach alle Ports und die Verbindungen der Zelle prüfen
+- Auswirkung: Die Zelle 1 ist während des Neustarts etwa zehn Minuten ohne Netz. Bitte die Anlagen dort vorher
+  anhalten.
+
+Falls etwas schiefgeht: Herr Beispielmann sichert vor Beginn die Konfiguration und hat die alte Firmware 4.2 auf
+dem Notebook dabei. Er spielt sie dann wieder auf, lädt die gesicherte Konfiguration zurück und testet die
+Verbindungen noch einmal. Dafür haben wir eine gute halbe Stunde eingerechnet, um 10 Uhr läuft also in jedem Fall
+wieder alles.
+
+Wir bräuchten nur jemanden, der uns den Schaltschrank aufschließt. Passt der Termin für Sie?
+
+Viele Grüße
+Svenja Probst-Muster
+Netzwerkbau Flimmertal GmbH
+
+gesendet am 22.02.2027

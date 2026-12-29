@@ -1,0 +1,27 @@
+Pumblecroft Air & Utilities Ltd
+27 February 2027
+
+To: Musterwerk GmbH, Facilities
+Re: plc-util-01, compressed air limits
+
+Dear Mr Samplewick,
+
+During your summer shutdown we would like to adjust the pressure limits for the compressed air in the utilities
+controller plc-util-01. The lower limit would go from 6.0 to 5.6 bar and the upper limit from 7.5 to 7.1 bar. Your
+compressors would then run less often against a full tank, which should show on the electricity bill.
+
+Our technician Wilfred Testworth will be with you on Saturday 7 August 2027. He starts at 08:00 and will be done
+by 14:00. Most of that time goes on watching the compressors through several full cycles with the new values.
+
+The manufacturer of the controller system has released the change; we received the written release on
+19 February.
+
+If the pressure drops too far or the compressors do not switch as they should, Wilfred will type the old limits
+back in from the printed list he makes beforehand, reload the saved program and stay until the pressure is steady
+again.
+
+This is pure routine for us, we do it for customers every month. Nobody else at the plant needs to look at it, so a
+quick yes from you is all we need.
+
+Best regards,
+Imogen Placeholt
