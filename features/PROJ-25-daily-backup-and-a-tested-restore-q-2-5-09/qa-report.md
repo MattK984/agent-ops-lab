@@ -27,6 +27,7 @@
 
 ## Bugs
 - Keine offenen.
+- Behoben nach der Abnahme: `ops/tests/check_backup.sh` schlug zufällig fehl. `kill` beendete nur die Schleife des Schreibers, ein laufendes `INSERT` konnte nach dem `DELETE` noch eine Zeile schreiben. Jetzt endet die Schleife über eine Stopp-Datei, und `wait` wartet auf das letzte `INSERT`. Die Messung steht im PR.
 
 ## Sicherheit
 - Der Server kennt nur den öffentlichen Schlüssel. Unverschlüsselte Dumps liegen nur in einem Ordner mit Modus 700.

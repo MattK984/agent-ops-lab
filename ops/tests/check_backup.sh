@@ -132,12 +132,13 @@ export TMPDIR="$W/tmp"
 
 # ---------------------------------------------------------------- the three scripts, as a person calls them
 step "backup, while somebody writes"
-# As the approver can: new rows between dump and fingerprints must not make them differ
-(while psql_in agent_ops_docs <<<"INSERT INTO docs.runs (status, started_at) VALUES ('ok', now());" 2>/dev/null; do :; done) &
+# As the approver can: new rows between dump and fingerprints must not make them differ.
+# A stop file ends the loop: a kill would leave the running INSERT alive, and its row could land after the DELETE
+(while [[ ! -e "$W/stop-writer" ]] && psql_in agent_ops_docs <<<"INSERT INTO docs.runs (status, started_at) VALUES ('ok', now());" 2>/dev/null; do :; done) &
 writer=$!
 ops/run-job.sh backup-daily --force
-kill "$writer" 2>/dev/null || true
-wait "$writer" 2>/dev/null || true
+touch "$W/stop-writer"
+wait "$writer"
 writer=""
 psql_in agent_ops_docs <<<"DELETE FROM docs.runs WHERE id > 1;"
 name="$(ls .state/backups | grep '\.age$')"
