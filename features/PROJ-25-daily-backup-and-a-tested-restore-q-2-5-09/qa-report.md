@@ -28,6 +28,7 @@
 ## Bugs
 - Keine offenen.
 - Behoben nach der Abnahme: `ops/tests/check_backup.sh` schlug zufällig fehl. `kill` beendete nur die Schleife des Schreibers, ein laufendes `INSERT` konnte nach dem `DELETE` noch eine Zeile schreiben. Jetzt endet die Schleife über eine Stopp-Datei, und `wait` wartet auf das letzte `INSERT`. Die Messung steht im PR.
+- Behoben nach der zweiten Abnahme: Der CI-Job `shell` war rot, weil `numfmt` auf Ubuntu 26.04 (uutils) `11kB` statt `11KB` schreibt. `ops/backup.sh` rechnet die Größe jetzt selbst aus. Außerdem behalten alle drei Skripte Leerzeichen in Fehlertexten auch mit uutils 0.7.0, dessen `tr` sie löscht.
 
 ## Sicherheit
 - Der Server kennt nur den öffentlichen Schlüssel. Unverschlüsselte Dumps liegen nur in einem Ordner mit Modus 700.
@@ -35,7 +36,7 @@
 - Restrisiken stehen in den Grenzen von `docs/backup.md`: 14 gefälschte neuere Dateien, hart beendeter Prozess.
 
 ## Automatisierte Tests
-- `ops/tests/test_run_job.sh`: 80 bestanden, darin gestartet: Backup 64, Abholung 48, Restore-Test 37.
+- `ops/tests/test_run_job.sh`: 80 bestanden, darin gestartet: Backup 65, Abholung 48, Restore-Test 37. Mit GNU Coreutils 9.4 und mit uutils 0.8.0 gleich; die drei neuen Tests auch mit uutils 0.7.0.
 - Gegenprobe: Von 9 absichtlich verfälschten Regeln machen 8 einen Test rot. Die neunte verschiebt die Grenze von 7 Tagen um eine Sekunde.
 - Pflicht-Checks: im ersten Lauf 3 rote Tests in `test_watch_eval.py` (alte Zahl 28 statt 35 Slots), behoben.
 - shellcheck: keine Fehler in den neuen Skripten.

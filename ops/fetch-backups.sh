@@ -97,7 +97,7 @@ remote() {
   "$SSH" -T -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 \
     "$target" "$1" </dev/null 2>"$work/err"
 }
-reason() { tr -cd '[:print:]\n' <"$work/err" | sed -n '/./h;${x;p;}' | cut -c1-200; } # the last line
+reason() { tr -cd '[:print:] \n' <"$work/err" | sed -n '/./h;${x;p;}' | cut -c1-200; } # the last line
 
 # ssh ends with 255 for every fault of its own, so its text decides
 first_contact_failed() { # $1 = exit code

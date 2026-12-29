@@ -24,7 +24,7 @@ DOCKER="${DOCKER:-docker}"
 DATABASE_NAME='^[a-z][a-z0-9_]{0,62}$' # as in ops/backup.sh
 
 die() { echo "restore test: $1" >&2; exit 1; }
-printable() { tr -cd '[:print:]\n' | cut -c1-300; }
+printable() { tr -cd '[:print:] \n' | cut -c1-300; }
 first_error() { grep -iE -m 1 'error|fatal' "$work/err" | printable || true; }
 count() { if [[ "$1" -eq 1 ]]; then echo "1 $2"; else echo "$(thousands "$1") $2s"; fi; }
 thousands() { # 1204 -> 1,204

@@ -63,6 +63,8 @@ no_temp() { [[ -z "$(ls -A "$T/tmp")" ]]; }
 reset; run "$BACKUP"
 name="$(ls "$DIR" | grep 'age$')"
 check "one line: name, size, databases, tables, seconds" '[[ $rc -eq 0 && "$out" =~ ^agent-ops-[0-9]{8}T[0-9]{6}Z\.tar\.age:\ [0-9.]+[A-Z]*B,\ 2\ databases,\ 3\ tables,\ [0-9]+\ s$ ]]'
+sizes="$(eval "$(sed -n '/^human_size() {/,/^}/p' "$BACKUP")"; for n in 999 1000 9901 10960 999000 999001 1450000 5000000000; do human_size "$n"; done | tr '\n' ' ')"
+check "sizes are written the same with every coreutils, rounded up" '[[ "$sizes" == "999B 1.0KB 10KB 11KB 999KB 1.0MB 1.5MB 5.0GB " ]]'
 check "backup and checksum, nothing else" '[[ "$(ls "$DIR")" == "$name"$'"'\n'"'"$name.sha256" ]]'
 check "folder 700, files 600" '[[ "$(stat -c %a "$DIR" "$DIR"/* | tr "\n" " ")" == "700 600 600 " ]]'
 check "the checksum file has 64 hex digits and the final name" '(cd "$DIR" && sha256sum -c --quiet "$name.sha256" 2>/dev/null) && grep -qxE "[0-9a-f]{64}  $name" "$DIR/$name.sha256"'

@@ -87,7 +87,8 @@ psql_in() { # $1 = database, SQL on stdin
 }
 
 # What a program says went wrong, for the one line of ours. Never a fingerprint.
-first_error() { grep -v '^fingerprint|' "$1" | grep -iE -m 1 'error|fatal' | tr -cd '[:print:]' | cut -c1-200 || true; }
+# The extra space in the set: tr of uutils 0.7 does not count it as printable
+first_error() { grep -v '^fingerprint|' "$1" | grep -iE -m 1 'error|fatal' | tr -cd '[:print:] ' | cut -c1-200 || true; }
 
 # The dump goes to stdout, the fingerprints to stderr, both from one snapshot
 dump_script() { # $1 = database, its name is checked
@@ -152,7 +153,7 @@ SQL
 databases=()
 while IFS= read -r db; do
   [[ "$db" =~ $DATABASE_NAME ]] ||
-    die "the database \"$(printf '%s' "$db" | tr -cd '[:print:]')\" can't be backed up: use a-z, 0-9 and _ in its name, starting with a letter"
+    die "the database \"$(printf '%s' "$db" | tr -cd '[:print:] ')\" can't be backed up: use a-z, 0-9 and _ in its name, starting with a letter"
   databases+=("$db")
 done <"$work/databases.txt"
 
@@ -201,8 +202,20 @@ for path in "$dir"/agent-ops-*.tar.age.partial; do
 done
 
 count() { if [[ "$1" -eq 1 ]]; then echo "1 $2"; else echo "$1 $2s"; fi; }
-size="$(numfmt --to=si --suffix=B "$(stat -c %s "$dir/$name")")"
-echo "$name: $size, $(count "${#databases[@]}" database), $(count "$tables" table), $(($(date +%s) - start)) s"
+# 10960 -> 11KB, 1450000 -> 1.5MB, always rounded up. Not numfmt: GNU writes KB and uutils (Ubuntu 26.04) kB
+human_size() {
+  local bytes="$1" unit=1 name=B next
+  for next in KB MB GB TB; do
+    # 999001 bytes would round up to 1000KB: that is 1.0MB
+    (((bytes + unit - 1) / unit >= 1000)) || break
+    unit=$((unit * 1000)) name="$next"
+  done
+  local tenths=$(((bytes * 10 + unit - 1) / unit))
+  if ((unit == 1)); then echo "$bytes$name"
+  elif ((tenths < 100)); then echo "$((tenths / 10)).$((tenths % 10))$name"
+  else echo "$(((bytes + unit - 1) / unit))$name"; fi
+}
+echo "$name: $(human_size "$(stat -c %s "$dir/$name")"), $(count "${#databases[@]}" database), $(count "$tables" table), $(($(date +%s) - start)) s"
 
 # ---------------------------------------------------------------- is the copy outside too old?
 limit="$(env_value BACKUP_FETCH_MAX_DAYS)"
