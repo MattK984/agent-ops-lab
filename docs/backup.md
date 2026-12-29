@@ -26,8 +26,13 @@ the database `postgres`, stop the backup with one line. Nothing is left out with
 ```bash
 brew install age                          # only for the key and for restores; fetching needs nothing
 mkdir -p ~/.config/agent-ops && chmod 700 ~/.config/agent-ops
-age-keygen -o ~/.config/agent-ops/backup.key    # prints the public key: age1...
+age-keygen -pq=false -o ~/.config/agent-ops/backup.key    # prints the public key: age1...
 ```
+
+`-pq=false` makes a classic key of 62 characters. Since 1.4, `age-keygen` makes a post-quantum key (`age1pq1...`) by
+default, and the `age` of Ubuntu 26.04 (1.2.1) can't encrypt for it: the backup then stops with `age does not accept the
+key`. An older `age-keygen` doesn't know the option and needs none. When decrypting, a new `age` warns about future
+quantum computers; that is expected.
 
 Put the content of `backup.key` into a password manager now. **Without the private key every backup is worthless, and
 nobody can make it again.** It never goes to the server, not even for a restore.
