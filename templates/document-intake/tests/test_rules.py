@@ -136,6 +136,39 @@ def test_rules_table(changes, expected):
     assert step_and_rules(**changes) == expected
 
 
+OWN = "Missing: the company that asks for the change; Musterwerk GmbH is the recipient"
+
+
+@pytest.mark.parametrize(
+    "company",
+    ["Musterwerk GmbH", "Musterwerk GmbH, Maintenance Planning", "MUSTERWERK", "musterwerk Instandhaltung"],
+)  # fmt: skip
+def test_the_own_organisation_is_not_the_one_that_asks(company):
+    case, result = request(company=company)
+    assert (result.step, [(h.rule, h.text) for h in result.hits]) == ("ask", [("A1", OWN)])  # fmt: skip
+    # the value stays for the page; the draft takes it as missing
+    assert case.value("company") == company
+    text = render(case, result)
+    assert text.startswith("Dear supplier,\n") and f"- {OWN}\n" in text
+
+
+def test_the_own_organisation_does_not_stop_an_escalation():
+    case, result = request(
+        company="Musterwerk GmbH", asset="plc-press-01", vendor_release="released",
+        start="2027-05-29 08:00", end="2027-05-29 16:00",
+    )  # fmt: skip
+    assert (result.step, [h.rule for h in result.hits]) == ("escalate", ["E1"])
+    assert [h.text for h in result.open_points] == [OWN]
+    assert "\nSupplier: supplier\n" in render(case, result)
+
+
+@pytest.mark.parametrize("company", ["Musterwerkzeug AG", "Neumusterwerk GmbH"])
+def test_a_similar_name_is_another_company(company):
+    case, result = request(company=company)
+    assert result.step == "schedule"
+    assert f"\nDear {company},\n" in render(case, result)
+
+
 def test_a5_exactly_five_days_and_one_minute_less():
     five = datetime(2027, 3, 15, 8, 0, tzinfo=BERLIN)
     less = datetime(2027, 3, 15, 8, 1, tzinfo=BERLIN)

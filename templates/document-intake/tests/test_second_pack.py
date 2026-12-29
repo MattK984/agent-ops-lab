@@ -136,6 +136,29 @@ def test_the_second_pack_gets_the_guard_the_groups_and_the_time_limit(tmp_path):
     ]
 
 
+def test_the_second_pack_reads_a_date_apart_from_its_times(tmp_path):
+    """Two times with two passages each, without code of its own."""
+    text = "I am Ada Sample and would like to see hall-a.\nI come on the 5th of April 2027.\nI stay from 2 to 4 pm."
+    when = {"quote": "from 2 to 4 pm", "date_quote": "on the 5th of April 2027"}
+    raw = {
+        "doc_type": "registration",
+        "summary": "Ada Sample visits hall-a on 2027-04-05 from 14:00 to 16:00.",
+        "fields": {
+            "arrival": {"value": "2027-04-05T14:00", **when},
+            "departure": {"value": "2027-04-05T16:00", **when},
+        },
+    }
+    store = MemoryStore()
+    folder = folder_with(tmp_path / "in", {"v.txt": text})
+    _, lines = run_folder(store, folder, FixedReader(raw), pack=VISIT)
+    assert lines == ["v.txt: proposal 1, next step welcome"]
+    page = signed_in(store, pack=VISIT)
+    shown = page.client.get("/proposal/1").text
+    assert shown.count("on the 5th of April 2027</dd>") == 2
+    assert page.decide(1, "approve").status_code == 303
+    assert "2027-04-05 14:00" in page.client.get("/proposal/1/draft").text
+
+
 def test_a_start_that_has_passed_can_only_be_rejected():
     """C3: rules can't cause it in the demo, so the proposal is made by hand: its clock is late."""
     store = MemoryStore()

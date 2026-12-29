@@ -4,8 +4,9 @@ import json
 import re
 from dataclasses import replace
 
-from support import ALL_DOCUMENTS, PACK, UNSEEN_DOCUMENTS, VISIT
+from support import ALL_DOCUMENTS, PACK, SEEN_DOCUMENTS, VISIT
 
+from intake.pack import DATETIME
 from intake.prompt import answer_tool, prompt_version, system_prompt
 
 WORDS = 5
@@ -64,6 +65,58 @@ def test_the_schema_of_the_example():
     assert nothing == {"type": "null"}
 
 
+def given(pack, name):
+    """The object for one field."""
+    fields = answer_tool(pack)["input_schema"]["properties"]["fields"]["properties"]
+    return fields[name]["anyOf"][0]
+
+
+def test_a_time_has_two_passages_and_no_other_field_has():
+    for pack in (PACK, VISIT):
+        for f in pack.document_types[0].fields:
+            names = ["value", "quote"] + ["date_quote"] * (f.kind == DATETIME)
+            schema = given(pack, f.name)
+            assert (list(schema["properties"]), schema["required"]) == (names, names)
+    assert given(PACK, "start")["properties"]["date_quote"]["type"] == "string"
+
+
+def test_only_a_choice_without_a_quote_allows_null_for_it():
+    types = {f.name: given(PACK, f.name)["properties"]["quote"]["type"] for f in PACK.document_types[0].fields}  # fmt: skip
+    assert types.pop("safety") == ["string", "null"]
+    assert set(types.values()) == {"string"}
+
+
+def with_fields(count):
+    """The second pack with so many names; each can be null, so each is one part with two types."""
+    registration, unrelated = VISIT.document_types
+    guest = registration.fields[0]
+    fields = tuple(replace(guest, name=f"guest{n}") for n in range(count))
+    return replace(VISIT, document_types=(replace(registration, fields=fields), unrelated))  # fmt: skip
+
+
+def test_the_strict_format_up_to_16_parts_with_more_than_one_type():
+    assert (parts_with_several_types(PACK), parts_with_several_types(VISIT)) == (10, 5)
+    assert answer_tool(PACK)["strict"] is answer_tool(VISIT)["strict"] is True
+    assert parts_with_several_types(with_fields(16)) == 16
+    assert answer_tool(with_fields(16))["strict"] is True
+    assert "strict" not in answer_tool(with_fields(17))
+
+
+def parts_with_several_types(pack):
+    """Counted here on the text, by another way than the program."""
+    text = json.dumps(answer_tool(pack)["input_schema"])
+    return len(re.findall(r'"anyOf": \[|"type": \[', text))
+
+
+def test_the_prompt_names_the_second_passage_only_with_a_time():
+    text = system_prompt(PACK)
+    assert "value and quote, for a datetime also date_quote" in text
+    assert "Never add a time such as 00:00, and never calculate an end" in text
+    text = system_prompt(with_fields(2)) + json.dumps(answer_tool(with_fields(2)))
+    assert "date_quote" not in text and "datetime" not in text
+    assert "an object with value and quote, never a value alone" in text
+
+
 def test_a_kind_that_the_pack_does_not_use_has_no_rule():
     registration, unrelated = VISIT.document_types
     names_only = replace(registration, fields=registration.fields[:1])
@@ -81,7 +134,7 @@ def test_no_text_for_the_model_shares_five_words_with_a_document():
         *described(PACK),
     ):
         ours |= passages(text)
-    documents = sorted([*ALL_DOCUMENTS.iterdir(), *UNSEEN_DOCUMENTS.iterdir()])
+    documents = sorted([*ALL_DOCUMENTS.iterdir(), *SEEN_DOCUMENTS.iterdir()])
     assert len(documents) == 16 + 12
     for path in documents:
         assert passages(path.read_text("utf-8")) & ours == set(), path.name
@@ -99,3 +152,9 @@ def test_the_version_changes_with_the_pack():
     first, *others = PACK.document_types
     changed = replace(PACK, document_types=(replace(first, description="x"), *others))
     assert prompt_version(changed) != prompt_version(PACK)
+
+
+def test_the_version_changes_with_the_strict_format(monkeypatch):
+    before = prompt_version(PACK)
+    monkeypatch.setattr("intake.prompt.MAX_SEVERAL_TYPES", 9)
+    assert "strict" not in answer_tool(PACK) and prompt_version(PACK) != before
