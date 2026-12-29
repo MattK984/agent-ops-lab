@@ -50,6 +50,26 @@ _Avoid_: run (a slot can have none or several), schedule
 The worst numbers of earlier eval runs that still count as normal, in `evals/data/watch-limits.yaml` with their source. A number above its limit is confirmed by a second run.
 _Avoid_: threshold, baseline, pass mark (that is fixed before a first run)
 
+## Backup
+
+See docs/backup.md.
+
+**Backup**:
+One encrypted file per day, `agent-ops-<UTC time>.tar.age`, with every database and all roles. Without `.partial` in its name it is always complete.
+_Avoid_: dump (that is one database in it), snapshot, archive (that is the decrypted content)
+
+**Fingerprint (backup)**:
+The number of rows of a table and a sum of row hashes. Two tables with the same fingerprint have the same content.
+_Avoid_: fingerprint (alone: in the CVE triage that is the stored state of a pair that decides about a new assessment), checksum (that is the SHA-256 of the whole file)
+
+**Copy outside**:
+The same backup file on a second computer that fetches it. The server has no login there.
+_Avoid_: replica, mirror, upload
+
+**Restore test**:
+A backup goes into a throwaway Postgres, and its fingerprints are compared with those taken during the backup (`ops/restore-test.sh`). Different from the real restore, a written procedure for a person.
+_Avoid_: restore (alone), verification
+
 ## Estates
 
 **Estate**:

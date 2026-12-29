@@ -51,8 +51,12 @@ rule that fits wins:
 | started and no end | problem `<job> did not finish on <day>` |
 | no line | problem `<job> did not start on <day>` |
 
-`Jobs 27 of 28 ok`: 28 slots were judged, 27 of them ended well, some maybe after a failure. Slots before the start of
+`Jobs 34 of 35 ok`: 35 slots were judged, 34 of them ended well, some maybe after a failure. Slots before the start of
 the log, not configured or with the schedule off do not count.
+
+- `backup-daily failed on <day> (exit 4)`: **the backup itself is fine**, but no other computer has fetched one for too
+  long. Connect the second computer once ([backup.md](backup.md#every-day)).
+- The first report after the installation of a new job can list the days before it as `did not start`.
 
 **The other parts:**
 

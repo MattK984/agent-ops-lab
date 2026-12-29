@@ -23,7 +23,7 @@ cases-news-text.jsonl
 agents/doc_triage/inbox/*
 !agents/doc_triage/inbox/.gitkeep
 
-# job log of ops/run-job.sh
+# job log of ops/run-job.sh, encrypted backups of ops/backup.sh
 .state/
 
 # os / editor
