@@ -52,7 +52,12 @@ env_value() {
 }
 
 notify_failure() {
-  local token chat code
+  local token chat code days text
+  text="⚠️ agent-ops job $job failed on $(hostname) (exit $1, $2 s). Check: journalctl -t agent-ops-job -n 50"
+  if [[ "$job" == backup-daily && "$1" -eq 4 ]]; then
+    days="$("$REPO_DIR/ops/backup.sh" --fetch-age 2>/dev/null)" || days="several"
+    text="⚠️ agent-ops job $job on $(hostname): The backup is fine, but no other computer has fetched one for $days days. Connect your second computer to the server once"
+  fi
   token="$(env_value TELEGRAM_BOT_TOKEN)"
   chat="$(env_value TELEGRAM_CHAT_ID)"
   if [[ -z "$token" || -z "$chat" ]]; then
@@ -62,7 +67,7 @@ notify_failure() {
   # URL (with token) goes in via a curl config on stdin, not argv
   code="$("$CURL" -sS -m 20 -o /dev/null -w '%{http_code}' -K - \
     --data-urlencode "chat_id=$chat" \
-    --data-urlencode "text=⚠️ agent-ops job $job failed on $(hostname) (exit $1, $2 s). Check: journalctl -t agent-ops-job -n 50" \
+    --data-urlencode "text=$text" \
     <<<"url = \"https://api.telegram.org/bot${token}/sendMessage\"" 2>/dev/null || echo 000)"
   log "job=$job alert=sent http=$code"
 }
@@ -93,6 +98,8 @@ case "$job" in
   hive-sync-daily) cmd=(hive python -m hive.sync) ;;
   # weekly watch (PROJ-24, docs/watch.md): signals of the host on stdin, always one report
   watch-weekly) cmd=(cve-triage python -m cve_triage.watch) ;;
+  # daily backup (PROJ-25, docs/backup.md): a script on this host, no container of its own
+  backup-daily) cmd=() ;;
   *)
     log "job=$job result=refused reason=unknown-job"
     exit 2
@@ -114,6 +121,7 @@ case "$job" in
   news-*) needed=(NEWS_AGENT_PASSWORD) ;;
   docs-*) needed=(DOCS_AGENT_PASSWORD DOCS_BOT_TOKEN DOCS_APPROVER_CHAT_ID DOCS_INBOX) ;;
   hive-*) needed=(HIVE_WRITER_PASSWORD HIVE_SOURCE_PASSWORD) ;;
+  backup-*) needed=(BACKUP_AGE_RECIPIENT) ;;
   *) needed=() ;;
 esac
 for key in "${needed[@]}"; do
@@ -143,6 +151,8 @@ if [[ "$job" == watch-weekly ]]; then
     "$REPO_DIR/ops/watch-signals.sh" > "$signals"
     "$DOCKER" compose run --rm -T "${cmd[@]}" < "$signals"
   }
+elif [[ "$job" == backup-daily ]]; then
+  "$REPO_DIR/ops/backup.sh"
 else
   "$DOCKER" compose run --rm -T "${cmd[@]}"
 fi
