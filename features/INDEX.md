@@ -28,6 +28,6 @@
 | PROJ-24 | Weekly watch report (Q-2.5-01) | Approved | features/PROJ-24-weekly-watch-report-q-2-5-01/ |
 | PROJ-25 | Daily backup and a tested restore (Q-2.5-09) | In Review | features/PROJ-25-daily-backup-and-a-tested-restore-q-2-5-09/ |
 | PROJ-26 | The weekly digest shows risk acceptances that need a new decision (Q-2.5-11) | In Review | features/PROJ-26-the-weekly-digest-shows-risk-acceptances-that-need-a-new-decision-q-2-5-11/ |
-| PROJ-27 | The document template reads dates that stand apart from their times (Q-2.6-06) | Planned | features/PROJ-27-the-document-template-reads-dates-that-stand-apart-from-their-times-q-2-6-06/ |
+| PROJ-27 | The document template reads dates that stand apart from their times (Q-2.6-06) | Architected | features/PROJ-27-the-document-template-reads-dates-that-stand-apart-from-their-times-q-2-6-06/ |
 
 Next free ID: PROJ-28
