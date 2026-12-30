@@ -22,7 +22,7 @@ if [[ "$*" == "compose exec"* ]]; then
   case "$sql" in
     "SELECT datname"*) for f in "$d"/db/*; do f="${f##*/}"; [[ "$f" == *.is ]] || echo "${f%.other}"; done | sort -u ;;
     "SELECT to_regclass('cve.finding_events')"*)
-      [[ ! -e "$d/db/$db.is" ]] || grep -q broken-list "$d/db/$db.is" && [[ -e "$d/db/$db.is" ]] && { echo "psql: error: no way in" >&2; exit 2; }
+      if grep -qs broken-list "$d/db/$db.is"; then echo "psql: error: no way in" >&2; exit 2; fi
       if [[ -e "$d/db/$db" ]]; then echo t; else echo f; fi ;;
     *) echo "unknown SQL" >&2; exit 9 ;;
   esac
