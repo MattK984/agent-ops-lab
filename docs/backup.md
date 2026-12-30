@@ -222,7 +222,7 @@ done < restore/databases.txt
    Then `ops/ledger-check.sh --verify` has to say `Ledger intact` for every estate. If it says that records are gone, read
    [the section below](#ledger-checkpoints-after-a-restore).
 10. **Start again:** `sudo ops/install-timers.sh`, `ops/schedule.sh on`, `ops/doc-approver.sh up`,
-   `ops/hive-mcp.sh up`, and one `ops/run-job.sh backup-daily --force`.
+    `ops/hive-mcp.sh up`, and one `ops/run-job.sh backup-daily --force`.
 
 ### Ledger checkpoints after a restore
 

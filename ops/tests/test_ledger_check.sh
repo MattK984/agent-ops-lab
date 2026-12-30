@@ -171,6 +171,9 @@ real="$(command -v ssh-keygen)"
 printf '#!/usr/bin/env bash\ncase " $* " in *" sign "*partial*) exit 0 ;; esac\nexec "%s" "$@"\n' "$real" > "$T/bin/ssh-keygen"; chmod +x "$T/bin/ssh-keygen"
 signed; records agent_ops 1 2 3 4; run env PATH="$T/bin:$PATH" "$CHECK"
 check "ssh-keygen says 0 and signs nothing -> exit 2, no file" '[[ $rc -eq 2 && "$out" == *"agent_ops: the checkpoint of record 4 could not be written and signed"* ]] && nothing_new'
+sed -i 's/ exit 0 ;;/ echo junk > "${!#}.sig"; exit 0 ;;/' "$T/bin/ssh-keygen"
+signed; records agent_ops 1 2 3 4; run env PATH="$T/bin:$PATH" "$CHECK"
+check "ssh-keygen says 0 and writes a wrong signature -> exit 2, no file" '[[ $rc -eq 2 && "$out" == *"could not be written and signed"* ]] && nothing_new'
 signed; records agent_ops 1 2 3 4; exec 7<"$STORE"; flock -n 7; run "$CHECK"; exec 7<&-
 check "another run is writing -> exit 2, no file" '[[ $rc -eq 2 && "$out" == *"could not be written"* ]] && nothing_new'
 signed; records agent_ops 1 2 3 4; is agent_ops 'kill -TERM "$PPID"; sleep 1; exit 0'; "$CHECK" >/dev/null 2>&1; rc=$?; sleep 1

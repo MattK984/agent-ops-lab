@@ -208,6 +208,7 @@ ready; rm -r "$THERE"; fault "the whole folder is gone" "checkpoint $F3 is here,
 fetch-backups: ledger: checkpoint $F14 is here, but gone on the server
 fetch-backups: ledger: checkpoint $F16 is here, but gone on the server"
 ready; point agent_ops_plant 14 changed; fault "changed and signed again with the real key" "checkpoint $F14 is not the same on the server any more"
+ready; echo x >> "$THERE/$F14"; fault "only the text is another one" "checkpoint $F14 is not the same on the server any more"
 ready; echo x >> "$THERE/$F14.sig"; fault "only the signature is another one" "checkpoint $F14 is not the same on the server any more"
 ready; rm "$THERE/$F14.sig"; fault "only the signature is gone" "checkpoint $F14 is not the same on the server any more"
 INVALID="checkpoint $F17 has no valid signature"
@@ -217,6 +218,7 @@ ready; point agent_ops_plant 17; echo x >> "$THERE/$F17"; fault "new and edited"
 ready; cp "$THERE/$F14" "$THERE/$F17"; cp "$THERE/$F14.sig" "$THERE/$F17.sig"; fault "an old one under a new number" "$INVALID"
 ready; cp "$THERE/$F16" "$THERE/agent_ops/$(rec 16)"; cp "$THERE/$F16.sig" "$THERE/agent_ops/$(rec 16).sig"; fault "one of another database" "checkpoint agent_ops/$(rec 16) has no valid signature"
 ready; { cat "$THERE/$F14"; head -c 5000 /dev/zero; } > "$THERE/$F17"; sign "$THERE/$F17" key; fault "a file that is too big" "$INVALID"
+ready; point agent_ops_plant 17; head -c 5000 /dev/zero | tr '\0' '\n' >> "$THERE/$F17.sig"; fault "a signature that is too big" "$INVALID"
 ready; FAKE_LEDGER=3 fault "a server that answers and gives no list" "the server gave no list of its checkpoints (exit 3)"
 ready; point agent_ops_plant 14 changed; point agent_ops_plant 17; point agent_ops 4 "" other; fetch
 check "a good new one is taken next to two faults" '[[ $rc -eq 1 && $(grep -c "ledger: checkpoint" <<<"$out") -eq 2 && "$out" == *"1 new ledger checkpoint(s) fetched"* && -e "$COPY/$F17" && ! -e "$COPY/agent_ops/$(rec 4)" && $(notes) -eq 1 ]]'

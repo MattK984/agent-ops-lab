@@ -63,3 +63,14 @@ Yes: one more read-only command in the existing image, one script and one timer 
   public keys no ledger checkpoint can be judged (2026-12-30)
 - **Two runs that sign at the same time are refused** | **Alternative:** rely on the job lock alone | **Trade-off:** text and
   signature of different runs would be a lasting fault, and the script can be started by hand without the job (2026-12-30)
+
+## Umsetzung
+
+Built as planned. Details that came up on the way:
+
+- `ops/ledger-check.sh` ends with 2 on every way out that nobody thought of, and with 1 only if a fault was proven before.
+- The backup part of `ops/fetch-backups.sh` is one function in a subshell. Its lines are only indented; the list of changes is
+  short with `git diff -w`.
+- The answer to the first contact decides between "out of reach" and "the server has answered". An answer that is only an error
+  counts too, so a server that can't name its backup folder is still compared.
+- A database whose folder of ledger checkpoints is left, but which is gone, gets a line of its own and no container is started.
