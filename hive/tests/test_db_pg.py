@@ -71,7 +71,7 @@ PASSWORDS = {WRITER: "throwaway-w", READER: "throwaway-r", SOURCE: "throwaway-s"
 SOURCES = {"cve": CVE, "docs": DOCS, "news": NEWS}
 TABLES = {
     HIVE: "hive.facts, hive.entities, hive.runs",
-    CVE: "cve.runs, cve.cves, cve.analyses, cve.finding_events",
+    CVE: "cve.runs, cve.cves, cve.analyses, cve.finding_events, cve.decision_ledger",
     DOCS: "docs.runs, docs.documents, docs.proposals, docs.decisions, docs.releases, docs.events, "
     "docs.notifications",
     NEWS: "news.runs, news.items",
