@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Offline tests for ops/fetch-backups.sh (stand-ins for ssh and osascript, the "server" is a temp folder). Called by
+# Offline tests for ops/fetch-backups.sh (stand-ins for ssh and osascript, the "server" is a temp folder; a real
+# ssh-keygen with throwaway keys). Called by
 # test_run_job.sh in CI, and alone on macOS, where it must run with the system's own Bash 3.2 and BSD tools:
 #   /bin/bash ops/tests/test_fetch_backups.sh
 set -uo pipefail
@@ -11,7 +12,8 @@ REPO="$T/server repo"; SERVER="$T/server-backups"; HERE_DIR="$T/copies of mine"
 mkdir -p "$REPO/ops" "$T/tmp"
 export TMPDIR="$T/tmp" SSH="$T/ssh" OSASCRIPT="$T/osascript"
 printf '#!/bin/sh\n[ "$1" = --dir ] && echo "%s"\n' "$SERVER" > "$REPO/ops/backup.sh"
-# FAKE_SSH_ERROR: ssh itself fails with this text. FAKE_BREAK: the transfer of a backup ends in the middle
+# FAKE_SSH_ERROR: ssh itself fails with this text. FAKE_BREAK: the transfer of a backup ends in the middle.
+# FAKE_LEDGER: the exit code of the first command for the ledger checkpoints, FAKE_LEDGER_FETCH: of the second one
 cat > "$SSH" <<'FAKE'
 #!/usr/bin/env bash
 d="$(dirname "$0")"; echo "$*" >> "$d/calls"
@@ -19,6 +21,8 @@ if [ -n "${FAKE_SSH_ERROR:-}" ]; then printf '%s\r\n' "$FAKE_SSH_ERROR" >&2; exi
 for last; do :; done
 case "$last" in
   "cat "*.tar.age\') if [ -n "${FAKE_BREAK:-}" ]; then sh -c "$last" | head -c 5; echo "Timeout, server not responding." >&2; exit 255; fi ;;
+  *ledger-checkpoints*base64*) [ -z "${FAKE_LEDGER_FETCH:-}" ] || { echo "Connection closed." >&2; exit "$FAKE_LEDGER_FETCH"; } ;;
+  *ledger-checkpoints*) [ -z "${FAKE_LEDGER:-}" ] || { echo "Connection closed." >&2; exit "$FAKE_LEDGER"; } ;;
 esac
 exec sh -c "$last"
 FAKE
@@ -143,7 +147,8 @@ check "an old lock without a number is removed" '[[ $rc -eq 0 && -z "$out" ]] &&
 
 rm -f "${T:?}/calls"; ago="$(date -u -v-51H +%Y%m%dT%H%M%SZ 2>/dev/null || date -u -d '51 hours ago' +%Y%m%dT%H%M%SZ)"
 echo x > "$HERE_DIR/agent-ops-$ago.tar.age"; status
-check "--status: newest backup and its age, without a connection" '[[ $rc -eq 0 && "$out" == "newest backup: agent-ops-$ago.tar.age, 2 days 3 hours old (2 in $HERE_DIR)" && ! -e "$T/calls" ]]'
+check "--status: newest backup and its age, without a connection" '[[ $rc -eq 0 && "$out" == "newest backup: agent-ops-$ago.tar.age, 2 days 3 hours old (2 in $HERE_DIR)
+ledger checkpoints: not set up, there is no ledger-signers in $HERE_DIR" && ! -e "$T/calls" ]]'
 rm -rf "${HERE_DIR:?}"; status
 check "--status without a backup -> one line, exit 1, creates nothing" '[[ $rc -eq 1 && "$out" == *"no backup in"* && ! -e "$HERE_DIR" ]]'
 for args in "" "-oProxyCommand=x" "me@server relative" "a /b /c /d"; do
@@ -152,6 +157,126 @@ for args in "" "-oProxyCommand=x" "me@server relative" "a /b /c /d"; do
 done
 out="$(HOME="$T/home" "$BASH" "$T/fetch-backups.sh" me@server 2>&1)"
 check "defaults: /opt/agent-ops and ~/Backups/agent-ops" 'grep -q "/opt/agent-ops/ops/backup.sh. --dir" "$T/calls" && [[ -d "$T/home/Backups/agent-ops" ]]'
+# ---------------------------------------------------------------- signed ledger checkpoints (PROJ-29)
+THERE="$REPO/.state/ledger-checkpoints"; COPY="$HERE_DIR/ledger-checkpoints"
+for k in key other; do
+  ssh-keygen -q -t ed25519 -N '' -C '' -f "$T/$k"
+  echo "agent-ops-ledger namespaces=\"agent-ops-ledger\" $(cat "$T/$k.pub")" > "$T/$k.signers"
+done
+rec() { printf 'record-%012d.txt' "$1"; }
+sign() { rm -f "$1.sig"; ssh-keygen -Y sign -q -f "$T/$2" -n agent-ops-ledger "$1" </dev/null 2>/dev/null; }
+text() { printf 'agent-ops ledger checkpoint v1\ndatabase %s\nrecord %s\nhash %s\nsigned 2027-01-12T04:30:07Z\n' "$1" "$2" "$(echo "${3:-$1 $2}" | sum)"; }
+point() { # $1 = database, $2 = number, $3 = another content, $4 = key
+  mkdir -p "$THERE/$1"; text "$1" "$2" "${3:-}" > "$THERE/$1/$(rec "$2")"; sign "$THERE/$1/$(rec "$2")" "${4:-key}"
+}
+state() { (cd "$COPY" 2>/dev/null && find . -type f | sort | while IFS= read -r f; do echo "$f $(sum < "$f")"; done); }
+notes() { cat "$T/notes" 2>/dev/null | grep -c "decision ledger have a fault"; }
+connections() { grep -c ledger-checkpoints "$T/calls"; }
+ready() { # one backup and three ledger checkpoints, fetched; then a new backup
+  reset; mkdir -p "$HERE_DIR"; cp "$T/key.signers" "$HERE_DIR/ledger-signers"
+  put "$(day 1)"; point agent_ops 3; point agent_ops_plant 14; point agent_ops_plant 16; fetch
+  before="$(state)"; put "$(day 2)"; rm -f "${T:?}/calls" "${T:?}/notes" "${REPO:?}/.state/backup-fetched"
+}
+F3=agent_ops/$(rec 3); F14=agent_ops_plant/$(rec 14); F16=agent_ops_plant/$(rec 16); F17=agent_ops_plant/$(rec 17)
+backups_as_before() { [[ "$out" == "1 backups fetched"* ]] && same "$(day 2)" && marked && clean; }
+fault() { # $1 = what, $2 = the line; the copies here stay as they are
+  fetch
+  local line="$2"
+  check "$1 -> one line, exit 1, one notification, copies and backups as before" '[[ $rc -eq 1 && "$out" == "1 backups fetched
+fetch-backups: ledger: $line" && "$(state)" == "$before" && $(notes) -eq 1 ]] && backups_as_before'
+}
+
+reset; put "$(day 1)"; point agent_ops 3; fetch
+check "no ledger-signers: silent, no folder, no further connection" '[[ $rc -eq 0 && "$out" == "1 backups fetched" && ! -e "$COPY" && $(connections) -eq 0 ]]'
+ready
+check "new ones are fetched, text and signature, as on the server" '[[ -n "$before" && $(state | wc -l) -eq 6 ]] && diff -r "$THERE" "$COPY" >/dev/null'
+fetch
+check "again: silent about the ledger, one connection for it" '[[ $rc -eq 0 && "$out" == "1 backups fetched" && "$(state)" == "$before" && $(connections) -eq 1 && $(notes) -eq 0 ]] && backups_as_before'
+for n in $(seq 20 39); do point agent_ops_plant "$n"; done; rm "$T/calls"; fetch
+check "20 new ones: two connections" '[[ $rc -eq 0 && "$out" == "20 new ledger checkpoint(s) fetched" && $(connections) -eq 2 ]] && diff -r "$THERE" "$COPY" >/dev/null'
+status
+check "--status names the newest one of each database" '[[ $rc -eq 0 && "$out" == "newest backup: "*"
+newest ledger checkpoint of agent_ops: record 3, signed 2027-01-12T04:30:07Z
+newest ledger checkpoint of agent_ops_plant: record 39, signed 2027-01-12T04:30:07Z" ]]'
+rm -rf "${COPY:?}"; status
+check "--status with ledger-signers and no copy" '[[ $rc -eq 0 && "$out" == "newest backup: "*"
+ledger checkpoints: none copied yet" ]]'
+
+ready; rm "$THERE/$F14" "$THERE/$F14.sig"; fault "gone on the server" "checkpoint $F14 is here, but gone on the server"
+ready; rm -r "$THERE/agent_ops"; fault "the folder of a database is gone" "checkpoint $F3 is here, but gone on the server"
+ready; rm -r "$THERE"; fault "the whole folder is gone" "checkpoint $F3 is here, but gone on the server
+fetch-backups: ledger: checkpoint $F14 is here, but gone on the server
+fetch-backups: ledger: checkpoint $F16 is here, but gone on the server"
+ready; point agent_ops_plant 14 changed; fault "changed and signed again with the real key" "checkpoint $F14 is not the same on the server any more"
+ready; echo x >> "$THERE/$F14"; fault "only the text is another one" "checkpoint $F14 is not the same on the server any more"
+ready; echo x >> "$THERE/$F14.sig"; fault "only the signature is another one" "checkpoint $F14 is not the same on the server any more"
+ready; rm "$THERE/$F14.sig"; fault "only the signature is gone" "checkpoint $F14 is not the same on the server any more"
+INVALID="checkpoint $F17 has no valid signature"
+ready; point agent_ops_plant 17 "" other; fault "new, signed with another key" "$INVALID"
+ready; point agent_ops_plant 17; rm "$THERE/$F17.sig"; fault "new without a signature" "$INVALID"
+ready; point agent_ops_plant 17; echo x >> "$THERE/$F17"; fault "new and edited" "$INVALID"
+ready; cp "$THERE/$F14" "$THERE/$F17"; cp "$THERE/$F14.sig" "$THERE/$F17.sig"; fault "an old one under a new number" "$INVALID"
+ready; cp "$THERE/$F16" "$THERE/agent_ops/$(rec 16)"; cp "$THERE/$F16.sig" "$THERE/agent_ops/$(rec 16).sig"; fault "one of another database" "checkpoint agent_ops/$(rec 16) has no valid signature"
+ready; { cat "$THERE/$F14"; head -c 5000 /dev/zero; } > "$THERE/$F17"; sign "$THERE/$F17" key; fault "a file that is too big" "$INVALID"
+ready; point agent_ops_plant 17; head -c 5000 /dev/zero | tr '\0' '\n' >> "$THERE/$F17.sig"; fault "a signature that is too big" "$INVALID"
+ready; FAKE_LEDGER=3 fault "a server that answers and gives no list" "the server gave no list of its checkpoints (exit 3)"
+ready; point agent_ops_plant 14 changed; point agent_ops_plant 17; point agent_ops 4 "" other; fetch
+check "a good new one is taken next to two faults" '[[ $rc -eq 1 && $(grep -c "ledger: checkpoint" <<<"$out") -eq 2 && "$out" == *"1 new ledger checkpoint(s) fetched"* && -e "$COPY/$F17" && ! -e "$COPY/agent_ops/$(rec 4)" && $(notes) -eq 1 ]]'
+
+# Names from the server are data. A signature without its text is an unfinished one
+ready; mkdir -p "$THERE/My Data" "$THERE/-rf" "$THERE/a;touch x" "$THERE/new_one"
+for d in "My Data" "-rf" "a;touch x"; do cp "$THERE/$F3" "$THERE/$d/$(rec 3)"; cp "$THERE/$F3.sig" "$THERE/$d/$(rec 3).sig"; done
+cp "$THERE/$F3" "$THERE/$(rec 3)"; cp "$THERE/$F3" "$THERE/agent_ops/record-3.txt"; echo half > "$THERE/agent_ops/$(rec 5).partial"
+cp "$THERE/$F3.sig" "$THERE/agent_ops/$(rec 5).sig"; fetch
+check "strange folders and names, .partial and a lone signature are ignored" '[[ $rc -eq 0 && "$out" == "1 backups fetched" && "$(state)" == "$before" && -z "$(find "$T" -name x)" ]]'
+ready; mv "$SSH" "$T/plain-ssh"
+cat > "$SSH" <<'FAKE'
+#!/usr/bin/env bash
+d="$(dirname "$0")"
+for last; do :; done
+case "$last" in *base64*) ;; *ledger-checkpoints*) h="$(printf '%064d' 1)"; for n in ../../evil/record-000000000001.txt /etc/passwd "./a\$(touch x)/record-000000000001.txt" "./a/../record-000000000001.txt"; do printf '%s  %s\n' "$h" "$n"; done ;; esac
+exec "$d/plain-ssh" "$@"
+FAKE
+chmod +x "$SSH"; fetch; mv "$T/plain-ssh" "$SSH"
+check "hostile names are never a path here" '[[ $rc -eq 0 && "$out" == "1 backups fetched" && "$(state)" == "$before" && -z "$(find "$T" -name x -o -name evil)" ]]'
+
+# Many faults, and one notification in 24 hours
+ready; for n in $(seq 20 31); do point agent_ops "$n"; done; fetch; rm -r "$THERE/agent_ops"; rm -f "$T/notes"; fetch
+check "13 faults: 10 lines, then the number of the others" '[[ $rc -eq 1 && $(grep -c "gone on the server" <<<"$out") -eq 10 && "$out" == *"fetch-backups: ledger: and 3 more" && $(notes) -eq 1 ]]'
+fetch
+check "the next run: the log has it, no second notification" '[[ $rc -eq 1 && "$out" == *"ledger: and 3 more" && $(notes) -eq 1 ]]'
+echo $(($(date +%s) - 86300)) > "$HERE_DIR/.ledger-notified"; fetch
+check "after 23 hours: still one" '[[ $rc -eq 1 && $(notes) -eq 1 ]]'
+echo $(($(date +%s) - 86401)) > "$HERE_DIR/.ledger-notified"; fetch
+check "after 24 hours: the second" '[[ $rc -eq 1 && $(notes) -eq 2 ]]'
+check "the notification has no name" '! grep -qE "agent_ops|record|[0-9]{3}" "$T/notes"'
+
+# However the backups end, the ledger checkpoints are compared (C6), and a broken connection is no fault of the ledger
+gone() { rm "$THERE/$F14" "$THERE/$F14.sig"; }
+compared() { [[ $rc -eq 1 && "$out" == *"ledger: checkpoint $F14 is here, but gone on the server" && $(notes) -eq 1 ]] && clean; }
+ready; gone; rm -rf "${SERVER:?}"; fetch; check "compared: no backup there" 'compared && [[ "$out" == *"the server has no backup"* ]]'
+ready; rm -rf "${SERVER:?}"; fetch; check "no backup there and no fault: exit 0 as before" '[[ $rc -eq 0 && "$out" == "fetch-backups: the server has no backup" ]]'
+ready; gone; echo x >> "$SERVER/$(day 2)"; fetch; check "compared: a wrong checksum" 'compared && [[ "$out" == *"wrong checksum"* ]] && ! marked'
+ready; gone; put agent-ops-20990101T000000Z.tar.age; fetch; check "compared: a name from the future" 'compared && [[ "$out" == *"in the future"* ]] && ! marked'
+ready; gone; FAKE_BREAK=1 fetch; check "compared: a broken transfer" 'compared && [[ "$out" == *"broke off"* ]] && ! marked'
+ready; gone; mv "$REPO/ops/backup.sh" "$T/b"; fetch; mv "$T/b" "$REPO/ops/backup.sh"; check "compared: the server can not name its backup folder" 'compared && [[ "$out" == *"could not name its backup folder"* ]]'
+ready; gone; mv "$REPO/ops/backup.sh" "$T/b"; printf '#!/bin/sh\necho relative\n' > "$REPO/ops/backup.sh"; chmod +x "$REPO/ops/backup.sh"; fetch; mv "$T/b" "$REPO/ops/backup.sh"
+check "compared: a wrong backup folder" 'compared && [[ "$out" == *"absolute backup folder"* ]]'
+ready; echo x >> "$SERVER/$(day 2)"; fetch
+check "a fault of the backups alone is still exit 1, without a word about the ledger" '[[ $rc -eq 1 && "$out" != *ledger* && $(notes) -eq 0 ]]'
+ready; FAKE_LEDGER=255 fetch
+check "the connection breaks before the list -> one line, exit 1, no notification" '[[ $rc -eq 1 && "$out" == "1 backups fetched
+fetch-backups: ledger: the checkpoints could not be compared: Connection closed." && $(notes) -eq 0 ]] && backups_as_before'
+ready; point agent_ops_plant 17; FAKE_LEDGER_FETCH=255 fetch
+check "the connection breaks before the new ones -> the same" '[[ $rc -eq 1 && "$out" == *"ledger: the new checkpoints could not be fetched: Connection closed." && $(notes) -eq 0 && "$(state)" == "$before" ]] && backups_as_before'
+fetch; check "and the next run gets them" '[[ $rc -eq 0 && "$out" == "1 new ledger checkpoint(s) fetched" && -e "$COPY/$F17" ]]'
+ready; FAKE_SSH_ERROR="ssh: connect to host server port 22: Operation timed out" fetch
+check "a server out of reach stays silent" '[[ $rc -eq 0 && -z "$out" ]]'
+ready; point agent_ops_plant 17; echo half > "$COPY/$F17.sig"; echo half > "$COPY/$F17.partial"; fetch
+check "a copy that broke off here is made up for" '[[ $rc -eq 0 ]] && diff -r "$THERE" "$COPY" >/dev/null'
+ready; cat "$T/other.signers" >> "$HERE_DIR/ledger-signers"; point agent_ops_plant 17 "" other; fetch
+check "after a change of the key: the new key is known, the old copies stay valid" '[[ $rc -eq 0 && -e "$COPY/$F17" ]]'
+
 if grep -nE 'declare -A|mapfile|readarray|\$\{[a-z]+(,,|\^\^)' "$HERE/../fetch-backups.sh"; then found=1; else found=0; fi
 check "nothing that Bash 3.2 does not know" '[[ $found -eq 0 ]]'
 

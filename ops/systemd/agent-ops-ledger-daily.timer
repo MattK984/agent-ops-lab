@@ -1,0 +1,13 @@
+# Daily check of the decision ledger (docs/cve-triage/ledger.md). Before the backup (05:45), so that normally no
+# backup is older than the newest ledger checkpoint. After downtime the job lock decides the order.
+[Unit]
+Description=agent-ops: daily check of the decision ledger
+
+[Timer]
+OnCalendar=*-*-* 05:30:00 Europe/Berlin
+Persistent=true
+RandomizedDelaySec=3min
+Unit=agent-ops-job@ledger-daily.service
+
+[Install]
+WantedBy=timers.target

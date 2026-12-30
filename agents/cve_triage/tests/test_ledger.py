@@ -1,7 +1,8 @@
-"""PROJ-28 offline: the check of the decision ledger on lists of records, and its answer. The attacks on a real
-database are in test_ledger_pg.py."""
+"""PROJ-28 and PROJ-29 offline: the check of the decision ledger on lists of records, also against signed ledger
+checkpoints, and its answer. The attacks on a real database are in test_ledger_pg.py."""
 
 import dataclasses
+import io
 import json
 
 import pytest
@@ -75,8 +76,8 @@ def test_intact():
     assert ledger.render(out) == (
         f"{first}\n"
         "This shows that nothing was changed since it was recorded, not that a decision was right. "
-        "Not found yet: records at the end removed together with their events, or a chain built "
-        "again up to its end."
+        "It does not know the signed checkpoints: ops/ledger-check.sh --verify compares the ledger "
+        "with them."
     )
     assert out == {
         "status": "intact",
@@ -218,3 +219,154 @@ def test_no_credentials_is_one_line(monkeypatch, capsys):
     assert ledger.main(["verify", "--json"]) == 2
     out = capsys.readouterr()
     assert out.err == "" and json.loads(out.out)["status"] == "not checked"
+
+
+# ---------------------------------------------------------------- signed ledger checkpoints (PROJ-29)
+
+GONE = "record #{} of a signed checkpoint is gone"
+OTHER = "record #{} is not the one of its signed checkpoint"
+
+
+def covered(*numbers):
+    return {n: CHAIN[n - 1].hash for n in numbers}
+
+
+@pytest.mark.parametrize(
+    ("snapshot", "checkpoints", "problems"),
+    [
+        (snap(CHAIN), {}, []),
+        (snap(CHAIN), covered(1, 3, 4), []),
+        # the last record and its event are gone: without the ledger checkpoint nothing to see
+        (snap(CHAIN[:3], {11: SOURCE[11], 12: SOURCE[12], 13: SOURCE[13]}), {}, []),
+        (
+            snap(CHAIN[:3], {11: SOURCE[11], 12: SOURCE[12], 13: SOURCE[13]}),
+            covered(3, 4),
+            [GONE.format(4)],
+        ),
+        (snap([], {}), covered(2, 1), [GONE.format(1), GONE.format(2)]),
+        (
+            snap(CHAIN),
+            {**covered(1, 4), 2: "a" * 64, 3: "b" * 64},
+            [OTHER.format(2), OTHER.format(3)],
+        ),
+        (
+            snap(CHAIN[:3]),
+            covered(4),
+            ["event #14 has no record", GONE.format(4)],
+        ),
+    ],
+)
+def test_the_check_against_signed_checkpoints(snapshot, checkpoints, problems):
+    assert check(snapshot, checkpoints) == problems
+
+
+@pytest.fixture
+def checkpoint(monkeypatch, capsys):
+    """Runs the command on a snapshot: exit code, stdout, stderr. Without one, asking the database is an error."""
+
+    def run(stdin, snapshot=None):
+        def answer():
+            assert snapshot is not None, "the database was asked"
+            return snapshot
+
+        monkeypatch.setattr(ledger, "snapshot", answer)
+        monkeypatch.setattr("sys.stdin", io.StringIO(stdin))
+        code = ledger.main(["checkpoint"])
+        out = capsys.readouterr()
+        assert "PRIVATE" not in out.out + out.err
+        return code, out.out, out.err
+
+    return run
+
+
+def lines(*numbers):
+    return "".join(f"{n} {h}\n" for n, h in covered(*numbers).items())
+
+
+@pytest.mark.parametrize(
+    ("stdin", "new"),
+    [("", 4), (lines(1), 3), (lines(3, 1), 1), (lines(3).strip(), 1)],
+)
+def test_an_intact_ledger_with_new_records_gives_the_line_to_sign(
+    checkpoint, stdin, new
+):
+    assert checkpoint(stdin, snap(CHAIN)) == (
+        0,
+        f"4 {CHAIN[3].hash}\n",
+        f"Ledger intact: 4 records, {new} without a checkpoint before this run\n",
+    )
+
+
+def test_nothing_new_gives_nothing_to_sign(checkpoint):
+    message = "Ledger intact: 4 records, 0 without a checkpoint before this run\n"
+    assert checkpoint(lines(1, 4), snap(CHAIN)) == (0, "", message)
+    assert checkpoint("", snap([], {})) == (0, "", "Ledger intact: no records yet\n")
+
+
+def test_one_record_with_a_checkpoint_is_written_in_the_singular(checkpoint):
+    code, _, err = checkpoint("", snap(CHAIN[:1], {11: SOURCE[11]}))
+    text = "Ledger intact: 1 record, 1 without a checkpoint before this run\n"
+    assert (code, err) == (0, text)
+
+
+def test_a_broken_ledger_gives_every_problem_and_nothing_to_sign(checkpoint):
+    code, out, err = checkpoint(f"2 {'a' * 64}\n{lines(4)}", snap(CHAIN[:3]))
+    assert (code, out) == (1, "")
+    assert err.splitlines() == [
+        "event #14 has no record",
+        OTHER.format(2),
+        GONE.format(4),
+        "Ledger broken: 3 problems",
+    ]
+    code, out, err = checkpoint(lines(1), snap([], {}))
+    assert (code, out) == (1, "")
+    assert err == f"{GONE.format(1)}\nLedger broken: 1 problem\n"
+
+
+H = "a" * 64
+
+
+@pytest.mark.parametrize(
+    ("stdin", "line"),
+    [
+        (f"01 {H}", 1),
+        (f"0 {H}", 1),
+        (f"-1 {H}", 1),
+        (f"\u0661 {H}", 1),
+        (f"{'9' * 5000} {H}", 1),
+        (f"1  {H}", 1),
+        (f" 1 {H}", 1),
+        (f"1 {H} ", 1),
+        (f"1 {H[1:]}", 1),
+        (f"1 {H.upper()}", 1),
+        ("PRIVATE", 1),
+        (f"1 {H}\n\n2 {H}\n", 2),
+        (f"1 {H}\n2 {H}\n1 {H}\n", 3),
+        ("\n", 1),
+    ],
+)
+def test_input_in_another_format_is_refused_before_the_database(
+    checkpoint, stdin, line
+):
+    assert checkpoint(stdin) == (
+        2,
+        "",
+        f"refusing: line {line} of the input is not a new NUMBER HASH\n",
+    )
+
+
+def test_input_that_is_no_text(monkeypatch, capsys):
+    raw = io.TextIOWrapper(io.BytesIO(b"1 \xff\n"), encoding="utf-8")
+    monkeypatch.setattr("sys.stdin", raw)
+    assert ledger.main(["checkpoint"]) == 2
+    assert capsys.readouterr() == ("", "refusing: the input is not text\n")
+
+
+def test_checkpoint_without_credentials_is_one_line(monkeypatch, capsys):
+    for name in ("DATABASE_URL", "PGUSER", "PGPASSWORD"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    assert ledger.main(["checkpoint"]) == 2
+    out = capsys.readouterr()
+    assert out.out == "" and out.err.count("\n") == 1
+    assert out.err.startswith("refusing to start: no agent database credentials.")
