@@ -58,3 +58,12 @@ Yes: one migration and one read-only command. No new service, login, timer or se
   **Trade-off:** that table is not part of the ledger, and its trigger is not in the spec's table (2026-12-30)
 - **The restore test uses the real `pg_dump`** of the server's version | **Alternative:** copy the rows by hand |
   **Trade-off:** a test needs a matching program, on the path or in the database container (2026-12-30)
+
+## Umsetzung
+
+Built as planned. Two things came up on the way:
+
+- The clean-up helper in the tests of the shared memory empties the ledger too now. It starts the event ids again at 1,
+  and an old record with the same id would refuse the new event. No code of the shared memory changed.
+- A trigger that is set to fire only on a replica counts as off for `verify`. The start check of the jobs does not see
+  that, and stays as it is.
