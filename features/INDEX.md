@@ -29,6 +29,6 @@
 | PROJ-25 | Daily backup and a tested restore (Q-2.5-09) | In Review | features/PROJ-25-daily-backup-and-a-tested-restore-q-2-5-09/ |
 | PROJ-26 | The weekly digest shows risk acceptances that need a new decision (Q-2.5-11) | In Review | features/PROJ-26-the-weekly-digest-shows-risk-acceptances-that-need-a-new-decision-q-2-5-11/ |
 | PROJ-27 | The document template reads dates that stand apart from their times (Q-2.6-06) | In Review | features/PROJ-27-the-document-template-reads-dates-that-stand-apart-from-their-times-q-2-6-06/ |
-| PROJ-28 | Changes to old risk decisions become visible (Q-2.6-04, part 2 of 3) | Architected | features/PROJ-28-changes-to-old-risk-decisions-become-visible-q-2-6-04-part-2-of-3/ |
+| PROJ-28 | Changes to old risk decisions become visible (Q-2.6-04, part 2 of 3) | In Progress | features/PROJ-28-changes-to-old-risk-decisions-become-visible-q-2-6-04-part-2-of-3/ |
 
 Next free ID: PROJ-29
