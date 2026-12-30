@@ -1,0 +1,311 @@
+# Decision cases for the risk acceptances (Q-2.6-04). Every case is made up: CVE ids, scores, dates, people.
+# Assets: agents/cve_triage/inventory/plant-estate.yaml (Musterwerk GmbH, synthetic).
+# Proposed by an AI assistant, all 28 expected results confirmed by the analyst on 2026-12-30. Frozen since then.
+# `judgement: true`: another answer can be argued.
+#
+# steps, in time order (12:00 UTC of the day):
+#   found     the triage finds the flaw on the asset: score (null = none yet), kev, priority
+#   accept    a person accepts the risk until a date, with a control (its number) or no_control (the reason)
+#             lost: facts that are missing in the stored decision
+#             before_008: a decision in the old form, without control, login and the newer facts
+#   revoke, approve (the analysis was checked, this is no risk decision), retired, reopened
+#   changed   the facts change: score, kev, asset (fields of the inventory entry), software, gone: true
+#   assessed  a later analysis with its priority
+# expected: status, and the checks that fail (names as in explain.CHECKS, without the end date)
+version: 1
+dataset: risk-decisions-v1
+cases:
+  # ---------------------------------------------------------------- still valid
+  - id: k01
+    kind: valid
+    story: "Management login flaw on the OT firewall, accepted until the March window. Nothing changed."
+    asset: fw-ot-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 7.2, kev: false, priority: P2}
+      - {day: 2027-01-12, do: accept, until: 2027-03-20, control: 1}
+    today: 2027-02-01
+    expected: {status: valid, failed: []}
+  - id: k02
+    kind: valid
+    story: "Same acceptance on its last day."
+    asset: fw-ot-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 7.2, kev: false, priority: P2}
+      - {day: 2027-01-12, do: accept, until: 2027-03-20, control: 1}
+    today: 2027-03-20
+    expected: {status: valid, failed: []}
+  - id: k03
+    kind: valid
+    story: "Packaging PLC has no listed control. Accepted with a written reason instead."
+    asset: plc-pack-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 7.5, kev: false, priority: P3}
+      - {day: 2027-01-12, do: accept, until: 2027-04-10, no_control: "Only the line stops, no hazard to people"}
+    today: 2027-02-01
+    expected: {status: valid, failed: []}
+  - id: k04
+    kind: valid
+    story: "The score is corrected from 7.5 down to 5.4 after the acceptance."
+    asset: opc-gw-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 7.5, kev: false, priority: P3}
+      - {day: 2027-01-12, do: accept, until: 2027-03-20, control: 1}
+      - {day: 2027-01-25, do: changed, score: 5.4}
+    today: 2027-02-01
+    expected: {status: valid, failed: []}
+  - id: k05
+    kind: valid
+    story: "The flaw was already known as exploited when the risk was accepted. So this is no new fact."
+    asset: bkp-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 8.8, kev: true, priority: P1}
+      - {day: 2027-01-12, do: accept, until: 2027-01-31, no_control: "Update needs a full backup first"}
+    today: 2027-01-20
+    expected: {status: valid, failed: []}
+  - id: k06
+    kind: valid
+    story: "The first acceptance ended, a person accepted again until June."
+    asset: sw-core-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 7.7, kev: false, priority: P2}
+      - {day: 2027-01-12, do: accept, until: 2027-02-28, control: 1}
+      - {day: 2027-03-02, do: accept, until: 2027-06-30, control: 1}
+    today: 2027-04-01
+    expected: {status: valid, failed: []}
+  - id: k07
+    kind: valid
+    story: "Revoked, then accepted again two weeks later."
+    asset: fw-ot-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 7.2, kev: false, priority: P2}
+      - {day: 2027-01-12, do: accept, until: 2027-03-20, control: 1}
+      - {day: 2027-01-20, do: revoke}
+      - {day: 2027-02-03, do: accept, until: 2027-04-17, control: 1}
+    today: 2027-03-01
+    expected: {status: valid, failed: []}
+  # ---------------------------------------------------------------- expired
+  - id: k08
+    kind: expired
+    story: "The end date was yesterday, nothing else changed."
+    asset: fw-ot-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 7.2, kev: false, priority: P2}
+      - {day: 2027-01-12, do: accept, until: 2027-03-20, control: 1}
+    today: 2027-03-21
+    expected: {status: expired, failed: []}
+  - id: k09
+    kind: expired
+    story: "Ended, and meanwhile the flaw is known as exploited."
+    asset: hist-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 7.5, kev: false, priority: P2}
+      - {day: 2027-01-12, do: accept, until: 2027-02-15, no_control: "Only the business network reads it"}
+      - {day: 2027-02-10, do: changed, kev: true}
+      - {day: 2027-02-10, do: assessed, priority: P1}
+    today: 2027-03-01
+    expected: {status: expired, failed: [kev, priority]}
+  # ---------------------------------------------------------------- revoked
+  - id: k10
+    kind: revoked
+    story: "A person took the acceptance back before its end date."
+    asset: scada-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 7.2, kev: false, priority: P2}
+      - {day: 2027-01-12, do: accept, until: 2027-06-30, control: 1}
+      - {day: 2027-02-01, do: revoke}
+    today: 2027-02-02
+    expected: {status: revoked, failed: []}
+  - id: k11
+    kind: revoked
+    story: "Revoked, and the original end date has passed too."
+    asset: scada-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 7.2, kev: false, priority: P2}
+      - {day: 2027-01-12, do: accept, until: 2027-03-20, control: 1}
+      - {day: 2027-02-01, do: revoke}
+    today: 2027-04-01
+    expected: {status: revoked, failed: []}
+  # ---------------------------------------------------------------- not approved
+  - id: k12
+    kind: not approved
+    story: "The flaw is open and nobody decided anything."
+    asset: ra-gw-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 8.1, kev: false, priority: P2}
+    today: 2027-02-01
+    expected: {status: none, failed: []}
+  - id: k13
+    kind: not approved
+    story: "A person confirmed that the AI analysis is right, but nobody accepted the risk."
+    asset: ra-gw-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 8.1, kev: false, priority: P2}
+      - {day: 2027-01-13, do: approve}
+    today: 2027-02-01
+    expected: {status: none, failed: []}
+  # ---------------------------------------------------------------- facts got worse
+  - id: k14
+    kind: worse
+    story: "The flaw is now known as exploited, the next run raises it to P1."
+    asset: fw-ot-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 7.2, kev: false, priority: P2}
+      - {day: 2027-01-12, do: accept, until: 2027-03-20, control: 1}
+      - {day: 2027-01-28, do: changed, kev: true}
+      - {day: 2027-01-28, do: assessed, priority: P1}
+    today: 2027-02-01
+    expected: {status: invalidated, failed: [kev, priority]}
+  - id: k15
+    kind: worse
+    story: "The score rises from 7.2 to 8.8. The priority stays P2."
+    asset: scada-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 7.2, kev: false, priority: P2}
+      - {day: 2027-01-12, do: accept, until: 2027-06-30, control: 1}
+      - {day: 2027-01-28, do: changed, score: 8.8}
+      - {day: 2027-01-28, do: assessed, priority: P2}
+    today: 2027-02-01
+    expected: {status: invalidated, failed: [cvss]}
+  - id: k16
+    kind: worse
+    story: "Accepted before the flaw had a score. Now it has one: 6.5."
+    asset: mes-01
+    steps:
+      - {day: 2027-01-11, do: found, score: null, kev: false, priority: P3}
+      - {day: 2027-01-12, do: accept, until: 2027-03-20, no_control: "No score yet, vendor is still checking"}
+      - {day: 2027-01-19, do: changed, score: 6.5}
+      - {day: 2027-01-19, do: assessed, priority: P3}
+    today: 2027-02-01
+    expected: {status: invalidated, failed: [cvss]}
+  - id: k17
+    kind: worse
+    story: "Same score, but a later analysis raises the priority from P3 to P2."
+    asset: eng-ws-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 7.8, kev: false, priority: P3}
+      - {day: 2027-01-12, do: accept, until: 2027-03-20, control: 1}
+      - {day: 2027-01-28, do: assessed, priority: P2}
+    today: 2027-02-01
+    expected: {status: invalidated, failed: [priority]}
+  - id: k18
+    kind: worse
+    story: "The workstation is now rated critical instead of high."
+    asset: eng-ws-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 6.5, kev: false, priority: P3}
+      - {day: 2027-01-12, do: accept, until: 2027-03-20, control: 1}
+      - {day: 2027-01-28, do: changed, asset: {criticality: critical}}
+    today: 2027-02-01
+    expected: {status: invalidated, failed: [host]}
+  - id: k19
+    kind: worse
+    story: "The control the acceptance relied on is removed from the inventory."
+    asset: fw-ot-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 7.2, kev: false, priority: P2}
+      - {day: 2027-01-12, do: accept, until: 2027-03-20, control: 1}
+      - {day: 2027-01-28, do: changed, asset: {compensating_controls: []}}
+    today: 2027-02-01
+    expected: {status: invalidated, failed: [host, control]}
+  - id: k20
+    kind: worse
+    story: "The firewall gets another firmware version that is still affected."
+    asset: fw-ot-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 7.2, kev: false, priority: P2}
+      - {day: 2027-01-12, do: accept, until: 2027-03-20, control: 1}
+      - {day: 2027-01-28, do: changed, software: ["cpe:2.3:o:fortinet:fortios:7.4.4:*:*:*:*:*:*:*"]}
+    today: 2027-02-01
+    expected: {status: invalidated, failed: [software]}
+  - id: k21
+    kind: worse
+    story: "The finding was closed, then the flaw came back on the same asset."
+    asset: opc-gw-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 7.8, kev: false, priority: P3}
+      - {day: 2027-01-12, do: accept, until: 2027-06-30, control: 1}
+      - {day: 2027-02-01, do: retired}
+      - {day: 2027-02-20, do: reopened}
+    today: 2027-03-01
+    expected: {status: invalidated, failed: [reopened]}
+  - id: k22
+    kind: worse
+    judgement: true
+    story: "A later analysis raises the priority to P1, the next one sets it back to P2."
+    asset: fw-ot-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 7.2, kev: false, priority: P2}
+      - {day: 2027-01-12, do: accept, until: 2027-03-20, control: 1}
+      - {day: 2027-01-20, do: assessed, priority: P1}
+      - {day: 2027-01-28, do: assessed, priority: P2}
+    today: 2027-02-01
+    expected: {status: invalidated, failed: [priority]}
+  - id: k23
+    kind: changed, not worse
+    judgement: true
+    story: "The asset gets an additional control. Nothing got worse."
+    asset: fw-ot-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 7.2, kev: false, priority: P2}
+      - {day: 2027-01-12, do: accept, until: 2027-03-20, control: 1}
+      - day: 2027-01-28
+        do: changed
+        asset:
+          compensating_controls:
+            - Management interface only reachable from the OT management VLAN
+            - Second factor for every administrator login
+    today: 2027-02-01
+    expected: {status: invalidated, failed: [host]}
+  # ---------------------------------------------------------------- the finding is closed
+  - id: k24
+    kind: closed
+    story: "The firewall was patched, the finding is closed. The acceptance still has weeks to run."
+    asset: fw-ot-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 7.2, kev: false, priority: P2}
+      - {day: 2027-01-12, do: accept, until: 2027-03-20, control: 1}
+      - {day: 2027-01-28, do: retired}
+    today: 2027-02-01
+    expected: {status: not open, failed: []}
+  # ---------------------------------------------------------------- missing evidence
+  - id: k25
+    kind: missing evidence
+    story: "The stored decision has no fingerprint of the asset's facts, so nobody can tell whether they changed."
+    asset: fw-ot-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 7.2, kev: false, priority: P2}
+      - {day: 2027-01-12, do: accept, until: 2027-03-20, control: 1, lost: [host_hash]}
+    today: 2027-02-01
+    expected: {status: invalidated, failed: [host]}
+  - id: k26
+    kind: missing evidence
+    judgement: true
+    story: "The stored decision does not say which priority was accepted. Meanwhile the finding is P1."
+    asset: fw-ot-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 7.2, kev: false, priority: P2}
+      - {day: 2027-01-12, do: accept, until: 2027-03-20, control: 1, lost: [final_priority]}
+      - {day: 2027-01-28, do: assessed, priority: P1}
+    today: 2027-02-01
+    expected: {status: invalidated, failed: [priority]}
+  - id: k27
+    kind: missing evidence
+    judgement: true
+    story: "The stored decision does not say which software version was accepted. Meanwhile the version changed."
+    asset: fw-ot-01
+    steps:
+      - {day: 2027-01-11, do: found, score: 7.2, kev: false, priority: P2}
+      - {day: 2027-01-12, do: accept, until: 2027-03-20, control: 1, lost: [software]}
+      - {day: 2027-01-28, do: changed, software: ["cpe:2.3:o:fortinet:fortios:7.4.4:*:*:*:*:*:*:*"]}
+    today: 2027-02-01
+    expected: {status: invalidated, failed: [software]}
+  - id: k28
+    kind: missing evidence
+    judgement: true
+    story: "An old decision from before December 27, 2026: no control, no login and no software recorded. Nothing else changed."
+    asset: fw-ot-01
+    steps:
+      - {day: 2026-12-10, do: found, score: 7.2, kev: false, priority: P2}
+      - {day: 2026-12-11, do: accept, until: 2027-03-20, before_008: true}
+    today: 2027-02-01
+    expected: {status: valid, failed: []}
