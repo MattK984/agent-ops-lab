@@ -51,9 +51,9 @@ Yes: one migration and one read-only command. No new service, login, timer or se
 
 ## Decision Log
 
-- **G9 is built word for word** | **Alternative:** also report a decision that was turned into an approval | **Trade-off:**
-  such a change stays unnoticed while the event is outside the ledger's definition. The page about the ledger names it under
-  Limits, a test shows it, and the pull request points to it (2026-12-30)
+- **G9 is narrower than first agreed** (review of the pull request) | **Alternative:** compare no event outside the ledger's
+  definition | **Trade-off:** that hid an only decision that was turned into an approval. Now only a state event of a finding
+  without any risk decision is left out (2026-12-30)
 - **The rights check refuses when the protection of the analyses is off** | **Alternative:** report it as a ledger fault |
   **Trade-off:** that table is not part of the ledger, and its trigger is not in the spec's table (2026-12-30)
 - **The restore test uses the real `pg_dump`** of the server's version | **Alternative:** copy the rows by hand |

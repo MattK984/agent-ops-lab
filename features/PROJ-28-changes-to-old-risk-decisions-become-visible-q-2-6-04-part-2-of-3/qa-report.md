@@ -23,7 +23,7 @@
 - **B-1 (behoben):** Mit 010 schlugen 14 Tests von `hive/` fehl, weil ihre Aufräumhilfe das Register nicht leerte. Nur die Testhilfe wurde angepasst.
 
 ## Sicherheit
-- **Lücke durch G9, wie in der Spec festgelegt:** Wird die einzige Entscheidung eines Paars in eine Freigabe umgeschrieben, meldet `verify` nichts. Test und `ledger.md` sagen das.
+- **Lücke durch G9 (im Review geschlossen):** Eine einzige Entscheidung, die in eine Freigabe umgeschrieben wird, meldet `verify` jetzt als geändert. Zwei Tests zeigen das.
 - Wer als Eigentümer die Sicht oder die Funktionen von 010 umschreibt, kann eine Änderung verstecken. Steht in `ledger.md`.
 - Bei einem Verbindungsfehler erscheint nur die Art des Fehlers, nie ein Teil des Logins.
 

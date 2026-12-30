@@ -13,9 +13,15 @@ NOTE = "Kim PRIVATE"
 PAIRS = ("fw-ot-01", "fw-ot-01", "hmi-01", "fw-ot-01")
 
 
-def content(event_id, host):
+def content(event_id, host, event="decision"):
     return json.dumps(
-        {"id": event_id, "cve_id": "CVE-2027-0001", "host_id": host, "actor": NOTE}
+        {
+            "id": event_id,
+            "cve_id": "CVE-2027-0001",
+            "host_id": host,
+            "event": event,
+            "actor": NOTE,
+        }
     )
 
 
@@ -166,16 +172,39 @@ def test_every_message(snapshot, problems):
     assert ledger.render(out).splitlines() == [*problems, total]
 
 
-def test_an_event_outside_the_ledger_is_neither_gone_nor_changed():
-    """G9: it exists, but its pair has no risk decision any more."""
-    source = {k: v for k, v in SOURCE.items() if k != 13}
-    assert check(snap(CHAIN, source, set(SOURCE))) == []
+@pytest.mark.parametrize(
+    ("event", "host", "found"),
+    [
+        ("retired", "hmi-01", False),  # its pair has no risk decision any more
+        ("reopened", "hmi-01", False),
+        ("retired", "fw-ot-01", True),  # its pair still has one: the event was moved
+        ("decision", "hmi-01", True),  # turned into something that is no risk decision
+    ],
+)
+def test_an_event_that_exists_outside_the_source(event, host, found):
+    """G9: a state event of a pair without a decision is neither gone nor changed. Anything else is."""
+    records = [
+        *CHAIN,
+        seal(
+            CHAIN[3],
+            seq=5,
+            event_id=15,
+            content=content(15, host, event),
+            prev_hash=CHAIN[3].hash,
+        ),
+    ]
+    source = {k: v for k, v in SOURCE.items() if k != 13}  # hmi-01 has no decision
+    problems = check(snap(records, source, {11, 12, 14, 15}))
+    lines = ["event #15 is not what record #5 says"] if found else []
+    assert problems == ["event #13 of record #3 is gone", *lines]
 
 
 def test_content_that_is_no_json_is_no_traceback():
     records = [*CHAIN, seal(CHAIN[3], seq=5, event_id=15, content="x")]
     records[4] = seal(records[4], prev_hash=CHAIN[3].hash)
     out = ledger.report(snap(records, SOURCE, {*SOURCE, 15}))
+    assert out["problems"] == ["event #15 is not what record #5 says"]
+    out = ledger.report(snap(records, {**SOURCE, 15: "x"}))
     assert (out["status"], out["findings"]) == ("intact", 3)
 
 

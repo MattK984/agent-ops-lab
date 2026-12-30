@@ -539,6 +539,25 @@ def test_a_deleted_decision_does_not_lock_the_pair(estate, broken):
         assert broken() == gone
 
 
+def test_a_risk_decision_turned_into_an_approval(estate, broken):
+    """B has only this decision, so its retirement (#6) leaves the ledger's source with it and is not named."""
+    estate.story()
+    estate.attack(
+        "UPDATE cve.finding_events SET reason = 'analysis_approved', valid_until = NULL, "
+        "rationale = '{\"analysis_id\": 1}' WHERE id = 5"
+    )
+    changed = ["event #5 is not what record #4 says"]
+    assert broken() == changed
+    estate.accept(B)
+    assert broken() == changed
+
+
+def test_a_state_event_moved_to_a_finding_without_a_decision(estate, broken):
+    estate.story()
+    estate.attack("UPDATE cve.finding_events SET host_id = 'scada-01' WHERE id = 2")
+    assert broken() == ["event #2 is not what record #1 says"]
+
+
 TRIGGERS = [
     ("finding_events", "finding_events_ledger"),
     ("finding_events", "finding_events_append_only"),
@@ -624,16 +643,6 @@ def test_not_found_yet_event_changed_and_chain_built_again(estate, broken, start
     estate.attack("UPDATE cve.finding_events SET actor = 'x' WHERE id = 4")
     assert broken() == ["event #4 is not what record #3 says"]
     build_again(estate, start)
-    assert broken() == []
-
-
-def test_not_found_an_only_decision_turned_into_an_approval(estate, broken):
-    """G9 word for word: the event exists but is outside the ledger's definition, so it is not compared."""
-    estate.story()
-    estate.attack(
-        "UPDATE cve.finding_events SET reason = 'analysis_approved', valid_until = NULL, "
-        "rationale = '{\"analysis_id\": 1}' WHERE id = 5"
-    )
     assert broken() == []
 
 

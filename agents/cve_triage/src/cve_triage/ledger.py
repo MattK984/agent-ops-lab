@@ -134,13 +134,17 @@ def chain_problems(records: Iterable[Record]) -> list[str]:
 
 def check(s: Snapshot) -> list[str]:
     """Every problem, one line each: the chain, the recorded events, events without a record, triggers.
-    An event that exists but no longer belongs in the ledger is not compared (its pair has no risk
-    decision any more)."""
+    A state event outside the ledger's source is no fault if its pair has no risk decision any more: then
+    the decision is the problem that is named. Every other recorded event has to be in the source."""
     problems = chain_problems(s.records)
+    decided = {finding(c) for c in s.source.values()}  # pairs with a risk decision now
     for r in s.records:
         if r.event_id not in s.existing:
             problems.append(f"event #{r.event_id} of record #{r.seq} is gone")
-        elif s.source.get(r.event_id, r.content) != r.content:
+        elif r.event_id not in s.source:
+            if not is_state_event(r.content) or finding(r.content) in decided:
+                problems.append(f"event #{r.event_id} is not what record #{r.seq} says")
+        elif s.source[r.event_id] != r.content:
             problems.append(f"event #{r.event_id} is not what record #{r.seq} says")
     recorded = {r.event_id for r in s.records}
     problems += [f"event #{i} has no record" for i in sorted(set(s.source) - recorded)]
@@ -161,6 +165,13 @@ def finding(content: str) -> Any:
         return str(event["cve_id"]), str(event["host_id"])
     except (ValueError, KeyError, TypeError):  # not written by the trigger
         return content
+
+
+def is_state_event(content: str) -> bool:
+    try:
+        return json.loads(content)["event"] in ("retired", "reopened")
+    except (ValueError, KeyError, TypeError):  # not written by the trigger
+        return False
 
 
 def report(s: Snapshot) -> dict[str, Any]:
