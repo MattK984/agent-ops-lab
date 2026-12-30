@@ -14,6 +14,7 @@ throwaway Postgres and proves, table by table, that the content is the same.
 | every database, found at run time (today up to five: main, a second estate, documents, news, shared memory) | `.env`: it holds live keys. [What to create again](#what-to-create-again-after-a-total-loss) |
 | all roles with their rights and hashed passwords | the files in the inbox folder of the document triage (their text is in the database) |
 | | the job log and the journal |
+| | the signed [ledger checkpoints](cve-triage/ledger.md#signed-checkpoints) and the key that signs them. The second computer has a copy of the ledger checkpoints, not of the key |
 | | the [document intake template](../templates/document-intake/README.md): it never runs on the server and has its own database |
 
 A database whose name the restore test would refuse (allowed: `a-z`, `0-9` and `_`, starting with a letter), or tables in
@@ -66,11 +67,16 @@ mkdir -p ~/Backups/agent-ops
 cp ops/fetch-backups.sh ~/Backups/agent-ops/
 ssh me@my-server true                                    # once, to check and accept the host key
 ~/Backups/agent-ops/fetch-backups.sh me@my-server        # fetches everything that is missing
-~/Backups/agent-ops/fetch-backups.sh --status            # newest local backup and its age, without a connection
+~/Backups/agent-ops/fetch-backups.sh --status            # newest local backup and ledger checkpoints, without a connection
 ```
 
 The login on the server must be the user of the jobs, because the backups are readable by that user only. After a
 `git pull` that changes the script, copy it again.
+
+The same script also keeps the signed ledger checkpoints of the decision ledger. That starts when the file
+`ledger-signers` is in this folder: [set-up](cve-triage/ledger.md#set-it-up-on-the-second-computer). Without it only backups are
+fetched. A fault of the ledger checkpoints never stops the backups, and the comparison runs also if the backups have a
+fault. The [messages](cve-triage/ledger.md#messages-of-the-second-computer) start with `ledger:`.
 
 Then let launchd start it every 5 minutes and at login:
 
@@ -101,7 +107,7 @@ switches off forwarding and terminals.
 | `ops/run-job.sh backup-daily --force` | a backup now, also while the schedule is off, with the job lock |
 | `ops/backup.sh --dir` | prints the folder of the backups |
 | `ops/backup.sh --fetch-age` | whole days since another computer has fetched |
-| `fetch-backups.sh --status` | on the second computer: newest local backup and its age |
+| `fetch-backups.sh --status` | on the second computer: newest local backup and its age, and the newest ledger checkpoint per database |
 
 | Exit code of `ops/backup.sh` | Meaning |
 |---|---|
@@ -193,7 +199,14 @@ while read -r db; do
 done < restore/databases.txt
 ```
 
-7. **Delete the decrypted files:** `rm -r restore`.
+7. **Delete the decrypted files:** `rm -r restore`. **Copy the ledger checkpoints back** from the second computer, before the
+   first run. The script on that computer reports them as gone until this is done:
+
+   ```bash
+   ssh me@my-server 'mkdir -p -m 700 /opt/agent-ops/.state/ledger-checkpoints'
+   scp -pr ~/Backups/agent-ops/ledger-checkpoints/* me@my-server:/opt/agent-ops/.state/ledger-checkpoints/
+   ```
+
 8. **Passwords.** All roles, also `POSTGRES_USER`, now have the passwords of the backup. With the old `.env` nothing is to
    do. Without it, set a new password for each role and write the same into `.env`. Commands inside the container go on
    working, because they need no password there. **Never run a migration or a `create-*-db.sh` again for this:** they
@@ -204,8 +217,33 @@ done < restore/databases.txt
    # then, per role:  \password cve_agent
    ```
 
-9. **Start again:** build the images, `sudo ops/install-timers.sh`, `ops/schedule.sh on`, `ops/doc-approver.sh up`,
+9. **Check the decision ledger.** Build the images. Make a new signing key as in a
+   [change of the key](cve-triage/ledger.md#change-the-key); the old public keys are in `ledger-signers` on the second computer.
+   Then `ops/ledger-check.sh --verify` has to say `Ledger intact` for every estate. If it says that records are gone, read
+   [the section below](#ledger-checkpoints-after-a-restore).
+10. **Start again:** `sudo ops/install-timers.sh`, `ops/schedule.sh on`, `ops/doc-approver.sh up`,
    `ops/hive-mcp.sh up`, and one `ops/run-job.sh backup-daily --force`.
+
+### Ledger checkpoints after a restore
+
+Normally no backup is older than the newest ledger checkpoint: the check runs at 05:30, the backup at 05:45. After downtime, a
+failed backup or a ledger check with `--force` it can be. If you restore such a backup, or any older one, the check rightly says
+`record #14 of a signed checkpoint is gone`, or later `is not the one of its signed checkpoint`: decisions are missing.
+
+If you know why, move the ledger checkpoints that are newer than the backup away, by hand, with a note that says who did it
+and why. **The server first:** a copy that is only moved on the second computer comes back with the next fetch. The new folder must
+be **beside** `ledger-checkpoints`, because everything in there counts as the folder of a database.
+
+```bash
+# on the server, in /opt/agent-ops/.state, then the same on the second computer in ~/Backups/agent-ops
+moved=ledger-checkpoints-moved-2027-01-12
+mkdir -m 700 "$moved"
+mv ledger-checkpoints/agent_ops_plant/record-000000000014.txt* "$moved"/
+echo "restored the backup of 2027-01-10, records 13 and 14 are lost. <name>" > "$moved/note.txt"
+```
+
+Between the two steps the second computer can report them as gone once. Never delete them: they prove that there were more
+decisions.
 
 ### What to create again after a total loss
 
@@ -217,6 +255,7 @@ Nothing of this is in the backup:
 - the passwords of the database roles (step 8), and that of `cve_risk_owner`, which is in no file
 - the tokens in `HIVE_MCP_TOKENS`, also in every client that uses them
 - `BACKUP_AGE_RECIPIENT`: the same public key (`age-keygen -y ~/.config/agent-ops/backup.key`)
+- the signing key of the ledger checkpoints and its `.signers` file (step 9)
 - the files in the inbox folder, the ssh logins, the timers, the job log (it starts empty)
 
 ## Change the key

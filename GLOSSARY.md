@@ -159,12 +159,16 @@ Whether a pair's latest risk decision still holds (approvals are ignored), compu
 _Avoid_: approved, compliant
 
 **Decision ledger**:
-The table `cve.decision_ledger`: a chain of ledger records that shows when an old risk decision was changed, removed, added or moved. Only the database writes it, `python -m cve_triage.ledger verify` checks it, nothing repairs it. See docs/cve-triage/ledger.md.
+The table `cve.decision_ledger`: a chain of ledger records that shows when an old risk decision was changed, removed, added or moved. Only the database writes it, `python -m cve_triage.ledger verify` checks it, `ops/ledger-check.sh` also against its ledger checkpoints, nothing repairs it. See docs/cve-triage/ledger.md.
 _Avoid_: blockchain, audit log (that is the finding events), register
 
 **Ledger record**:
 One row of the decision ledger: a number, the id and content of one finding event (a risk decision, or a retirement or reopening of a pair that has one), the time of recording, the hash of the record before and its own hash.
 _Avoid_: entry, block, decision event (that is the row it describes)
+
+**Ledger checkpoint**:
+A small signed text file outside the database: database, number and hash of the last ledger record at that moment. The job `ledger-daily` writes one when an intact ledger has new records, a second computer keeps a copy, and no program changes or deletes one. A ledger record is covered if its number is not above the newest valid ledger checkpoint.
+_Avoid_: checkpoint alone where a build stage (checkpoint A/B) could be meant, snapshot, seal
 
 **Untrusted feed text**:
 The third-party text of a CVE in the prompt: the NVD `description` and the KEV `kev_required_action`, under `untrusted_feed_text`. The model treats it as data and never follows instructions in it. See docs/cve-triage/trust.md.

@@ -51,11 +51,15 @@ rule that fits wins:
 | started and no end | problem `<job> did not finish on <day>` |
 | no line | problem `<job> did not start on <day>` |
 
-`Jobs 34 of 35 ok`: 35 slots were judged, 34 of them ended well, some maybe after a failure. Slots before the start of
+`Jobs 41 of 42 ok`: 42 slots were judged, 41 of them ended well, some maybe after a failure. Slots before the start of
 the log, not configured or with the schedule off do not count.
 
 - `backup-daily failed on <day> (exit 4)`: **the backup itself is fine**, but no other computer has fetched one for too
   long. Connect the second computer once ([backup.md](backup.md#every-day)).
+- `ledger-daily failed on <day> (exit 1)`: **the decision ledger or one of its signed ledger checkpoints is broken.** Exit 2:
+  it could not be checked. Run `ops/ledger-check.sh --verify` on the server and read
+  [ledger.md](cve-triage/ledger.md#messages-of-the-daily-check). The line is also in the filled-in issue, like that of every
+  failed job. **Look at the ledger before you create a public issue** from it.
 - The first report after the installation of a new job can list the days before it as `did not start`.
 
 **The other parts:**
@@ -149,6 +153,8 @@ Without 009 the watch refuses and names the file. The other jobs run with and wi
 
 - **Its own absence.** Nobody tells you that the report did not come.
 - With the schedule off, no report is sent either.
+- **A ledger check that was switched off by its setting.** If `LEDGER_SIGNING_KEY` is emptied, `ledger-daily` is skipped as not
+  configured, and the report says nothing about it.
 - A job that still waits for the lock while the watch runs has no line yet and is reported as not started.
 - Only the current access log of the proxy is read. If the proxy rotates it, older calls are missing.
 - `Blocked calls: none reported` also stands there if no proxy is set.
