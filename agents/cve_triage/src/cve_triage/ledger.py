@@ -1,0 +1,285 @@
+"""Were old risk decisions changed? The check of the decision ledger (PROJ-28).
+
+    docker compose run --rm -T cve-triage python -m cve_triage.ledger verify [--json]
+
+The database writes one record per risk decision, and per state event of such a finding, into
+cve.decision_ledger (migration 010). Each record holds a hash of its content and of the record before it.
+This command reads ledger, events and triggers in one read-only snapshot, computes every hash again without
+the SQL function, and names what was changed, removed, added or moved. It repairs nothing.
+
+Exit 0: intact. Exit 1: broken, one line per problem. Exit 2: could not check, one line.
+The output has only numbers, ids and hashes: no name and no free text of a decision.
+See docs/cve-triage/ledger.md.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sys
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from cve_triage.db import (
+    require_agent_credentials,
+    require_least_privilege,
+    trigger_problem,
+)
+
+MIGRATION = "db/migrations/010_decision_ledger.sql"
+FORMAT = "ledger-v1"
+NO_HASH = "0" * 64  # the hash before the first record
+CONNECT_TIMEOUT_S = 10
+LIMITS = (
+    "This shows that nothing was changed since it was recorded, not that a decision was right. "
+    "Not found yet: records at the end removed together with their events, "
+    "or a chain built again up to its end."
+)
+
+# (table, trigger) -> (function in schema cve, pg_trigger.tgtype). tgtype adds up: 1 per row, 2 before,
+# 4 INSERT, 8 DELETE, 16 UPDATE, 32 TRUNCATE. A trigger of the same name that does less is not the trigger.
+APPEND_ONLY, NO_TRUNCATE, AFTER_INSERT = 1 + 2 + 8 + 16, 2 + 32, 4
+TRIGGERS = {
+    ("finding_events", "finding_events_ledger"): ("ledger_after_event", AFTER_INSERT),
+    ("finding_events", "finding_events_append_only"): ("block_mutation", APPEND_ONLY),
+    ("finding_events", "finding_events_no_truncate"): ("block_mutation", NO_TRUNCATE),
+    ("decision_ledger", "decision_ledger_append_only"): ("block_mutation", APPEND_ONLY),
+    ("decision_ledger", "decision_ledger_no_truncate"): ("block_mutation", NO_TRUNCATE),
+}
+
+APPLIED_SQL = """
+SELECT current_database()::text,
+       coalesce(has_table_privilege(to_regclass('cve.decision_ledger'), 'SELECT'), false)
+   AND coalesce(has_table_privilege(to_regclass('cve.ledger_source'), 'SELECT'), false)
+"""
+RECORDS_SQL = """
+SELECT seq, event_id, content, recorded_at, prev_hash, hash FROM cve.decision_ledger ORDER BY seq
+"""
+SOURCE_SQL = "SELECT event_id, content FROM cve.ledger_source"
+EXISTING_SQL = """
+SELECT id FROM cve.finding_events WHERE id IN (SELECT event_id FROM cve.decision_ledger)
+"""
+# on for normal sessions ('O' or 'A'), without a condition and not only for some columns
+TRIGGERS_SQL = """
+SELECT c.relname::text, t.tgname::text, p.proname::text, t.tgtype::int
+  FROM pg_trigger t
+  JOIN pg_class c ON c.oid = t.tgrelid
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  JOIN pg_proc p ON p.oid = t.tgfoid
+  JOIN pg_namespace pn ON pn.oid = p.pronamespace
+ WHERE n.nspname = 'cve' AND pn.nspname = 'cve' AND NOT t.tgisinternal
+   AND t.tgenabled IN ('O', 'A') AND t.tgqual IS NULL AND cardinality(t.tgattr::int2[]) = 0
+"""
+
+
+class CannotCheck(Exception):
+    """The ledger could not be checked (exit 2). Carries the one line."""
+
+
+@dataclass(frozen=True)
+class Record:
+    seq: int
+    event_id: int
+    content: str
+    recorded_at: str
+    prev_hash: str
+    hash: str
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    """What the check needs, read at one moment."""
+
+    records: list[Record]
+    # event id -> content, for every event that belongs in the ledger now (cve.ledger_source)
+    source: Mapping[int, str]
+    # ids of the recorded events that exist in cve.finding_events, in the ledger's source or not
+    existing: Collection[int]
+    triggers_off: list[tuple[str, str]] = field(default_factory=list)
+
+
+# ---------------------------------------------------------------- the check
+
+
+def record_hash(r: Record) -> str:
+    """SHA-256 over six parts joined with a line feed. The content is last, so line feeds in it are
+    harmless."""
+    parts = (FORMAT, str(r.seq), str(r.event_id), r.recorded_at, r.prev_hash, r.content)
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest()
+
+
+def chain_problems(records: Iterable[Record]) -> list[str]:
+    """Numbers, hash before and own hash of every record, in the order of their numbers."""
+    problems = []
+    expected, before = 1, NO_HASH
+    for r in records:
+        if r.seq > expected:
+            # the record it names is gone, so its hash before can't be compared
+            last = r.seq - 1
+            problems.append(
+                f"record #{expected} missing"
+                if last == expected
+                else f"records #{expected} to #{last} missing"
+            )
+        elif r.seq < expected or r.prev_hash != before:
+            problems.append(f"record #{r.seq} does not follow the record before it")
+        if record_hash(r) != r.hash:
+            problems.append(f"record #{r.seq} was changed")
+        expected, before = r.seq + 1, r.hash
+    return problems
+
+
+def check(s: Snapshot) -> list[str]:
+    """Every problem, one line each: the chain, the recorded events, events without a record, triggers.
+    A state event outside the ledger's source is no fault if its pair has no risk decision any more: then
+    the decision is the problem that is named. Every other recorded event has to be in the source."""
+    problems = chain_problems(s.records)
+    decided = {finding(c) for c in s.source.values()}  # pairs with a risk decision now
+    for r in s.records:
+        if r.event_id not in s.existing:
+            problems.append(f"event #{r.event_id} of record #{r.seq} is gone")
+        elif r.event_id not in s.source:
+            if not is_state_event(r.content) or finding(r.content) in decided:
+                problems.append(f"event #{r.event_id} is not what record #{r.seq} says")
+        elif s.source[r.event_id] != r.content:
+            problems.append(f"event #{r.event_id} is not what record #{r.seq} says")
+    recorded = {r.event_id for r in s.records}
+    problems += [f"event #{i} has no record" for i in sorted(set(s.source) - recorded)]
+    return problems + [trigger_problem(*t) for t in s.triggers_off]
+
+
+# ---------------------------------------------------------------- the answer
+
+
+def count(n: int, noun: str) -> str:
+    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
+
+
+def finding(content: str) -> Any:
+    """The (CVE, host) pair a record is about."""
+    try:
+        event = json.loads(content)
+        return str(event["cve_id"]), str(event["host_id"])
+    except (ValueError, KeyError, TypeError):  # not written by the trigger
+        return content
+
+
+def is_state_event(content: str) -> bool:
+    try:
+        return json.loads(content)["event"] in ("retired", "reopened")
+    except (ValueError, KeyError, TypeError):  # not written by the trigger
+        return False
+
+
+def report(s: Snapshot) -> dict[str, Any]:
+    """The whole answer as data (the JSON output)."""
+    problems = check(s)
+    if problems:
+        message = f"Ledger broken: {count(len(problems), 'problem')}"
+        return {"status": "broken", "message": message, "problems": problems}
+    out: dict[str, Any] = {
+        "status": "intact",
+        "message": "Ledger intact: no records yet",
+        "problems": [],
+        "records": len(s.records),
+        "findings": len({finding(r.content) for r in s.records}),
+        "last_record": None,
+    }
+    if s.records:
+        r = s.records[-1]
+        day, short = r.recorded_at[:10], r.hash[:12]
+        out["message"] = (
+            f"Ledger intact: {count(out['records'], 'record')} for {count(out['findings'], 'finding')}, "
+            f"last record #{r.seq} of {day}, hash {short}"
+        )
+        out["last_record"] = {"number": r.seq, "date": day, "hash": short}
+        out["limits"] = LIMITS
+    return out
+
+
+def render(out: dict[str, Any]) -> str:
+    lines = [*out["problems"], out["message"]]
+    if "limits" in out:
+        lines.append(out["limits"])
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- the database
+
+
+def read(conn: Any) -> Snapshot:
+    """Check the rights of the login, then read everything. `conn` is in one read-only transaction with
+    one snapshot."""
+    # a trigger of this check that is off is a problem of the ledger, not of the rights
+    require_least_privilege(conn, tuple(trigger_problem(*t) for t in TRIGGERS))
+    database, applied = conn.execute(APPLIED_SQL).fetchone()
+    if not applied:
+        raise CannotCheck(f"refusing: apply {MIGRATION} to this database ({database})")
+    on = {(t, name): (f, kind) for t, name, f, kind in conn.execute(TRIGGERS_SQL)}
+    return Snapshot(
+        records=[Record(*row) for row in conn.execute(RECORDS_SQL)],
+        source=dict(conn.execute(SOURCE_SQL).fetchall()),
+        existing={row[0] for row in conn.execute(EXISTING_SQL)},
+        triggers_off=[t for t, want in TRIGGERS.items() if on.get(t) != want],
+    )
+
+
+def snapshot() -> Snapshot:
+    """Connect as the agent and read. Whatever goes wrong is one line."""
+    import psycopg
+
+    try:
+        require_agent_credentials()
+        try:
+            conn = psycopg.connect(
+                os.getenv("DATABASE_URL", ""),
+                autocommit=True,
+                connect_timeout=CONNECT_TIMEOUT_S,
+            )
+        except psycopg.Error as exc:  # its text can hold parts of the login
+            raise CannotCheck(
+                f"refusing: the database could not be reached ({type(exc).__name__})"
+            ) from None
+        with conn:
+            conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
+            conn.read_only = True
+            with conn.transaction():
+                return read(conn)
+    except psycopg.Error as exc:
+        why = exc.diag.message_primary or type(exc).__name__
+        raise CannotCheck(
+            f"refusing: the database could not be read ({' '.join(why.split())})"
+        ) from None
+    except SystemExit as exc:  # the rights check
+        raise CannotCheck(str(exc)) from None
+
+
+# ---------------------------------------------------------------- the command
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="python -m cve_triage.ledger",
+        description="Check the ledger of the risk decisions. Read-only.",
+    )
+    sub = ap.add_subparsers(dest="action", required=True)
+    verify = sub.add_parser("verify", help="check every record, event and trigger")
+    verify.add_argument("--json", action="store_true", help="JSON instead of text")
+    args = ap.parse_args(argv)
+    try:
+        out = report(snapshot())
+    except CannotCheck as exc:
+        if args.json:
+            print(json.dumps({"status": "not checked", "message": str(exc)}, indent=2))
+        else:
+            print(exc, file=sys.stderr)
+        return 2
+    print(json.dumps(out, indent=2) if args.json else render(out))
+    return 1 if out["problems"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

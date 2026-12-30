@@ -35,6 +35,10 @@ PLC_CVE = fx.cve(
 WHY = "Only reachable during the maintenance shift"
 SECRET = "throwaway-S3CRET"
 DOCS = "docs/cve-triage/decisions.md"
+NO_SOFTWARE = (
+    "refusing: the latest analysis of this finding (cve.analyses#1) stored no software; "
+    "run the triage first\n"
+)
 
 
 def plant(tmp_path, edit=None):
@@ -275,14 +279,87 @@ def test_old_acceptance_can_be_revoked(world, capsys):
     assert store.finding_events[-1]["recorded_by"] == "cve_risk_owner"
 
 
-def test_analysis_without_stored_cpe_names(world, capsys):
+@pytest.mark.parametrize("stored", ["missing", None, []])
+def test_analysis_without_stored_cpe_names(world, capsys, stored):
+    """The acceptance would be invalid at once, so accept refuses; revoke still works."""
     store, inv = world
-    store.analyses[0]["evidence"].pop("cpes")
     assert run(capsys, accept("--control", "1"), store, inv)[0] == 0
-    assert rationale(store)["basis"]["software"] is None
+    evidence = store.analyses[0]["evidence"]
+    if stored == "missing":
+        del evidence["cpes"]
+    else:
+        evidence["cpes"] = stored
+    for extra in ([], ["--dry-run"]):
+        assert run(capsys, accept("--control", "1", *extra), store, inv) == (
+            2,
+            "",
+            NO_SOFTWARE,
+        )
+    assert len(store.finding_events) == 1
+    assert run(capsys, revoke(), store, inv)[0] == 0
+    assert store.finding_events[-1]["reason"] == "acceptance_revoked"
+
+
+# ---------------------------------------------------------------- a fact that was never stored
+
+
+def lose(store, *keys, null=False):
+    basis = rationale(store)["basis"]
+    for key in keys:
+        if null:
+            basis[key] = None
+        else:
+            del basis[key]
+
+
+@pytest.mark.parametrize("null", [True, False])
+@pytest.mark.parametrize("old", [True, False])
+def test_no_recorded_priority_is_no_longer_valid(world, capsys, old, null):
+    store, inv = world
+    run(capsys, accept("--control", "1"), store, inv)
+    if old:
+        make_old(store)
+    lose(store, "final_priority", null=null)
     r = explained(capsys, store, inv)
-    assert facts(r)["Software"] == "not recorded"
-    assert "software" not in [c["name"] for c in r["validity_checks"]]
+    assert r["acceptance_status"] == "invalidated"
+    assert r["answer"]["text"] == (
+        "Open: acceptance no longer valid (accepted priority not recorded)"
+    )
+    assert [c for c in r["validity_checks"] if not c["passed"]] == [
+        {
+            "name": "priority",
+            "title": "Priority",
+            "passed": False,
+            "value": "accepted priority not recorded",
+            "source": "cve.finding_events#1",
+        }
+    ]
+
+
+@pytest.mark.parametrize("null", [True, False])
+def test_no_recorded_software_is_no_longer_valid(world, capsys, null):
+    store, inv = world
+    run(capsys, accept("--control", "1"), store, inv)
+    lose(store, "software", null=null)
+    r = explained(capsys, store, inv)
+    assert r["answer"]["text"] == (
+        "Open: acceptance no longer valid (accepted software not recorded)"
+    )
+    assert r["validity_checks"][-1] == {
+        "name": "software",
+        "title": "Software",
+        "passed": False,
+        "value": "accepted software not recorded",
+        "source": "cve.finding_events#1",
+    }
+
+
+def test_an_empty_software_list_is_a_list(world, capsys):
+    store, inv = world
+    run(capsys, accept("--control", "1"), store, inv)
+    rationale(store)["basis"]["software"] = []
+    r = explained(capsys, store, inv)
+    assert r["acceptance_status"] == "valid" and checks(r)["software"] is True
 
 
 # ---------------------------------------------------------------- the password

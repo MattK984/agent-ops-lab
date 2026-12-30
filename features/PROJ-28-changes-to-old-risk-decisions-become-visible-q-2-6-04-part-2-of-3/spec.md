@@ -230,7 +230,7 @@ These are defaults, chosen to fit the brief and the existing code.
 - **G6. A decision without `final_priority` fails the check also without a login.** The brief exempts old decisions only from the software rule. Old decisions stored the priority, so none is affected.
 - **G7. Source of the two new failures:** the decision event (`cve.finding_events#ID`), because that is where the fact is missing.
 - **G8. A count of one** is written in the singular: `1 record for 1 finding`, `1 problem`.
-- **G9. Where `verify` looks for an event:** `verify` checks in `cve.finding_events` whether an event exists. An event that exists but is not in `cve.ledger_source` is neither reported as gone nor as changed; its content is not compared until the pair has a risk decision again.
+- **G9. Where `verify` looks for an event:** `verify` checks in `cve.finding_events` whether an event exists. A `retired` or `reopened` event that exists but is not in `cve.ledger_source` because its pair has no risk decision any more is neither reported as gone nor as changed; its content is not compared until the pair has a risk decision again. Every other recorded event outside the view is reported as changed (for example a decision turned into an approval; added in the review of PR #105).
 
 ### What else was tried
 

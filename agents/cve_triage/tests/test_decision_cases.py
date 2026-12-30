@@ -30,14 +30,6 @@ NEW_IN_008 = (
 )
 
 
-# The explain tool skips a check whose fact the decision never stored, so these give another answer
-# than expected. Not xfail: CI counts that as skipped. Whoever closes a gap removes it here.
-KNOWN_GAPS = {
-    "k26": {"status": "valid", "failed": []},
-    "k27": {"status": "valid", "failed": []},
-}
-
-
 def test_the_set_is_complete():
     assert [c["id"] for c in CASES] == [f"k{i:02}" for i in range(1, 29)]
 
@@ -170,10 +162,4 @@ def test_case_gives_its_expected_status(case):
         for c in out["validity_checks"]
         if not c["passed"] and c["name"] != "expiry"
     ]
-    expected = KNOWN_GAPS.get(case["id"], case["expected"])
-    assert {"status": status, "failed": failed} == expected
-
-
-def test_a_known_gap_really_differs():
-    expected = {c["id"]: c["expected"] for c in CASES}
-    assert all(expected[k] != gap for k, gap in KNOWN_GAPS.items())
+    assert {"status": status, "failed": failed} == case["expected"]

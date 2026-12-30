@@ -178,6 +178,10 @@ class MissingMigration(Exception):
     """The database has no migration 008 (or not its grants). Carries the database name."""
 
 
+def trigger_problem(table: str, trigger: str) -> str:
+    return f"trigger {trigger} on cve.{table} missing or disabled"
+
+
 def insert_columns(cur: Any) -> dict[str, bool]:
     cur.execute(INSERT_COLUMNS_SQL)
     return dict(cur.fetchall())
@@ -212,14 +216,16 @@ def privilege_problems(
         for table, trigger in APPEND_ONLY_TRIGGERS:
             cur.execute(TRIGGER_SQL, (table, trigger))
             if not cur.fetchone()[0]:
-                bad.append(f"trigger {trigger} on cve.{table} missing or disabled")
+                bad.append(trigger_problem(table, trigger))
     return user, bad
 
 
-def require_least_privilege(conn: Any) -> str:
+def require_least_privilege(conn: Any, reported_apart: tuple[str, ...] = ()) -> str:
     """Check the agent's role before any work: `privilege_problems`, and it must not be able to write
-    a decision (PROJ-22). Returns the role name; exits loudly otherwise."""
+    a decision (PROJ-22). Returns the role name; exits loudly otherwise.
+    `reported_apart`: problems the caller reports itself (cve_triage.ledger: the triggers it checks)."""
     user, bad = privilege_problems(conn)
+    bad = [b for b in bad if b not in reported_apart]
     with conn.cursor() as cur:
         may_insert = insert_columns(cur)
     missing = [c for c in ("actor", "recorded_by") if c not in may_insert]

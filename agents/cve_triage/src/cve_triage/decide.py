@@ -244,7 +244,15 @@ def build_row(
             raise Refused(f"{pair} is not a known pair")
         if state["status"] != "open":
             raise Refused(f"{pair} is not open (retired: {state['retire_reason']})")
-        gone = software_gone((analysis or {}).get("cpes"), host)
+        cpes = (analysis or {}).get("cpes")
+        if (
+            not cpes
+        ):  # the acceptance would be invalid at once (explain.acceptance_status)
+            raise Refused(
+                "the latest analysis of this finding "
+                f"(cve.analyses#{state['analysis_id']}) stored no software; run the triage first"
+            )
+        gone = software_gone(cpes, host)
         if gone:
             raise Refused(
                 f"the software of {args.host} changed after the last analysis "

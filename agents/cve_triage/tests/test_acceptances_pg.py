@@ -196,6 +196,46 @@ def test_listed_and_the_explain_tool_agrees(
     assert [explain.CHECKS[n][1] for n in failed if n != "expiry"] == changes
 
 
+@pytest.mark.parametrize(
+    ("lost", "recorded_by", "changes"),
+    [
+        ("final_priority", RISK_OWNER, ["accepted priority not recorded"]),
+        ("final_priority", None, ["accepted priority not recorded"]),
+        ("software", RISK_OWNER, ["accepted software not recorded"]),
+        ("software", None, []),
+    ],
+)
+def test_a_fact_that_was_never_stored(world, capsys, lost, recorded_by, changes):
+    """Written by the owner: neither login can set recorded_by."""
+    world.accept(90)
+    with login(world.conn, OWNER):
+        event = world.conn.execute(
+            """INSERT INTO cve.finding_events (cve_id, host_id, event, reason, actor, rationale,
+                                               valid_until, recorded_by)
+               SELECT cve_id, host_id, event, reason, actor,
+                      jsonb_set(rationale, ARRAY['basis', %s], 'null'), valid_until, %s
+                 FROM cve.finding_events WHERE cve_id = %s AND host_id = %s
+               RETURNING id""",
+            (lost, recorded_by, *TOMCAT),
+        ).fetchone()[0]
+    assert world.cases() == ([("invalidated", 90, changes)] if changes else [])
+    capsys.readouterr()
+    assert (
+        explain.main([*TOMCAT, "--json"], store=world.store, inventory=world.inv) == 0
+    )
+    r = json.loads(capsys.readouterr().out)
+    failed = [c for c in r["validity_checks"] if not c["passed"]]
+    assert [c["value"] for c in failed] == changes
+    assert {c["source"] for c in failed} <= {f"cve.finding_events#{event}"}
+    if changes:
+        assert r["answer"]["text"] == (
+            f"Open: acceptance no longer valid ({changes[0]})"
+        )
+        assert f"| {changes[0]} (synthetic demo decision) |" in weekly.render(
+            world.digest()
+        )
+
+
 def test_deferred_pair_shows_its_priority_of_today(world):
     world.accept(5)
     world.analysis("P1", world.now + timedelta(minutes=5), deferred=True)

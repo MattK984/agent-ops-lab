@@ -20,6 +20,7 @@ from cve_triage.matcher import Inventory
 DSN = os.getenv("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DSN, reason="TEST_DATABASE_URL not set")
 TOMCAT = ("CVE-2026-1001", "web-ob-01")
+CPE = "cpe:2.3:a:apache:tomcat:9.0.80:*:*:*:*:*:*:*"
 TODAY = datetime.now(UTC).date()
 RATIONALE = json.dumps(
     {
@@ -80,8 +81,8 @@ def seed(store):
         cur.execute(
             """INSERT INTO cve.analyses (run_id, cve_id, host_id, rule_priority, final_priority,
                    rationale, guard_result, evidence)
-               VALUES (%s, %s, %s, 'P1', 'P1', 'x', 'passed', '{"route": "llm"}')""",
-            (run_id, *TOMCAT),
+               VALUES (%s, %s, %s, 'P1', 'P1', 'x', 'passed', %s)""",
+            (run_id, *TOMCAT, json.dumps({"route": "llm", "cpes": [CPE]})),
         )
     return run_id
 

@@ -155,8 +155,16 @@ A measure the inventory lists for an asset that reduces the risk while a flaw st
 _Avoid_: mitigation, workaround, safeguard
 
 **Acceptance status**:
-Whether a pair's latest risk decision still holds (approvals are ignored), computed when the explain tool or the weekly digest needs it, by the same code: `valid`, `expired`, `invalidated` (KEV added, CVSS up, a later analysis raised the priority, host facts changed, compensating control removed, software changed, or reopened after the decision), `revoked` or `none`. Never stored.
+Whether a pair's latest risk decision still holds (approvals are ignored), computed when the explain tool or the weekly digest needs it, by the same code: `valid`, `expired`, `invalidated` (KEV added, CVSS up, a later analysis raised the priority, host facts changed, compensating control removed, software changed, reopened after the decision, or the accepted priority or software was never recorded), `revoked` or `none`. Never stored.
 _Avoid_: approved, compliant
+
+**Decision ledger**:
+The table `cve.decision_ledger`: a chain of ledger records that shows when an old risk decision was changed, removed, added or moved. Only the database writes it, `python -m cve_triage.ledger verify` checks it, nothing repairs it. See docs/cve-triage/ledger.md.
+_Avoid_: blockchain, audit log (that is the finding events), register
+
+**Ledger record**:
+One row of the decision ledger: a number, the id and content of one finding event (a risk decision, or a retirement or reopening of a pair that has one), the time of recording, the hash of the record before and its own hash.
+_Avoid_: entry, block, decision event (that is the row it describes)
 
 **Untrusted feed text**:
 The third-party text of a CVE in the prompt: the NVD `description` and the KEV `kev_required_action`, under `untrusted_feed_text`. The model treats it as data and never follows instructions in it. See docs/cve-triage/trust.md.
