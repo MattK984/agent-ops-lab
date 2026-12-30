@@ -128,7 +128,7 @@ def test_message_with_problems_as_in_the_appendix(monkeypatch, evals):
         "• docs-triage-daily failed on Wed Jan 6 (exit 1)\n"
         "• eval bank: missed P1 9 and 8, limit 6 (also last week)\n"
         "\n"
-        "Jobs 34 of 35 ok\n"
+        "Jobs 41 of 42 ok\n"
         "Eval plant: missed P1 0, downgrades 0, agreement 0.75\n"
         "Eval bank: missed P1 9, downgrades 6, agreement 0.69\n"
         "Guard: 41 answers, 1 rejected, 2 flagged\n"
@@ -161,7 +161,7 @@ def test_clean_week_has_no_list_and_no_link():
         "✅ Weekly watch · nothing to do\n"
         "2027-01-04 08:00 → 2027-01-11 08:00\n"
         "\n"
-        "Jobs 35 of 35 ok\n"
+        "Jobs 42 of 42 ok\n"
         "Eval plant: missed P1 0, downgrades 0, agreement 0.75\n"
         "Eval bank: missed P1 3, downgrades 3, agreement 0.77\n"
         "Guard: 41 answers, 1 rejected, 2 flagged\n"
@@ -188,7 +188,7 @@ def test_the_file_has_every_detail(monkeypatch, evals):
         "| bank | limit |  | assess-v4 | 6 | 6 | 0 | 0 | 10 % |  |  |",
     ):
         assert line in text.split("\n")
-    assert sum(" | 2027-01-" in x for x in text.split("\n")) == 35
+    assert sum(" | 2027-01-" in x for x in text.split("\n")) == 42
 
 
 # ---------------------------------------------------------------- jobs
@@ -216,33 +216,33 @@ ALERT = "alert=sent http=200"
 @pytest.mark.parametrize(
     "lines,problem,note,jobs",
     [
-        (["result=started", "result=ok exit=0"], None, None, "35 of 35"),
+        (["result=started", "result=ok exit=0"], None, None, "42 of 42"),
         (
             [*FAILED, ALERT, "result=started", "result=ok exit=0"],
             None,
             "docs-triage-daily failed on Wed Jan 6, a later run was ok",
-            "35 of 35",
+            "42 of 42",
         ),
-        ([*FAILED, ALERT], "failed on Wed Jan 6 (exit 1)", None, "34 of 35"),
+        ([*FAILED, ALERT], "failed on Wed Jan 6 (exit 1)", None, "41 of 42"),
         (
             [*FAILED, "result=failed exit=3 seconds=1"],
             "failed on Wed Jan 6 (exit 3)",
             None,
-            "34 of 35",
+            "41 of 42",
         ),
-        (["result=ok exit=0", *FAILED], None, None, "35 of 35"),  # first match wins
-        (["result=skipped reason=not-configured"], None, None, "34 of 34"),
-        (OFF, None, "schedule was off: 1 run skipped", "34 of 34"),
+        (["result=ok exit=0", *FAILED], None, None, "42 of 42"),  # first match wins
+        (["result=skipped reason=not-configured"], None, None, "41 of 41"),
+        (OFF, None, "schedule was off: 1 run skipped", "41 of 41"),
         (
             LOCKED,
             "was skipped on Wed Jan 6: another job was still running",
             None,
-            "34 of 35",
+            "41 of 42",
         ),
-        (["result=started flag=on"], "did not finish on Wed Jan 6", None, "34 of 35"),
-        ([], "did not start on Wed Jan 6", None, "34 of 35"),
-        ([ALERT], "did not start on Wed Jan 6", None, "34 of 35"),
-        (["result=refused reason=x"], "did not start on Wed Jan 6", None, "34 of 35"),
+        (["result=started flag=on"], "did not finish on Wed Jan 6", None, "41 of 42"),
+        ([], "did not start on Wed Jan 6", None, "41 of 42"),
+        ([ALERT], "did not start on Wed Jan 6", None, "41 of 42"),
+        (["result=refused reason=x"], "did not start on Wed Jan 6", None, "41 of 42"),
     ],
 )
 def test_every_row_of_the_job_table(lines, problem, note, jobs):
@@ -256,10 +256,10 @@ def test_a_log_that_starts_in_the_middle_of_the_week():
     start = berlin(1, 7, 6, 16)
     jobs = [x for x in week() if x.split()[1] >= utc(start)]
     store = report(signals(jobs, log_start=start))
-    # Tue and Wed: 5 each, Thu: the backup of 05:45 and the triage of 06:15 are before the start
+    # Tue and Wed: 6 each, Thu: the ledger check of 05:30, the backup of 05:45 and the triage of 06:15 are before the start
     assert notes(store) == ["job log starts on 2027-01-07"]
     assert "\n\nNote: job log starts on 2027-01-07" in caption(store)
-    assert problems(store) == [] and "\nJobs 23 of 23 ok\n" in caption(store)
+    assert problems(store) == [] and "\nJobs 27 of 27 ok\n" in caption(store)
 
 
 def test_several_days_of_the_same_problem_are_one_line():
@@ -274,8 +274,8 @@ def test_schedule_off_for_two_days_is_one_note():
     days = ("2027-01-09", "2027-01-10")
     jobs = [p.job for p in watch.PLAN if p.days == watch.EVERY_DAY]
     store = report(signals(week(instead={(j, d): OFF for j in jobs for d in days})))
-    assert notes(store) == ["schedule was off: 8 runs skipped"]
-    assert problems(store) == [] and "\nJobs 27 of 27 ok\n" in caption(store)
+    assert notes(store) == ["schedule was off: 10 runs skipped"]
+    assert problems(store) == [] and "\nJobs 32 of 32 ok\n" in caption(store)
 
 
 def test_a_late_run_after_downtime_counts_for_its_slot():
@@ -302,10 +302,10 @@ def test_no_document_triage_on_the_weekend():
 
 
 @pytest.mark.parametrize("monday", [berlin(3, 29, 8), berlin(11, 1, 8)])
-def test_the_week_of_the_clock_change_has_35_slots(monday):
+def test_the_week_of_the_clock_change_has_42_slots(monday):
     text = signals(week(monday), log_start=monday - timedelta(days=30))
     store = report(text, now=monday, store=MemoryWatchStore(GuardNumbers()))
-    assert problems(store) == [] and "\nJobs 35 of 35 ok\n" in caption(store)
+    assert problems(store) == [] and "\nJobs 42 of 42 ok\n" in caption(store)
     assert " 08:00 → " in caption(store).split("\n")[1]
 
 

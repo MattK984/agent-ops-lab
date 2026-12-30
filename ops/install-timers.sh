@@ -9,6 +9,7 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUN_USER="${RUN_USER:-${SUDO_USER:-admin}}"
 UNIT_DIR=/etc/systemd/system
 TIMERS=(
+  agent-ops-ledger-daily.timer
   agent-ops-backup-daily.timer
   agent-ops-cve-triage-daily.timer
   agent-ops-cve-digest-weekly.timer
@@ -34,7 +35,8 @@ sed -e "s#@REPO_DIR@#$REPO_DIR#g" -e "s#@RUN_USER@#$RUN_USER#g" \
   "$REPO_DIR/ops/systemd/agent-ops-job@.service" > "$UNIT_DIR/agent-ops-job@.service"
 for t in "${TIMERS[@]}"; do install -m 644 "$REPO_DIR/ops/systemd/$t" "$UNIT_DIR/$t"; done
 chmod 755 "$REPO_DIR/ops/run-job.sh" "$REPO_DIR/ops/watch-signals.sh" "$REPO_DIR/ops/schedule.sh" "$REPO_DIR/ops/doc-approver.sh" "$REPO_DIR/ops/hive-mcp.sh" \
-  "$REPO_DIR/ops/backup.sh" "$REPO_DIR/ops/fetch-backups.sh" "$REPO_DIR/ops/restore-test.sh"
+  "$REPO_DIR/ops/backup.sh" "$REPO_DIR/ops/fetch-backups.sh" "$REPO_DIR/ops/restore-test.sh" \
+  "$REPO_DIR/ops/ledger-check.sh"
 
 # Make sure the kill switch exists and defaults to off
 if [[ -f "$REPO_DIR/.env" ]] && ! grep -qE '^[[:space:]]*AGENT_OPS_SCHEDULE=' "$REPO_DIR/.env"; then

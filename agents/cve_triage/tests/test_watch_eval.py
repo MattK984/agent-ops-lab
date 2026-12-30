@@ -223,7 +223,7 @@ def test_a_missing_key_or_setting_does_not_cost_the_report(monkeypatch, env, det
     assert code == 0 and n["status"] == "sent"
     assert "• eval plant could not run (SystemExit)\n" in n["caption"]
     assert "\nEval bank: could not run\n" in n["caption"]
-    assert "\nJobs 35 of 35 ok\n" in n["caption"]
+    assert "\nJobs 42 of 42 ok\n" in n["caption"]
     assert detail in n["document"]
 
 

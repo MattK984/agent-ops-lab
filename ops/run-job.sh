@@ -58,6 +58,11 @@ notify_failure() {
     days="$("$REPO_DIR/ops/backup.sh" --fetch-age 2>/dev/null)" || days="several"
     text="⚠️ agent-ops job $job on $(hostname): The backup is fine, but no other computer has fetched one for $days days. Connect your second computer to the server once"
   fi
+  # No database, number, hash or path: a chat service learns nothing about the estate
+  case "$job:$1" in
+    ledger-daily:1) text="⚠️ agent-ops: the decision ledger on $(hostname) is broken. An old risk decision or its proof was changed. Run ops/ledger-check.sh --verify and read docs/cve-triage/ledger.md" ;;
+    ledger-daily:2) text="⚠️ agent-ops: the decision ledger on $(hostname) could not be checked. Run ops/ledger-check.sh --verify" ;;
+  esac
   token="$(env_value TELEGRAM_BOT_TOKEN)"
   chat="$(env_value TELEGRAM_CHAT_ID)"
   if [[ -z "$token" || -z "$chat" ]]; then
@@ -100,6 +105,8 @@ case "$job" in
   watch-weekly) cmd=(cve-triage python -m cve_triage.watch) ;;
   # daily backup (PROJ-25, docs/backup.md): a script on this host, no container of its own
   backup-daily) cmd=() ;;
+  # daily check of the decision ledger (PROJ-29, docs/cve-triage/ledger.md): a script on this host, it has the key
+  ledger-daily) cmd=() ;;
   *)
     log "job=$job result=refused reason=unknown-job"
     exit 2
@@ -122,6 +129,7 @@ case "$job" in
   docs-*) needed=(DOCS_AGENT_PASSWORD DOCS_BOT_TOKEN DOCS_APPROVER_CHAT_ID DOCS_INBOX) ;;
   hive-*) needed=(HIVE_WRITER_PASSWORD HIVE_SOURCE_PASSWORD) ;;
   backup-*) needed=(BACKUP_AGE_RECIPIENT) ;;
+  ledger-*) needed=(LEDGER_SIGNING_KEY) ;;
   *) needed=() ;;
 esac
 for key in "${needed[@]}"; do
@@ -153,6 +161,8 @@ if [[ "$job" == watch-weekly ]]; then
   }
 elif [[ "$job" == backup-daily ]]; then
   "$REPO_DIR/ops/backup.sh"
+elif [[ "$job" == ledger-daily ]]; then
+  "$REPO_DIR/ops/ledger-check.sh"
 else
   "$DOCKER" compose run --rm -T "${cmd[@]}"
 fi

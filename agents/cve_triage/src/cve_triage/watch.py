@@ -65,6 +65,7 @@ class Planned:
 
 # The files in ops/systemd/ win; a test compares them. The watch itself is not in the plan.
 PLAN = (
+    Planned("ledger-daily", time(5, 30), EVERY_DAY),
     Planned("backup-daily", time(5, 45), EVERY_DAY),
     Planned("cve-triage-daily", time(6, 15), EVERY_DAY),
     Planned("news-collect-daily", time(6, 45), EVERY_DAY),

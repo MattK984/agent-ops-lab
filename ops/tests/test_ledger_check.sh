@@ -139,15 +139,16 @@ check "exit 0 without a word is not intact" '[[ $rc -eq 2 && "$out" == *"agent_o
 
 # ---------------------------------------------------------------- bad ledger checkpoints
 bad() { # $1 = what, $2 = file; there is a new record in both estates
+  local bad_name="$2"
   run "$CHECK"
-  check "$1 -> a fault, nothing signed there, the other estate is" '[[ $rc -eq 1 && "$out" == *"agent_ops: checkpoint $2 has no valid signature"* && "$out" == *"agent_ops: Ledger intact"* && "$out" != *"agent_ops: checkpoint of"* && ! -e "$(file agent_ops 4)" && "$out" == *"agent_ops_plant: checkpoint of record 15 is signed" ]]'
+  check "$1 -> a fault, nothing signed there, the other estate is" '[[ $rc -eq 1 && "$out" == *"agent_ops: checkpoint $bad_name has no valid signature"* && "$out" == *"agent_ops: Ledger intact"* && "$out" != *"agent_ops: checkpoint of"* && ! -e "$(file agent_ops 4)" && "$out" == *"agent_ops_plant: checkpoint of record 15 is signed" ]]'
 }
 more() { signed; records agent_ops 1 2 3 4; records agent_ops_plant $(seq 15); F="$(file agent_ops 3)"; N="${F##*/}"; }
 more; sed -i 's/^signed 2/signed 1/' "$F"; bad "content edited" "$N"
 more; rm "$F.sig"; bad "signature missing" "$N"
 more; : > "$F.sig"; bad "signature empty" "$N"
 more; sign "$F" "$T/keys/other"; bad "signed with another key" "$N"
-more; ssh-keygen -Y sign -q -f "$KEY" -n file "$F" </dev/null 2>/dev/null; rm "$F.sig"; ssh-keygen -Y sign -q -f "$KEY" -n file "$F" </dev/null 2>/dev/null; bad "signed for another purpose" "$N"
+more; rm "$F.sig"; ssh-keygen -Y sign -q -f "$KEY" -n file "$F" </dev/null 2>/dev/null; bad "signed for another purpose" "$N"
 more; cp "$(file agent_ops_plant 14)" "$(file agent_ops 14)"; cp "$(file agent_ops_plant 14).sig" "$(file agent_ops 14).sig"; bad "copied from another database" record-000000000014.txt
 more; cp "$F" "$(file agent_ops 2)"; cp "$F.sig" "$(file agent_ops 2).sig"; bad "copied to another number" record-000000000002.txt
 more; echo more >> "$F"; sign "$F" "$KEY"; bad "a sixth line, with a good signature" "$N"
