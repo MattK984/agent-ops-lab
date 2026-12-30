@@ -34,12 +34,12 @@ from cve_triage.assess import BUNDLE
 from cve_triage.decide import ACCEPTED
 from cve_triage.digest import action, bundle_lines, estate_label, estate_name
 from cve_triage.explain import (
-    CHECKS,
     EXPIRED,
     INVALIDATED,
     VALID,
     acceptance_status,
     facts_now,
+    failure,
 )
 from cve_triage.matcher import SECTOR_OT, Inventory
 
@@ -151,9 +151,7 @@ def acceptance_case(
         "valid_until": decision["valid_until"],
         "days": days,  # until the end date, negative once it has passed
         "changes": [
-            CHECKS[c["name"]][1]
-            for c in checks
-            if not c["passed"] and c["name"] != "expiry"
+            failure(c) for c in checks if not c["passed"] and c["name"] != "expiry"
         ],
         "synthetic": bool((decision["rationale"] or {}).get("synthetic")),
     }
@@ -170,7 +168,8 @@ def acceptances(conn, d: dict[str, Any], inventory: Inventory) -> list[dict[str,
             cur,
             """
             SELECT DISTINCT ON (cve_id, host_id)
-                   id, cve_id, host_id, reason, rationale, valid_until, created_at
+                   id, cve_id, host_id, reason, rationale, valid_until, created_at,
+                   recorded_by
               FROM cve.finding_events
              WHERE event = 'decision' AND reason IN ('risk_accepted', 'acceptance_revoked')
                AND created_at < %(e)s

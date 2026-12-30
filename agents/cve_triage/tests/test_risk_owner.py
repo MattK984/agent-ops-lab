@@ -35,6 +35,10 @@ PLC_CVE = fx.cve(
 WHY = "Only reachable during the maintenance shift"
 SECRET = "throwaway-S3CRET"
 DOCS = "docs/cve-triage/decisions.md"
+NO_SOFTWARE = (
+    "refusing: the latest analysis of this finding (cve.analyses#1) stored no software; "
+    "run the triage first\n"
+)
 
 
 def plant(tmp_path, edit=None):
@@ -289,8 +293,7 @@ def test_analysis_without_stored_cpe_names(world, capsys, stored):
         assert run(capsys, accept("--control", "1", *extra), store, inv) == (
             2,
             "",
-            "refusing: the latest analysis of this finding (cve.analyses#1) stored no software; "
-            "run the triage first\n",
+            NO_SOFTWARE,
         )
     assert len(store.finding_events) == 1
     assert run(capsys, revoke(), store, inv)[0] == 0

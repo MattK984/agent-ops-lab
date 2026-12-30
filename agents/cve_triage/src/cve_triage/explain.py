@@ -47,10 +47,14 @@ CHECKS = {
     "priority": ("Priority", "priority raised"),
     "host": ("Host facts", "host facts changed"),
     "reopened": ("Reopened", "reopened after the decision"),
-    # only for a decision that stored the fact (PROJ-22)
+    # not for a decision without that fact from before migration 008 (PROJ-22)
     "control": ("Control", "compensating control removed"),
     "software": ("Software", "software changed"),
 }
+# What can't be checked does not count (PROJ-28): the value of a check that fails because the decision
+# never stored the fact. It also replaces the text in CHECKS, because nobody saw a change.
+PRIORITY_NOT_RECORDED = "accepted priority not recorded"
+SOFTWARE_NOT_RECORDED = "accepted software not recorded"
 NOT_RECORDED = "not recorded"
 NOT_RECORDED_OLD = "not recorded (decision from before migration 008)"
 HOST_CONTEXT = (
@@ -64,6 +68,13 @@ HOST_CONTEXT = (
 
 def row_src(table: str, row_id: Any) -> str:
     return f"cve.{table}#{row_id}"
+
+
+def failure(check: dict[str, Any]) -> str:
+    """What a failed check means, for the answer sentence and the weekly digest."""
+    if check["value"] in (PRIORITY_NOT_RECORDED, SOFTWARE_NOT_RECORDED):
+        return check["value"]
+    return CHECKS[check["name"]][1]
 
 
 def _yes(v: Any) -> str:
@@ -116,7 +127,8 @@ def acceptance_status(
 ) -> tuple[str, list[dict[str, Any]]]:
     """Status of the pair's latest decision and the checks behind it.
 
-    `decision`: the latest decision event (id, reason, valid_until, created_at, rationale) or None.
+    `decision`: the latest decision event (id, reason, valid_until, created_at, rationale, recorded_by)
+    or None.
     `facts_now`: cve_id, kev, cvss, host_hash, host_source, the inventory entry `host` (None if it
     is gone), and the pair's `analyses` (id, created_at, final_priority) and finding `events`
     (id, event).
@@ -176,7 +188,9 @@ def acceptance_status(
         if prio_then in PRIO_RANK
         and PRIO_RANK.get(a["final_priority"], 9) < PRIO_RANK[prio_then]
     ]
-    if higher:
+    if not prio_then:
+        value, source = PRIORITY_NOT_RECORDED, dec_src
+    elif higher:
         value = f"at decision {prio_then}, later analysis {higher[0]['final_priority']}"
         source = row_src("analyses", higher[0]["id"])
     elif later:
@@ -187,7 +201,7 @@ def acceptance_status(
     else:
         value = f"at decision {prio_then}, no analysis since"
         source = row_src("analyses", base.get("analysis_id"))
-    check("priority", not higher, value, source)
+    check("priority", bool(prio_then) and not higher, value, source)
     hash_then, hash_now = base.get("host_hash"), facts_now.get("host_hash")
     check(
         "host",
@@ -240,6 +254,8 @@ def acceptance_status(
             else "unchanged",
             facts_now["host_source"],
         )
+    elif decision.get("recorded_by"):  # without a login: from before migration 008
+        check("software", False, SOFTWARE_NOT_RECORDED, dec_src)
     if not checks[0]["passed"]:
         return EXPIRED, checks
     if any(not c["passed"] for c in checks):
@@ -335,7 +351,7 @@ def answer(
     elif status == EXPIRED:
         text = f"Open: acceptance expired on {_day(decision['valid_until'])}"
     elif status == INVALIDATED:
-        failed = [CHECKS[c["name"]][1] for c in checks if not c["passed"]]
+        failed = [failure(c) for c in checks if not c["passed"]]
         text = f"Open: acceptance no longer valid ({', '.join(failed)})"
     else:
         gap = without_control(decision.get("rationale") or {})

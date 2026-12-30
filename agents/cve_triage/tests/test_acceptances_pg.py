@@ -220,7 +220,9 @@ def test_a_fact_that_was_never_stored(world, capsys, lost, recorded_by, changes)
         ).fetchone()[0]
     assert world.cases() == ([("invalidated", 90, changes)] if changes else [])
     capsys.readouterr()
-    assert explain.main([*TOMCAT, "--json"], store=world.store, inventory=world.inv) == 0
+    assert (
+        explain.main([*TOMCAT, "--json"], store=world.store, inventory=world.inv) == 0
+    )
     r = json.loads(capsys.readouterr().out)
     failed = [c for c in r["validity_checks"] if not c["passed"]]
     assert [c["value"] for c in failed] == changes
