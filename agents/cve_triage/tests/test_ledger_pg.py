@@ -1,9 +1,11 @@
-"""PROJ-28 in Postgres: migration 010, who may do what with the ledger, and `verify` against every attack.
+"""PROJ-28 and PROJ-29 in Postgres: migration 010, who may do what with the ledger, and `verify` and `checkpoint`
+against every attack.
 
 Skipped unless TEST_DATABASE_URL points at a throwaway database, as a superuser with `psql` on the path (CI does).
 Every test has its own database, a copy of a template that is migrated once. The attacks are run by the owner with
 the append-only triggers off for the attack only; `verify` logs in as cve_agent."""
 
+import io
 import json
 import os
 import shutil
@@ -233,6 +235,21 @@ def broken(verify):
             f"Ledger broken: {n} problem{'s' if n > 1 else ''}",
         )
         return problems
+
+    return run
+
+
+@pytest.fixture
+def checkpoint(capsys, monkeypatch):
+    """Runs `checkpoint` as cve_agent with these ledger checkpoints: exit code, stdout, lines on stderr."""
+
+    def run(*signed):
+        capsys.readouterr()
+        monkeypatch.setattr("sys.stdin", io.StringIO("".join(signed)))
+        code = ledger.main(["checkpoint"])
+        out = capsys.readouterr()
+        assert "PRIVATE" not in out.out + out.err
+        return code, out.out, out.err.splitlines()
 
     return run
 
@@ -608,7 +625,7 @@ def test_a_trigger_that_does_less_is_not_the_trigger(estate, broken, instead):
     assert broken() == [f"trigger {name} on cve.decision_ledger missing or disabled"]
 
 
-# ---------------------------------------------------------------- not found yet (docs/cve-triage/ledger.md, Limits)
+# ---------------------------------------------------------------- found only with signed ledger checkpoints (PROJ-29)
 
 
 def build_again(estate, start):
@@ -629,21 +646,124 @@ def build_again(estate, start):
     )
 
 
-def test_not_found_yet_last_record_and_its_event_removed(estate, broken):
-    """Part 3 (signed checkpoints outside the server) turns this around."""
+def intact(records, new):
+    return [
+        f"Ledger intact: {records} records, {new} without a checkpoint before this run"
+    ]
+
+
+def found(*problems):
+    n = len(problems)
+    return 1, "", [*problems, f"Ledger broken: {n} problem{'s' if n > 1 else ''}"]
+
+
+def gone(n):
+    return f"record #{n} of a signed checkpoint is gone"
+
+
+def other(n):
+    return f"record #{n} is not the one of its signed checkpoint"
+
+
+def last_record(estate):
+    sql = "SELECT seq || ' ' || hash || E'\\n' FROM cve.decision_ledger ORDER BY seq DESC LIMIT 1"
+    return estate.owner.execute(sql).fetchone()[0]
+
+
+def test_checkpoint_gives_the_last_record_only_if_it_is_new(estate, checkpoint):
+    assert checkpoint() == (0, "", ["Ledger intact: no records yet"])
     estate.story()
+    code, first, err = checkpoint()
+    assert (code, first, err) == (0, last_record(estate), intact(6, 6))
+    assert first.startswith("6 ")
+    assert checkpoint(first) == (0, "", intact(6, 0))
+    estate.accept(C)  # its old retirement comes with it
+    code, second, err = checkpoint(first)
+    assert (code, second, err) == (0, last_record(estate), intact(8, 2))
+    assert checkpoint(first, second) == (0, "", intact(8, 0))
+
+
+def test_checkpoint_finds_what_verify_finds(estate, checkpoint):
+    estate.story()
+    _, signed, _ = checkpoint()
+    estate.attack("UPDATE cve.finding_events SET actor = 'x' WHERE id = 4")
+    assert checkpoint(signed) == found("event #4 is not what record #3 says")
+
+
+def test_the_real_checkpoint_command(estate):
+    estate.story()
+    command = [sys.executable, "-m", "cve_triage.ledger", "checkpoint"]
+
+    def run(stdin, **env):
+        p = subprocess.run(
+            command,
+            check=False,
+            input=stdin,
+            capture_output=True,
+            text=True,
+            env={**os.environ, **env},
+        )
+        return p.returncode, p.stdout, p.stderr
+
+    signed = last_record(estate)
+    assert run("") == (0, signed, f"{intact(6, 6)[0]}\n")
+    estate.attack(CUT, "DELETE FROM cve.finding_events WHERE id = 7")
+    assert run(signed) == (1, "", f"{gone(6)}\nLedger broken: 1 problem\n")
+    line = "refusing: the database could not be reached (OperationalError)\n"
+    assert run(signed, PGPORT="1") == (2, "", line)
+
+
+def test_checkpoint_without_010(before_010, checkpoint):
+    assert checkpoint() == (2, "", [MISSING.strip()])
+
+
+def test_last_record_and_its_event_removed(estate, broken, checkpoint):
+    """`verify` alone sees nothing. The signed ledger checkpoint shows it, also after further decisions."""
+    estate.story()
+    _, signed, _ = checkpoint()
     estate.attack(CUT, "DELETE FROM cve.finding_events WHERE id = 7")
     assert broken() == []
+    assert checkpoint(signed) == found(gone(6))
+    for _ in range(2):  # the first one gets the number of the removed record
+        estate.accept(B)
+        assert broken() == []
+        assert checkpoint(signed) == found(other(6))
 
 
 @pytest.mark.parametrize("start", [1, 3])
-def test_not_found_yet_event_changed_and_chain_built_again(estate, broken, start):
-    """Part 3 turns this around. From the changed record to the end is enough (G4)."""
-    estate.story()
+def test_event_changed_and_chain_built_again(estate, broken, checkpoint, start):
+    """From the changed record to the end is enough. Every ledger checkpoint from there on shows it."""
+    estate.state(A)
+    estate.state(A, "reopened")
+    signed = []
+    for step in (estate.accept, estate.accept, estate.revoke):
+        step(A)
+        signed.append(checkpoint(*signed)[1])
+    assert [x.split()[0] for x in signed] == ["3", "4", "5"]
     estate.attack("UPDATE cve.finding_events SET actor = 'x' WHERE id = 4")
-    assert broken() == ["event #4 is not what record #3 says"]
+    assert broken() == ["event #4 is not what record #4 says"]
     build_again(estate, start)
     assert broken() == []
+    assert checkpoint(*signed) == found(other(4), other(5))
+    estate.accept(B)
+    assert broken() == []
+    assert checkpoint(*signed) == found(other(4), other(5))
+
+
+def test_not_found_written_and_removed_before_any_checkpoint(
+    estate, broken, checkpoint
+):
+    """The limit that stays (docs/cve-triage/ledger.md): what no ledger checkpoint has seen can go unseen."""
+    estate.state(A)
+    estate.accept(A)
+    _, signed, _ = checkpoint()
+    estate.accept(B)
+    estate.attack(
+        "DELETE FROM cve.decision_ledger WHERE seq = 3",
+        "DELETE FROM cve.finding_events WHERE id = 3",
+    )
+    assert broken() == []
+    assert checkpoint(signed) == (0, "", intact(2, 0))
 
 
 # ---------------------------------------------------------------- who may do what
