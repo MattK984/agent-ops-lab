@@ -1,11 +1,16 @@
-"""Were old risk decisions changed? The check of the decision ledger (PROJ-28).
+"""Were old risk decisions changed? The check of the decision ledger (PROJ-28, PROJ-29).
 
     docker compose run --rm -T cve-triage python -m cve_triage.ledger verify [--json]
+    ops/ledger-check.sh [--verify]    # on the host: runs `checkpoint` below for every estate
 
 The database writes one record per risk decision, and per state event of such a finding, into
 cve.decision_ledger (migration 010). Each record holds a hash of its content and of the record before it.
 This command reads ledger, events and triggers in one read-only snapshot, computes every hash again without
 the SQL function, and names what was changed, removed, added or moved. It repairs nothing.
+
+`checkpoint` does the same check and compares the ledger with the signed ledger checkpoints, `NUMBER HASH` lines on
+stdin whose signatures the host has checked. All its messages go to stderr. stdout has the number and hash of the
+last record, for the host to sign, and only if the ledger is intact and that record is new.
 
 Exit 0: intact. Exit 1: broken, one line per problem. Exit 2: could not check, one line.
 The output has only numbers, ids and hashes: no name and no free text of a decision.
@@ -18,6 +23,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -35,9 +41,10 @@ NO_HASH = "0" * 64  # the hash before the first record
 CONNECT_TIMEOUT_S = 10
 LIMITS = (
     "This shows that nothing was changed since it was recorded, not that a decision was right. "
-    "Not found yet: records at the end removed together with their events, "
-    "or a chain built again up to its end."
+    "It does not know the signed checkpoints: ops/ledger-check.sh --verify compares the ledger with them."
 )
+# NUMBER HASH as this command prints it: no zeros in front, small hex digits, a number that fits into a bigint
+CHECKPOINT = re.compile(r"([1-9][0-9]{0,18}) ([0-9a-f]{64})")
 
 # (table, trigger) -> (function in schema cve, pg_trigger.tgtype). tgtype adds up: 1 per row, 2 before,
 # 4 INSERT, 8 DELETE, 16 UPDATE, 32 TRUNCATE. A trigger of the same name that does less is not the trigger.
@@ -132,8 +139,23 @@ def chain_problems(records: Iterable[Record]) -> list[str]:
     return problems
 
 
-def check(s: Snapshot) -> list[str]:
-    """Every problem, one line each: the chain, the recorded events, events without a record, triggers.
+def checkpoint_problems(
+    records: Iterable[Record], checkpoints: Mapping[int, str]
+) -> list[str]:
+    """Signed ledger checkpoints (number -> hash) that the ledger does not contain any more."""
+    hashes = {r.seq: r.hash for r in records}
+    problems = []
+    for seq, signed in sorted(checkpoints.items()):
+        if seq not in hashes:
+            problems.append(f"record #{seq} of a signed checkpoint is gone")
+        elif hashes[seq] != signed:
+            problems.append(f"record #{seq} is not the one of its signed checkpoint")
+    return problems
+
+
+def check(s: Snapshot, checkpoints: Mapping[int, str] | None = None) -> list[str]:
+    """Every problem, one line each: the chain, the recorded events, events without a record, triggers, signed
+    ledger checkpoints.
     A state event outside the ledger's source is no fault if its pair has no risk decision any more: then
     the decision is the problem that is named. Every other recorded event has to be in the source."""
     problems = chain_problems(s.records)
@@ -148,7 +170,8 @@ def check(s: Snapshot) -> list[str]:
             problems.append(f"event #{r.event_id} is not what record #{r.seq} says")
     recorded = {r.event_id for r in s.records}
     problems += [f"event #{i} has no record" for i in sorted(set(s.source) - recorded)]
-    return problems + [trigger_problem(*t) for t in s.triggers_off]
+    problems += [trigger_problem(*t) for t in s.triggers_off]
+    return problems + checkpoint_problems(s.records, checkpoints or {})
 
 
 # ---------------------------------------------------------------- the answer
@@ -156,6 +179,11 @@ def check(s: Snapshot) -> list[str]:
 
 def count(n: int, noun: str) -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
+
+
+def broken_line(problems: list[str]) -> str:
+    """ops/ledger-check.sh takes exit 1 for a broken ledger only with this line."""
+    return f"Ledger broken: {count(len(problems), 'problem')}"
 
 
 def finding(content: str) -> Any:
@@ -178,8 +206,11 @@ def report(s: Snapshot) -> dict[str, Any]:
     """The whole answer as data (the JSON output)."""
     problems = check(s)
     if problems:
-        message = f"Ledger broken: {count(len(problems), 'problem')}"
-        return {"status": "broken", "message": message, "problems": problems}
+        return {
+            "status": "broken",
+            "message": broken_line(problems),
+            "problems": problems,
+        }
     out: dict[str, Any] = {
         "status": "intact",
         "message": "Ledger intact: no records yet",
@@ -205,6 +236,25 @@ def render(out: dict[str, Any]) -> str:
     if "limits" in out:
         lines.append(out["limits"])
     return "\n".join(lines)
+
+
+def report_checkpoint(
+    s: Snapshot, checkpoints: Mapping[int, str]
+) -> tuple[int, list[str], str | None]:
+    """The answer of `checkpoint`: exit code, messages, and the line to sign if there is one."""
+    problems = check(s, checkpoints)
+    if problems:
+        return 1, [*problems, broken_line(problems)], None
+    if not s.records:
+        return 0, ["Ledger intact: no records yet"], None
+    newest = max(checkpoints, default=0)
+    new = sum(r.seq > newest for r in s.records)
+    message = (
+        f"Ledger intact: {count(len(s.records), 'record')}, "
+        f"{new} without a checkpoint before this run"
+    )
+    last = s.records[-1]
+    return 0, [message], f"{last.seq} {last.hash}" if new else None
 
 
 # ---------------------------------------------------------------- the database
@@ -260,6 +310,36 @@ def snapshot() -> Snapshot:
 # ---------------------------------------------------------------- the command
 
 
+def read_checkpoints(text: str) -> dict[int, str]:
+    """`NUMBER HASH` lines, or none. A line in another format is not repeated: it can hold anything."""
+    checkpoints: dict[int, str] = {}
+    for n, line in enumerate(text.removesuffix("\n").split("\n") if text else [], 1):
+        m = CHECKPOINT.fullmatch(line)
+        if not m or int(m[1]) in checkpoints:
+            raise CannotCheck(
+                f"refusing: line {n} of the input is not a new NUMBER HASH"
+            )
+        checkpoints[int(m[1])] = m[2]
+    return checkpoints
+
+
+def checkpoint() -> int:
+    try:
+        try:
+            text = sys.stdin.read()
+        except UnicodeDecodeError:
+            raise CannotCheck("refusing: the input is not text") from None
+        checkpoints = read_checkpoints(text)
+        code, messages, to_sign = report_checkpoint(snapshot(), checkpoints)
+    except CannotCheck as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    print("\n".join(messages), file=sys.stderr)
+    if to_sign:
+        print(to_sign)
+    return code
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="python -m cve_triage.ledger",
@@ -268,7 +348,13 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="action", required=True)
     verify = sub.add_parser("verify", help="check every record, event and trigger")
     verify.add_argument("--json", action="store_true", help="JSON instead of text")
+    sub.add_parser(
+        "checkpoint",
+        help="the same check against signed checkpoints on stdin; prints the line to sign",
+    )
     args = ap.parse_args(argv)
+    if args.action == "checkpoint":
+        return checkpoint()
     try:
         out = report(snapshot())
     except CannotCheck as exc:
