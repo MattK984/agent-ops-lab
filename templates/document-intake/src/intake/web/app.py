@@ -110,6 +110,7 @@ def view_of(pack: Pack, p: Proposal, now: datetime, mode: Mode) -> dict[str, Any
             {
                 "label": f.label,
                 "value": value,
+                "missing": "not answered" if f.always else "not in the document",
                 "passages": passages(given) if given else [],
                 "note": f.note if given else "",
             }

@@ -9,18 +9,26 @@ from intake import guard
 from intake.answer import Answer
 from intake.documents import Document
 from intake.pack import BY_HAND, Case, Hit, Pack, Result, Value
+from intake.text import passage_in
 
 NO_ANSWER_RULE = "B1"
 
 
 def collect(pack: Pack, document: Document, answer: Answer, clock: datetime) -> Case:
-    """The fields that the guard let through, plus what the pack knows about them."""
+    """The fields that the guard let through, plus what the pack knows about them. The passages are shown as they stand
+    in the document. A field that always needs an answer and has none stays missing."""
+
+    def shown(quote: str | None) -> str | None:
+        return quote and (passage_in(quote, document.text) or quote)
+
     filled = answer.filled()
     fields = {}
     for f in pack.fields_of(answer.doc_type):
         if given := filled.get(f.name):
-            fields[f.name] = Value(given.value, given.quote, given.date_quote)
-        elif f.unquoted_choice is not None:
+            fields[f.name] = Value(
+                given.value, shown(given.quote), shown(given.date_quote)
+            )
+        elif f.unquoted_choice is not None and not f.always:
             fields[f.name] = Value(f.unquoted_choice, None)
     return Case(
         document_name=document.name,

@@ -68,7 +68,7 @@ _PART = rf"(?P<part>{'|'.join(_PARTS).replace(' ', '_')})\b"
 
 # ---------------------------------------------------------------- an hour, and what stands around it
 
-# In front of a number: no letter, no part of another number, and not the hyphen of "hist-01"
+# In front of a number: no letter, no part of another number, and not the hyphen of "pump-01"
 _ALONE = r"(?<![\w+])(?<!\d[.,:/])(?<![^\W\d]-)"
 _HALF_AND_QUARTER = {  # minutes, and whether they belong to the hour before
     "half past": (30, False), "quarter past": (15, False), "viertel nach": (15, False),

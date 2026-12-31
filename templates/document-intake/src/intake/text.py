@@ -13,6 +13,23 @@ def collapse(text: str) -> str:
     return " ".join(text.split())
 
 
+def passage_in(quote: str, document: str) -> str | None:
+    """The passage as it stands in the document, or None if it is not there. Line breaks don't matter. The first
+    letter may be a capital in one and a small one in the other: then only this letter comes from the document."""
+    wanted, there = collapse(quote), collapse(document)
+    if not wanted:
+        return None
+    if wanted in there:
+        return quote
+    first = wanted[0]
+    other = first.swapcase()
+    if other == first or other.swapcase() != first:  # no letter, or one without a pair
+        return None
+    if other + wanted[1:] not in there:
+        return None
+    return quote.replace(first, other, 1)
+
+
 def clean(text: str) -> str:
     """One line for a draft or a log, without control and invisible characters."""
     return "".join(

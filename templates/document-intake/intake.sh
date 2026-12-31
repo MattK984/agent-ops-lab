@@ -13,8 +13,8 @@
 #   ./intake.sh down [--real]     stop everything, keep the data
 # The labelled examples
 #   ./intake.sh eval              score the stored answers. No key, no network
-#   ./intake.sh eval --model [--record]   score the real model; --record keeps its first answers
-#   ./intake.sh eval --seen ...       the same with the second set: a regression check
+#   ./intake.sh eval --model [--record]   score the real model; --record keeps its first answers, and all wrong ones
+#   ./intake.sh eval --seen ...       the same with the seen set: a regression check
 #   ./intake.sh eval --unseen ...     the same with documents that were never used for a change, if there are any
 #
 # Needs Docker with Compose and nothing else. Runs with bash 3.2 (macOS), so: no associative arrays, no
@@ -35,6 +35,7 @@ LOG="$STATE/last.log"
 INBOX="$HERE/inbox"
 SETTINGS_FILE="$HERE/.env"
 RECORDING="$STATE/recorded-answers.jsonl"
+WRONG="$STATE/wrong-answers.jsonl"
 umask 077 # whatever is created here is for this user only
 
 die() {
@@ -273,32 +274,44 @@ look() {
   [[ $code -eq 0 ]] || die "${reason:-Failed: $what. The whole output is in $LOG}"
 }
 
-# Prints the result. The container can't write to this computer, so the recording comes with its output: lines after
-# "record: ", and "recorded" once all of them are there. $1 = the file, empty without --record
+# Prints the result. The container can't write to this computer, so the two files come with its output: lines after
+# "record: " and after "wrong answer: ". "wrong answers recorded" is the last word: only then all lines are there, and
+# both files get their names. Before it, "recorded" says that there is a recording. $1 = yes with --record
 show_result() {
-  local line
-  if [[ -n "$1" ]]; then : >"$1.new"; fi
+  local line complete=""
+  if [[ -n "$1" ]]; then
+    : >"$RECORDING.new"
+    : >"$WRONG.new"
+  fi
   while IFS= read -r line || [[ -n "$line" ]]; do
     if [[ -n "$1" && "$line" == "record: "* ]]; then
-      printf '%s\n' "${line#record: }" >>"$1.new"
+      printf '%s\n' "${line#record: }" >>"$RECORDING.new"
+    elif [[ -n "$1" && "$line" == "wrong answer: "* ]]; then
+      printf '%s\n' "${line#wrong answer: }" >>"$WRONG.new"
     elif [[ -n "$1" && "$line" == recorded ]]; then
-      mv "$1.new" "$1"
-      printf '%s\n' "The answers of the first repetition are in $1."
+      complete=yes
+    elif [[ -n "$1" && "$line" == "wrong answers recorded" ]]; then
+      if [[ -n "$complete" ]]; then
+        mv "$RECORDING.new" "$RECORDING"
+        printf '%s\n' "The answers of the first repetition are in $RECORDING."
+      fi
+      mv "$WRONG.new" "$WRONG"
+      printf '%s\n' "The wrong and rejected answers of all repetitions are in $WRONG."
     else
       printf '%s\n' "$line"
     fi
   done
-  if [[ -n "$1" ]]; then rm -f "$1.new"; fi
+  if [[ -n "$1" ]]; then rm -f "$RECORDING.new" "$WRONG.new"; fi
 }
 
 evaluate() { # $1 = nothing, --model or --model --record, each also after --seen or --unseen
-  local code=0 reason service=eval file=""
+  local code=0 reason service=eval record=""
   if [[ "$1" == *--model* ]]; then service=eval-model; fi
-  if [[ "$1" == *--record ]]; then file="$RECORDING"; fi
+  if [[ "$1" == *--record ]]; then record=yes; fi
   build eval
   # shellcheck disable=SC2086 # split on purpose
   compose run --rm --no-deps -T "$service" python -m intake.evaluate $1 2>"$LOG" </dev/null |
-    show_result "$file" || code=$?
+    show_result "$record" || code=$?
   if [[ $code -ne 0 ]]; then
     reason="$(own_error)"
     die "Failed: scoring the examples. ${reason:-The whole output is in $LOG}"
@@ -349,6 +362,7 @@ case "$command" in
       [[ -z "$documents" ]] || wrong_use
       documents="$option"
       RECORDING="$STATE/recorded-answers-${option#--}.jsonl"
+      WRONG="$STATE/wrong-answers-${option#--}.jsonl"
       rest=" $rest "
       rest="${rest/ $option / }" # once; a second one is wrong use
       rest="${rest# }" rest="${rest% }"
@@ -383,6 +397,9 @@ case "$command$FLAG $rest" in
     need_settings ANTHROPIC_API_KEY
     if [[ "$rest" == *--record && -e "$RECORDING" ]]; then
       die "There is a recording already, and it is never replaced: $RECORDING. Move it away first. Nothing was started."
+    fi
+    if [[ "$rest" == *--record && -e "$WRONG" ]]; then
+      die "There is a file of wrong answers already, and it is never replaced: $WRONG. Move it away first. Nothing was started."
     fi
     ;;
 esac

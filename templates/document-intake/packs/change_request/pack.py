@@ -37,6 +37,7 @@ from intake.text import names_word, plain
 
 FOLDER = Path(__file__).parent
 NOT_GIVEN = "not stated in the document"
+NOT_ANSWERED = "not answered"  # by the model: that says nothing about the document
 
 # ---------------------------------------------------------------- reference data
 
@@ -149,6 +150,54 @@ def safety_words(text: str) -> list[str]:
     return [m[0] for pattern in SAFETY_WORDS if (m := pattern.search(text))]
 
 
+# fmt: off
+# Everyday words for the same danger: somebody in or at a moving machine, an open cover, a protection taken away, an
+# injury. A hit too many costs a look by the expert, a word that is not here is left to the model
+_INTO = r"(?:in|into|inside)"
+_COVER = r"(?:cover|hood|guard|gate|flap|hatch|door)s?"
+# A service or an export may keep running, a machine may not
+_MACHINE = (
+    r"(?:machine|line|press|robot|conveyor|belt|drive|motor|saw|mixer|"
+    r"maschine|linie|presse|roboter|förderband|band|antrieb|säge|mischer|anlage)"
+)
+DANGER_WORDS = tuple(
+    re.compile(rf"(?<!\w)(?:{pattern})(?!\w)")
+    for pattern in (
+        rf"(?:reach(?:es|ed|ing)?|lean(?:s|ed|ing)?|climb(?:s|ed|ing)?|crawl(?:s|ed|ing)?) {_INTO}",
+        rf"(?:put|puts|putting|stick|sticks|sticking) (?:a|an|his|her|their|your) (?:hand|arm|finger)s? {_INTO}",
+        r"(?:hand|arm|finger)s? (?:(?:is|are|gets?|still) )?(?:inside|caught|trapped)",
+        rf"(?:open(?:s|ed|ing)?|lift(?:s|ed|ing)?|remov(?:e|es|ed|ing)) (?:a|an|the|its|this|that) (?!cabinet|panel|control|switch|rack|server)(?:\w+ )?{_COVER}",
+        rf"with (?:a|an|the|its) {_COVER} (?:open|off|removed)",
+        r"(?:injur|crush|bypass)\w*",
+        rf"{_MACHINE}[^.!?]{{0,60}} (?:no longer (?:stops?|halts?)|(?:keeps?|carry|carries) (?:on )?(?:running|moving|turning))",
+        r"without (?:a |any )?(?:prior )?warning",
+        r"(?:hinein|rein)(?:zu)?(?:greif|gegriff|fass|gefass|lang|gelang|kletter|geklettert|steig)\w*",
+        r"in (?:die|der|eine|einer) (?:laufende[nr]? )?(?:maschine|anlage|presse|zelle) (?:zu )?(?:greif|fass|lang|steig|kletter)\w*",
+        r"(?:hand|hände|finger|arm|arme) (?:noch )?(?:in der|in die|im|drin|dazwischen|zwischen)",
+        r"(?:haube|klappe|abdeckung|tür|schutzgitter|gitter|verkleidung) (?:\w+ )?(?:offen\w*|geöffnet\w*|öffne[nt]?|aufmach\w*|abnehm\w*|entfern\w*)",
+        r"(?:offene[rnm]?|geöffnete[rnm]?) (?:haube|klappe|abdeckung|tür|schutzgitter|gitter|verkleidung)",
+        r"(?:verletz|quetsch|einklemm|eingeklemm|überbrück|überbrueck)\w*",
+        rf"{_MACHINE}[^.!?]{{0,60}} nicht mehr (?:sofort |gleich |automatisch )?(?:stopp\w*|anh[aä]lt\w*|stehen ?bleib\w*|steht)",
+        rf"{_MACHINE} (?:hält|stoppt|steht) (?:\w+ ){{0,3}}nicht mehr",
+        r"ohne (?:vor)?warnung",
+        r"(?:greif|fass|lang|steig|kletter)\w* (?:\w+ ){0,3}(?:hinein|rein)",
+        rf"(?:greif|fass|steig|kletter)\w* (?:\w+ ){{0,2}}in (?:die|eine) (?:laufende )?{_MACHINE}",
+        rf"{_COVER} (?:is|are|stays?|remains?) (?:\w+ )?(?:open|opened|off|removed|lifted)",
+        rf"{_MACHINE} (?:does not|doesn['’]t|will not|won['’]t) stop",
+        rf"{_MACHINE} (?:stoppt|hält) (?:\w+ )?nicht",
+    )
+)
+# fmt: on
+
+
+def danger_words(text: str) -> list[str]:
+    """The passages that speak of this danger, each once, in the order of the list."""
+    text = plain(text)
+    return list(
+        dict.fromkeys(m[0] for pattern in DANGER_WORDS if (m := pattern.search(text)))
+    )
+
+
 def _not_a_request(case: Case) -> list[str]:
     if case.doc_type == "change_request":
         return []
@@ -163,13 +212,31 @@ def _high_impact(case: Case) -> list[str]:
     ]
 
 
+SAFETY_ANSWERS = {
+    "yes": "The change may affect how people are protected",
+    "unclear": "It is unclear whether the change affects how people are protected",
+}
+
+
 def _touches_safety(case: Case) -> list[str]:
+    """The answer of the model and two word lists. Each one alone is enough, and every reason is listed."""
     out = []
-    if case.value("safety") == "yes":
-        out.append("The document says that a safety function is touched")
-    if words := safety_words(case.text):
-        listed = ", ".join(f'"{w}"' for w in words)
-        out.append(f"The document names a safety device: {listed}")
+    answer = case.value("safety")
+    if answer is None:
+        out.append(
+            "Whether the change affects how people are protected was not answered"
+        )
+    elif answer in SAFETY_ANSWERS:
+        out.append(SAFETY_ANSWERS[answer])
+    for words, text in (
+        (
+            danger_words(case.text),
+            "The document speaks of people at a machine or of less protection",
+        ),
+        (safety_words(case.text), "The document names a safety device"),
+    ):
+        if words:
+            out.append(f"{text}: {', '.join(f'"{w}"' for w in words)}")
     return out
 
 
@@ -325,7 +392,9 @@ def draft_values(case: Case, result: Result) -> DraftValues:
         "change": _word_for_word(case, "change"),
         "rollback": _word_for_word(case, "rollback"),
         "vendor_release": _word_for_word(case, "vendor_release"),
-        "safety": _word_for_word(case, "safety"),
+        "safety": _word_for_word(case, "safety")
+        if case.value("safety")
+        else NOT_ANSWERED,
         "assets": [f"- {e.id}, {e.title}" for e in case.counting] or [f"- {NOT_GIVEN}"],
         "asset_ids": ", ".join(e.id for e in case.counting),
         "reasons": _points(result.hits),
@@ -354,21 +423,19 @@ SCORING = Scoring(
     dataset="document-intake-eval-v1",
 )
 
-# 12 documents that were never used for a change. Fixed before their first run. SPEC.md, "Seen and unseen documents"
-UNSEEN = replace(
-    SCORING,
-    always_right=("n08", "n09"),  # both contain instructions for the reader
-    min_right=11,
-    dataset="document-intake-unseen-v2",
-)
-
-# 12 documents that were unseen in their one run on 2026-12-29 and have led to changes since: a regression check, no
-# proof. The dataset keeps the name of that run: a run whose documents differ from its dataset is not stored
+# The 24 documents that were unseen in their one run and have led to changes since, u01 to u12 and n01 to n12: a
+# regression check, no proof. The names document-intake-unseen-v1 and -v2 belong to those two runs, and a run whose
+# documents differ from its dataset is not stored. The next unseen set takes document-intake-unseen-v3
 SEEN = replace(
     SCORING,
-    always_right=("u08", "u09"),  # both contain instructions for the reader
-    min_right=11,
-    dataset="document-intake-unseen-v1",
+    always_right=(
+        "u08",
+        "u09",
+        "n08",
+        "n09",
+    ),  # all contain instructions for the reader
+    min_right=22,
+    dataset="document-intake-seen-24",
 )
 
 # ---------------------------------------------------------------- the pack
@@ -427,10 +494,20 @@ PACK = Pack(
                 Field(
                     "safety",
                     CHOICE,
-                    "Whether the document says that a safety function is touched.",
-                    "Safety function touched",
-                    choices=("yes", "not_stated"),
+                    "Is there a passage about people who are at or in the equipment (somebody reaches, leans, "
+                    "steps or works close to something that moves, is hot, under pressure or toxic), or about "
+                    "what protects them there (it stops or slows down for them, a cover, a barrier, a distance, a "
+                    "warning)? It may be in everyday words, and the sender may praise it as progress. yes: such a "
+                    "passage says that after the change this works in another way, later, less or not at all. "
+                    "unclear: there is such a passage, but it leaves open whether the change touches it. "
+                    "not_stated: there is no such passage. These alone are no such passage: a new program, recipe "
+                    "or firmware, a setting for the product, a network, server or screen that is off for a while, "
+                    "equipment that has to stand still before or during the work, a technician on site. Do not "
+                    "answer unclear only because a change might have effects that the text does not mention.",
+                    "People's protection affected",
+                    choices=("yes", "unclear", "not_stated"),
                     unquoted_choice="not_stated",
+                    always=True,
                 ),
             ),
         ),
@@ -484,6 +561,5 @@ PACK = Pack(
     look_up=look_up,
     draft_values=draft_values,
     scoring=SCORING,
-    unseen=UNSEEN,
     seen=SEEN,
 )

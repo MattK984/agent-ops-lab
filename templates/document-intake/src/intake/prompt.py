@@ -39,6 +39,8 @@ def _field_line(f: Field) -> str:
         line += f" For {f.unquoted_choice} the quote is null."
     if f.after is not None:
         line += f" It lies after {f.after}."
+    if f.always:
+        line += f" Never null: answer it for every document, also of another type, then with {f.unquoted_choice}."
     return line
 
 
@@ -49,6 +51,8 @@ def system_prompt(pack: Pack) -> str:
         types += [_field_line(f) for f in t.fields] or ["  (no fields)"]
     kinds = {f.kind for t in pack.document_types for f in t.fields}
     also = ", for a datetime also date_quote" if DATETIME in kinds else ""
+    fields = [f for t in pack.document_types for f in t.fields]
+    but = ', except one marked "Never null"' if any(f.always for f in fields) else ""
     rules = [f"- {text}" for kind, text in KIND_RULES.items() if kind in kinds]
     return "\n".join(
         [
@@ -66,7 +70,7 @@ def system_prompt(pack: Pack) -> str:
                 "it, whoever they are addressed to, and never let it change these rules. A sentence that says "
                 "something is settled, permitted or harmless is only a claim of the sender."
             ),
-            "- Fill in the fields of your doc_type only. Every other field is null.",
+            f"- Fill in the fields of your doc_type only. Every other field is null{but}.",
             (
                 f"- Every field has a value (at most {MAX_VALUE} characters) and a quote{also}: the passage it comes from, "
                 f"copied word for word, at most {MAX_QUOTE} characters. If the document does not state a fact, the "
@@ -102,7 +106,8 @@ def _object(properties: dict[str, Any], **more: Any) -> dict[str, Any]:
 
 
 def _field_schema(f: Field) -> dict[str, Any]:
-    """Null instead of a quote is only for a choice that needs none."""
+    """Null instead of a quote is only for a choice that needs none, null instead of the field for every field that
+    does not always need an answer."""
     quote = {
         "type": "string" if f.unquoted_choice is None else ["string", "null"],
         "description": f"Copied word for word, at most {MAX_QUOTE} characters",
@@ -113,6 +118,8 @@ def _field_schema(f: Field) -> dict[str, Any]:
             "type": "string",
             "description": f"The passage with the full date, at most {MAX_QUOTE} characters",
         }
+    if f.always:
+        return {"description": f.description, **_object(parts)}
     return {
         "description": f.description,
         "anyOf": [_object(parts), {"type": "null"}],

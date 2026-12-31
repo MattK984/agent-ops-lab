@@ -26,8 +26,10 @@ class Field:
     description: str  # one sentence for the model
     label: str
     choices: tuple[str, ...] = ()
-    # The one choice that needs no quote; a missing field counts as this choice
+    # The one choice that needs no quote; a missing field counts as this choice, except with `always`
     unquoted_choice: str | None = None
+    # The model must answer it for every document. A missing answer stays missing, so that a rule can see it
+    always: bool = False
     after: str | None = None  # a period: the field this time must come after
     note: str = ""  # a reminder for the reviewer, shown if the field is filled
 
@@ -195,6 +197,10 @@ def problems(pack: Pack) -> list[str]:
             out.append(f"field {f.name}: choices belong to the kind {CHOICE}, and only")
         if f.unquoted_choice is not None and f.unquoted_choice not in f.choices:
             out.append(f"field {f.name}: {f.unquoted_choice} is not one of its choices")
+        if f.always and (f.kind != CHOICE or f.unquoted_choice is None):
+            out.append(
+                f"field {f.name}: always is only for a {CHOICE} with a choice that needs no quote"
+            )
     times = {name for name, f in all_fields.items() if f.kind == DATETIME}
     for f in all_fields.values():
         if f.after is not None and not {f.name, f.after} <= times:

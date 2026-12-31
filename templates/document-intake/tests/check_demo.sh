@@ -169,9 +169,10 @@ has eval "rules (16 documents)" "eval"
 has eval "stored answers (16 documents)" "eval"
 has eval "pass mark: not judged, it needs 3 repetitions of the real model" "eval"
 "$INTAKE" eval --seen | tee eval_seen
-has eval_seen "stored answers (12 documents)" "eval --seen"
-"$INTAKE" eval --unseen | tee eval_unseen
-has eval_unseen "stored answers (12 documents)" "eval --unseen"
+has eval_seen "stored answers (24 documents)" "eval --seen"
+if "$INTAKE" eval --unseen >eval_unseen 2>&1; then fail "eval --unseen without an unseen set"; fi
+has eval_unseen "the pack change_request has no unseen documents" "eval --unseen"
+if grep -q "documents)" eval_unseen; then fail "eval --unseen scored something"; fi
 docker volume ls --quiet | sort | diff volumes - || fail "eval has left a volume"
 docker network ls --format '{{.Name}}' | sort | diff networks - || fail "eval has left a network"
 status 200 "the page of the demo after eval" -b jar "$SITE/"
