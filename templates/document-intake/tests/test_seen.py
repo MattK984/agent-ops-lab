@@ -1,9 +1,6 @@
 """The 24 documents that were unseen in their one run: `./intake.sh eval --seen`. The answers here are written by hand, so
 this checks the labels against the rules and says nothing about a model."""
 
-import shutil
-from dataclasses import replace
-
 import pytest
 import yaml
 from support import (
@@ -122,29 +119,19 @@ def test_the_program(environment, capsys):
 
 
 @pytest.mark.parametrize("more", [[], ["--model"], ["--model", "--record"]])
-@pytest.mark.parametrize("pack", [PACK, VISIT], ids=lambda p: p.name)
 def test_without_unseen_documents_the_program_stops_before_any_call(
-    pack, more, environment, monkeypatch, capsys
+    more, environment, monkeypatch, capsys
 ):
     def refuse(*args, **kwargs):
         raise AssertionError("a reader was made")
 
-    monkeypatch.setenv("INTAKE_PACK", str(pack.folder))
+    monkeypatch.setenv("INTAKE_PACK", str(VISIT.folder))
     monkeypatch.setenv("ANTHROPIC_API_KEY", "made-up")
     monkeypatch.setattr("intake.evaluate.ModelReader", refuse)
     with pytest.raises(SystemExit) as stop:
         main(["--unseen", *more])
-    assert stop.value.code == f"error: the pack {pack.name} has no unseen documents"
+    assert stop.value.code == "error: the pack plant_visit has no unseen documents"
     assert capsys.readouterr().out == ""
-
-
-def test_a_new_unseen_set_needs_no_change_of_the_engine(tmp_path):
-    """The option stays. Here the seen set stands in for documents that nobody has written yet."""
-    shutil.copytree(SEEN.folder, tmp_path / "unseen")
-    pack = replace(PACK, folder=tmp_path, unseen=PACK.seen)
-    out: list[str] = []
-    run(with_unseen_cases(pack), CLOCK, {}, say=out.append)
-    assert "stored answers (24 documents)" in out
 
 
 def test_a_pack_without_a_second_set():

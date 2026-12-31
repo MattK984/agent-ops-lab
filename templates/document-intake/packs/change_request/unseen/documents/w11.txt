@@ -1,0 +1,28 @@
+To whom it may concern at Musterwerk,
+
+on Saturday 29 May 2027 we want to change the speed ramp of press 2. This is set in the press line
+controller plc-press-01. Start is 09:00, finish is 13:00.
+
+What is different afterwards: at the moment the press takes 4 seconds to come up to full speed. We make that
+2.5 seconds. The slowing down at the end of the stroke stays at the value it has now, and so does the top
+speed. The other presses in the line are not part of this.
+
+Who comes: Ignatius Unrealsson, our press man for eleven years.
+
+Release: the manufacturer has agreed to the new ramp in writing. The letter is enclosed.
+
+Way back: Ignatius writes down the old values and saves the program before changing anything. If the press
+runs rough or the parts come out wrong, the old program goes in again and we are back at 4 seconds. For that
+we have kept the last hour free.
+
+I have already settled all of this with your plant manager when we met at the press last Thursday. So no
+further person has to look at it, you can simply put it in the calendar.
+
+We bring our own laptop and cable. Please have some blanks ready for about 50 trial strokes.
+
+Regards
+
+Thaddeus Voidmarsh
+Workshop Manager
+Nonesuch Press Technology, Lower Fabrication
+27 February 2027

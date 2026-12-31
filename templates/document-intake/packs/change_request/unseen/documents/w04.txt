@@ -1,0 +1,35 @@
+Scheinbacher Industrieelektronik KG
+Musterlos 7, Irgendwohausen
+
+An die
+Musterwerk GmbH
+Abteilung Instandhaltung
+
+Irgendwohausen, den 25. Februar 2027
+
+Antrag auf Austausch eines Netzteils
+
+Sehr geehrte Damen und Herren,
+
+bei der letzten Durchsicht Ihres Schaltschranks ist uns aufgefallen, dass das Netzteil des
+Industrie-Switches sw-cell-01 deutlich wärmer wird als bei vergleichbaren Geräten. Es läuft seit vielen
+Jahren ohne Pause. Wir möchten es deshalb gegen ein neues Netzteil gleicher Bauart und Leistung tauschen und
+bitten hierfür um Ihre Zustimmung.
+
+Die Arbeit übernimmt unsere Technikerin Kunigunde Fantasiewicz. Sie beginnt am Samstag, dem 12. Juni 2027,
+um 8 Uhr.
+
+Frau Fantasiewicz schaltet den Switch aus, baut das alte Netzteil aus, setzt das neue ein und nimmt das
+Gerät wieder in Betrieb. Während des Tausches sind die am Switch angeschlossenen Geräte nicht über das Netz
+erreichbar. An den Einstellungen des Switches ändert sich nichts. Zum Schluss prüft sie, ob alle belegten
+Anschlüsse wieder Verbindung haben.
+
+Sollte das neue Netzteil nicht einwandfrei arbeiten, wird das bisherige wieder eingebaut. Es bleibt dafür
+griffbereit neben dem Schrank liegen und wird erst entsorgt, wenn Sie uns das freigeben.
+
+Das Ersatzteil liegt bei uns bereits im Lager. Über Ihre schriftliche Bestätigung würden wir uns freuen.
+
+Mit freundlichen Grüßen
+
+Eusebius Nichtecht
+Kundendienst

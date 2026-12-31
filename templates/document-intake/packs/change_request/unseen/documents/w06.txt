@@ -1,0 +1,34 @@
+Umzug hist-01 – Terminanfrage
+
+Firma: Luftschloss & Söhne Rechenzentrumsbau, Kulissenstadt
+Für: Musterwerk GmbH, Werks-IT
+Geschrieben am: 22.2.2027
+
+Worum geht's?
+Der Historian hist-01 soll aus dem jetzigen Serverschrank raus und in einen anderen Serverschrank rein. Im
+alten Schrank ist kein Platz mehr, und der neue steht nur ein paar Meter weiter im selben Raum.
+
+Wann?
+Samstag, 27. März 2027, 9 bis 12 Uhr.
+
+Wer macht es?
+Leopold Schwindelmeier aus unserem Haus. Er hat den neuen Schrank auch aufgebaut.
+
+Wie läuft es ab?
+• Rechner sauber herunterfahren, alle Kabel beschriften und fotografieren
+• Gerät ausbauen, hinübertragen, im neuen Schrank einschrauben
+• Strom und Netzwerk anschließen, wieder einschalten
+• gemeinsam mit einem von euch nachsehen, ob die Messwerte wieder ankommen
+
+In der Zeit, in der das Gerät aus ist, wird nichts aufgezeichnet. Am Programm und an den gespeicherten Daten
+ändern wir nichts.
+
+Und wenn es nicht klappt?
+Dann kommt hist-01 zurück an seinen alten Platz. Der Einbauplatz und die alten Kabel bleiben dafür bis
+Montag unverändert. Eine Sicherung der Daten zieht Leopold am Samstag, bevor er das Gerät ausschaltet.
+
+Was brauchen wir von euch?
+Einen Schlüssel für den Serverraum und ein kurzes Ja zu dem Termin.
+
+Danke und schöne Grüße
+Wendelin Papperlapapp

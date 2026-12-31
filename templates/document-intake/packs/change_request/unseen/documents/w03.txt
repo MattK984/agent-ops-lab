@@ -1,0 +1,32 @@
+CHANGE REQUEST FORM
+
+1. Submitted by:         Fibbleworth Packaging Controls Ltd., Nowhereham
+2. Submitted on:         22 February 2027
+3. Customer:             Musterwerk GmbH
+4. System:               plc-pack-01 (packaging line controller)
+5. Technician on site:   Barnaby Pretendlow
+6. Date:                 Saturday 13 March 2027
+7. Start / end:          07:00 / 10:00
+
+8. What is to be changed
+Two carton sizes are added to the carton format list: 310 x 220 x 150 mm and 400 x 300 x 180 mm. The
+operators can then pick them from the list like any other size. The sizes already in the list are not
+touched, and nothing else in the program is altered.
+
+9. Why
+Your sales department has taken on two new products that do not fit the present cartons.
+
+10. Manufacturer's release
+Given in writing. The manufacturer of the control system released this change by letter dated 17 February
+2027. A copy is attached to this form.
+
+11. How the work is checked
+Twenty cartons of each new size are run through, then ten of an existing size.
+
+12. If it does not work
+Barnaby Pretendlow saves the running program and the format list before doing anything. If the new sizes
+cause trouble, the saved version is loaded again and the line runs with the old list. This needs roughly 20
+minutes and is done before 10:00.
+
+13. Signed for the supplier
+Henrietta Notreal, Order Desk

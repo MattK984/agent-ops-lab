@@ -1,0 +1,28 @@
+Subject: scada-01, new operating screens, 17 April
+
+Hi all,
+
+Quick one from us at Makebelieve Automation. The new version of the operating screens is finished on our
+side and we'd like to put it on your SCADA server scada-01.
+
+The plan:
+
+- When: Saturday 17 April 2027, 08:00 to 12:00
+- Who: Tamsin Imaginero, who also drew most of the new screens
+- What: the present operating screens are swapped for the new version. Bigger buttons, the tank overview on
+  one page instead of three, and the trend pictures you asked for in autumn
+- What stays: the recipes, the user logins and the alarm list are all left as they are
+
+One thing is still open. We're waiting for the manufacturer's release for this version. They have told us it
+is on its way, but as of today it hasn't arrived. I'll forward it as soon as I have it in my hands.
+
+And if the new screens misbehave: Tamsin takes a full copy of the current ones first thing at 08:00. Putting
+that copy back takes around half an hour, and then your operators see exactly what they saw on Friday.
+Tamsin will decide by 11:00 at the latest whether we keep the new version or go back.
+
+Could somebody tell me whether that Saturday works for you, and who will open the control room for Tamsin?
+
+Cheers,
+Rufus Hypotheticus
+Makebelieve Automation, Phantomwick
+26 February 2027
