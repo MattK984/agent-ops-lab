@@ -53,3 +53,14 @@ No new service, table, role or login. The change is in the engine, the pack and 
   that stay by hand | **Trade-off:** none; a new recording removes them without a change of code, as C7 wants (2026-12-31)
 - **`eval` without a model shows the judgement as well** | **Alternative:** only with `--model` | **Trade-off:** a few more lines, but the
   recorded answers can be looked at without a key (2026-12-31)
+
+## Umsetzung
+
+Built as planned. Details that came up on the way:
+
+- The reader of times is `src/intake/phrases.py`; `src/intake/forms.py` holds what it shares with `dates.py`. On 60,000 made-up texts
+  without time words, old and new code found exactly the same times.
+- `nine am` and `in the afternoon at four` are read as well. They follow from "hours as digits or words" and from `nachmittags um vier`.
+- `quarter to 12 pm` is not read: it can mean a quarter to noon and a quarter to midnight.
+- `8 Uhr bis 4 Uhr nachmittags` without "von" reads nothing, as G1 says for digits without such a word.
+- The five hand-written answers of the demo keep the facts of the recorded ones, word for word.
