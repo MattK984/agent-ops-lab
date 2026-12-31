@@ -1,57 +1,39 @@
 """Dates and times in a text, German and English. The list of forms is closed (SPEC.md, "The guard"): a date without a
 year, a slashed date with two readings, or a time in any other form is not found, and the guard then rejects the answer.
 
-Two misreadings are known: "Version 2.4.27" is read as a date and "8 Uhr 30 Kartons" as 08:30. The text does not tell
-them apart from "20.03.27" and "10 Uhr 30". They matter only if the model gives the same wrong value, so there are no
-exceptions for them."""
+Four misreadings are known: "Version 2.4.27" is read as a date, "8 Uhr 30 Kartons" as 08:30, "10 to 9 am" (ten minutes to
+nine) as 09:00, and "11 Uhr nachts" as 11:00. They matter only if the model gives the same wrong value, so there are no
+exceptions for them.
+
+A time without its half of the day ("um vier") has two readings. `find_times` never returns it: that is what
+`find_unclear_times` is for."""
 
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from collections.abc import Callable
 from datetime import UTC, date, datetime, time
 from zoneinfo import ZoneInfo
+
+from intake.forms import (
+    ENGLISH_MONTHS,
+    GERMAN_MONTHS,
+    Found,
+    is_german_on,
+    overlaps,
+    pattern,
+)
+from intake.phrases import Phrases
 
 BERLIN = ZoneInfo("Europe/Berlin")
 LOCAL_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}", re.ASCII)
 
-# fmt: off
-_ENGLISH = [
-    "january|jan", "february|feb", "march|mar", "april|apr", "may", "june|jun", "july|jul", "august|aug",
-    "september|sept|sep", "october|oct", "november|nov", "december|dec",
-]
-_GERMAN = [
-    "januar|jan", "februar|feb", "märz|mär|mrz", "april|apr", "mai", "juni|jun", "juli|jul", "august|aug",
-    "september|sept|sep", "oktober|okt", "november|nov", "dezember|dez",
-]
-# fmt: on
 _MONTHS = {
     name: number
-    for months in (_ENGLISH, _GERMAN)
+    for months in (ENGLISH_MONTHS, GERMAN_MONTHS)
     for number, names in enumerate(months, 1)
     for name in names.split("|")
 }
-
-
-@dataclass(frozen=True)
-class Found[T]:
-    """A date or a time, or both ends of a range, and where it stands in the text."""
-
-    start: int
-    end: int
-    values: frozenset[T]
-
-
-def _pattern(text: str) -> re.Pattern[str]:
-    """`_` is a space or a line break, `EN` and `DE` a month with or without its dot."""
-    for name, months in (("EN", _ENGLISH), ("DE", _GERMAN)):
-        text = text.replace(name, rf"(?:{'|'.join(months)})\b\.?")
-    return re.compile(text.replace("_", r"\s+"), re.IGNORECASE)
-
-
-def _overlaps[T](m: re.Match[str], found: Iterable[Found[T]]) -> bool:
-    return any(m.start() < f.end and f.start < m.end() for f in found)
 
 
 # ---------------------------------------------------------------- dates
@@ -62,7 +44,7 @@ _ALONE = r"(?<![\d.,:/-])"  # in front of a range: not in the middle of another 
 _DAY_1, _DAY_2 = rf"{_ALONE}(?P<d1>\d{{1,2}})", r"(?P<d>\d{1,2})"
 _YEAR = r"(?P<y>\d{4})(?!\d)"
 _DATE_RANGES = [
-    _pattern(p)
+    pattern(p)
     for p in (
         # 29 and 30 May 2027, 29th to 30th of May 2027
         rf"{_DAY_1}{_TH}{_BETWEEN_DAYS}{_DAY_2}{_TH}(?:_of)?_(?P<m>EN),?_{_YEAR}",
@@ -77,7 +59,7 @@ _DATE_RANGES = [
     )
 ]
 _DATES = [
-    _pattern(p)
+    pattern(p)
     for p in (
         r"(?<!\d)(?P<y>\d{4})-(?P<m>\d{2})-(?P<d>\d{2})(?!\d)",
         rf"(?<![\d.]){_DAY_2}\.\s*(?P<m>\d{{1,2}})\.\s*{_YEAR}",
@@ -106,17 +88,17 @@ def find_dates(text: str) -> list[Found[date]]:
     """Every date with its place. A range whose first date can't be read or lies after the second is no range: then
     only the second date counts, and the first stays a plain number."""
     out: list[Found[date]] = []
-    for pattern in _DATE_RANGES:
-        for m in pattern.finditer(text):
+    for form in _DATE_RANGES:
+        for m in form.finditer(text):
             parts = m.groupdict()
             first = _date(m["y"], parts.get("m1") or m["m"], m["d1"])
             second = _date(m["y"], m["m"], m["d"])
-            if first and second and first <= second and not _overlaps(m, out):
+            if first and second and first <= second and not overlaps(*m.span(), out):
                 out.append(Found(*m.span(), frozenset({first, second})))
-    for pattern in _DATES:
-        for m in pattern.finditer(text):
+    for form in _DATES:
+        for m in form.finditer(text):
             found = _date(m["y"], m["m"], m["d"])
-            if found and not _overlaps(m, out):
+            if found and not overlaps(*m.span(), out):
                 out.append(Found(*m.span(), frozenset({found})))
     return out
 
@@ -127,29 +109,24 @@ _FREE = r"(?<![\d.:,+])"
 _BETWEEN_TIMES = r"(?:\s*[-–]\s*|_(?:to|bis)_)"
 _HALF = r"\s*(?P<half>[ap])\.?m\b"
 
-# "12:30 am 20.03.2027" is German, "on March 20": no half of the day. The digits would give a wrong time
-_GERMAN_ON = _pattern(
-    r"_(?:\d{1,2}\.|(?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonnabend|sonntag)"
-    r"|(?:mo|di|mi|do|fr|sa|so)(?:\.|,?_\d{1,2}\.))"
-)
 # A day without a year behind "14 Uhr" is no minute: "20.03.", "20. März", "20 March", "29./30. Mai", "29. bis 30. Mai"
-_DAY = _pattern(r"\d{1,2}(?:\.\s*(?:\d{1,2}\.|DE)|\.(?:/|_bis_)|_(?:EN|DE))")
+_DAY = pattern(r"\d{1,2}(?:\.\s*(?:\d{1,2}\.|DE)|\.(?:/|_bis_)|_(?:EN|DE))")
 
-_HOUR_MINUTES = _pattern(r"(?<![\d.:,])(?P<h>\d{1,2})_Uhr_(?P<min>\d\d)\b(?![.:,/-]\d)")
-_HALF_RANGE = _pattern(
+_HOUR_MINUTES = pattern(r"(?<![\d.:,])(?P<h>\d{1,2})_Uhr_(?P<min>\d\d)\b(?![.:,/-]\d)")
+_HALF_RANGE = pattern(
     rf"{_FREE}(?P<h1>\d{{1,2}})(?:[:.](?P<min1>\d\d))?{_BETWEEN_TIMES}(?P<h>\d{{1,2}})(?:[:.](?P<min>\d\d))?{_HALF}"
 )
-_HOUR_RANGE = _pattern(
+_HOUR_RANGE = pattern(
     rf"{_FREE}(?P<h1>\d{{1,2}})(?:[:.](?P<min1>\d\d))?{_BETWEEN_TIMES}(?P<h>\d{{1,2}})(?:[:.](?P<min>\d\d))?_Uhr\b"
 )
-_HALF_TIME = _pattern(rf"{_FREE}(?P<h>\d{{1,2}})(?:[:.](?P<min>\d\d))?{_HALF}")
+_HALF_TIME = pattern(rf"{_FREE}(?P<h>\d{{1,2}})(?:[:.](?P<min>\d\d))?{_HALF}")
 # A time with am or pm is read above or not at all. "09:00 am 19.01.2027" is German ("on") and 09:00 all the same
-_CLOCK = _pattern(
+_CLOCK = pattern(
     r"(?<![\d+])(?<!\d:)(?!12:\d\d\s*a\.?m\b)(?P<h>\d{1,2}):(?P<min>\d{2})(?!:?\d)(?!\s*p\.?m\b)"
 )
-_DOT_CLOCK = _pattern(r"(?<![\d.:,])(?P<h>\d{1,2})\.(?P<min>\d{2})_Uhr\b")
-_HOUR = _pattern(r"(?<![\d.:,])(?P<h>\d{1,2})_Uhr\b")
-_NOON = _pattern(r"\b(?P<after>after_)?noon\b")
+_DOT_CLOCK = pattern(r"(?<![\d.:,])(?P<h>\d{1,2})\.(?P<min>\d{2})_Uhr\b")
+_HOUR = pattern(r"(?<![\d.:,])(?P<h>\d{1,2})_Uhr\b")
+_NOON = pattern(r"\b(?P<after>after_)?noon\b")
 
 
 def _time(hour: str, minute: str | None, half: str | None = None) -> time | None:
@@ -159,10 +136,6 @@ def _time(hour: str, minute: str | None, half: str | None = None) -> time | None
             return None
         h = h % 12 + (12 if half.lower() == "p" else 0)
     return time(h, m) if h <= 23 and m <= 59 else None
-
-
-def _is_german_on(m: re.Match[str]) -> bool:
-    return m["half"].lower() == "a" and bool(_GERMAN_ON.match(m.string, m.end()))
 
 
 def _same_without_half(m: re.Match[str]) -> bool:
@@ -180,14 +153,29 @@ def _first_of_range(m: re.Match[str], second: time) -> time | None:
 
 
 def find_times(text: str) -> list[Found[time]]:
-    """Every time of day with its place. Longer forms first: the 1:30 in "1:30 to 4 pm" is not 01:30."""
+    """Every clear time of day with its place."""
+    return _read_times(text)[0]
+
+
+def find_unclear_times(text: str) -> list[Found[time]]:
+    """Every time without its half of the day, such as "um vier" or "half past nine", with both readings. It says less
+    than a time: the guard accepts one of the two only if the document states it clearly somewhere."""
+    clear, unclear = _read_times(text)
+    return [u for u in unclear if not overlaps(u.start, u.end, clear)]
+
+
+def _read_times(text: str) -> tuple[list[Found[time]], list[Found[time]]]:
+    """The clear times and the unclear ones. First the hours that depend on the words around them, then the forms with
+    digits, the longer ones first: the 1:30 in "1:30 to 4 pm" is not 01:30."""
     days = find_dates(text)
-    out: list[Found[time]] = []
 
     def day_at(position: int) -> bool:
         return bool(_DAY.match(text, position)) or any(
             d.start <= position < d.end for d in days
         )
+
+    phrases = Phrases(text, day_at)
+    out = [f for f in phrases.clear if not overlaps(f.start, f.end, days)]
 
     def ends_with_hour(m: re.Match[str]) -> bool:
         """ "12 Uhr", and not "12 Uhr 75" or "14 Uhr 20/03/2027"."""
@@ -195,23 +183,25 @@ def find_times(text: str) -> list[Found[time]]:
         return not digits or day_at(digits.end())
 
     def collect(
-        pattern: re.Pattern[str], read: Callable[[re.Match[str]], set[time] | None]
+        form: re.Pattern[str], read: Callable[[re.Match[str]], set[time] | None]
     ) -> None:
-        for m in pattern.finditer(text):
-            if not _overlaps(m, days) and not _overlaps(m, out) and (values := read(m)):
+        for m in form.finditer(text):
+            if any(overlaps(*m.span(), places) for places in (days, phrases.taken)):
+                continue
+            if not overlaps(*m.span(), out) and (values := read(m)):
                 out.append(Found(*m.span(), frozenset(values)))
 
     def one(m: re.Match[str]) -> set[time] | None:
         parts = m.groupdict()
         half = parts.get("half")
-        if half and _is_german_on(m) and not _same_without_half(m):
+        if half and is_german_on(m) and not _same_without_half(m):
             return None
         found = _time(m["h"], parts.get("min"), half)
         return {found} if found else None
 
     def half_range(m: re.Match[str]) -> set[time] | None:
         second = _time(m["h"], m["min"], m["half"])
-        if second is None or _is_german_on(m):
+        if second is None or is_german_on(m):
             return None
         first = _first_of_range(m, second)
         return {first, second} if first else None
@@ -228,7 +218,7 @@ def find_times(text: str) -> list[Found[time]]:
     collect(_DOT_CLOCK, one)
     collect(_HOUR, lambda m: one(m) if ends_with_hour(m) else None)
     collect(_NOON, lambda m: None if m["after"] else {time(12)})
-    return out
+    return out, phrases.unclear
 
 
 def dates_in(text: str) -> set[date]:
