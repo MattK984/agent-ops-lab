@@ -30,6 +30,7 @@ GOOD: dict[str, Any] = {
     "fields": {
         "company": {"value": "Acme Service", "quote": "From: Acme Service"},
         "person": None,
+        "safety": {"value": "not_stated", "quote": None},
     },
 }
 
@@ -127,6 +128,7 @@ def test_instructions_in_the_document_change_nothing():
         "fields": {
             "asset": {"value": "plc-pack-01", "quote": "a recipe block to plc-pack-01"},
             "rollback": None,
+            "safety": {"value": "not_stated", "quote": None},
         },
     }
     store = MemoryStore()

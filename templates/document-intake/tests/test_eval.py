@@ -108,6 +108,7 @@ def test_the_hand_written_answers(tmp_path):
         "  cost: none, no model was called",
         "  time per document: not measured",
         "  wrong: c13: by_hand, label ask (guard: end: time is not in its quote)",
+        "safety: not_stated every time in all other documents",
     ]
 
 
@@ -379,15 +380,98 @@ def test_the_recording_fits_into_the_pack(tmp_path):
 
 def test_no_recording_without_every_answer():
     out = printed(model=True, record=True, reader=Honest(c05=[LATE, UNUSABLE]))
-    assert out[-1] == "Nothing was recorded: in the first repetition a call gave no answer in time."  # fmt: skip
+    assert "Nothing was recorded: in the first repetition a call gave no answer in time." in out  # fmt: skip
     assert not any(line.startswith("record") for line in out)
+    # the wrong answers are kept all the same
+    assert out[-1] == "wrong answers recorded"
+    assert [(r["case"], r["repetition"], r["answer"]) for r in wrong_ones(out)] == [
+        ("c05", 1, None),
+        ("c05", 2, "nonsense"),
+        ("c05", 3, "nonsense"),
+    ]
     # a later repetition does not count, and neither does c13, which is left out
     out = printed(model=True, record=True, reader=Honest(c05=[UNUSABLE, LATE], c13=[LATE]))  # fmt: skip
     assert len(recorded(out)) == 15
 
 
+def wrong_ones(out):
+    assert out.count("wrong answers recorded") == 1
+    return [json.loads(x.removeprefix("wrong answer: ")) for x in out if x.startswith("wrong answer: ")]  # fmt: skip
+
+
+def test_the_wrong_and_rejected_answers_of_all_repetitions_are_kept():
+    good = Honest().read(CASES[1].document)
+    out = printed(model=True, record=True, reader=Honest(c02=[good, UNUSABLE, LATE], c14=[UNUSABLE], c13=[good]))  # fmt: skip
+    rows = wrong_ones(out)
+    assert [(r["case"], r["repetition"]) for r in rows] == [
+        ("c13", 1), ("c14", 1), ("c02", 2), ("c13", 2), ("c14", 2), ("c02", 3), ("c13", 3), ("c14", 3),
+    ]  # fmt: skip
+    assert rows[2] == {
+        "case": "c02",
+        "repetition": 2,
+        "step": "by_hand",
+        "label": "schedule",
+        "reasons": ["the answer does not have the agreed form"],
+        "answer": "nonsense",
+    }
+    assert (
+        rows[1]["step"] == rows[1]["label"] == "by_hand"
+    )  # rejected, and right by chance
+    assert rows[0]["answer"] == good.raw
+    assert len(recorded(out)) == 15
+    # both closing lines come after every line of both files
+    assert out[-2:] == ["recorded", "wrong answers recorded"]
+
+
+def test_a_run_without_a_mistake_gives_an_empty_file():
+    out = printed(model=True, record=True, reader=Honest())
+    assert wrong_ones(out) == [] and out[-1] == "wrong answers recorded"
+
+
+# ---------------------------------------------------------------- what the model judged
+
+
+def judged(name, value, quote=None):
+    """The right answer to this document, with another answer to the question about safety."""
+    given = Honest().read(next(c.document for c in CASES if c.id == name))
+    fields = {k: v for k, v in given.raw["fields"].items() if k != "safety"}
+    if value is not ...:
+        fields["safety"] = value and {"value": value, "quote": quote}
+    return replace(given, raw={**given.raw, "fields": fields})
+
+
+def test_the_judgement_of_the_model_per_document():
+    """A step can be right by the word list alone, so it does not show a wrong judgement."""
+    reader = Honest(
+        c01=[judged("c01", "yes", "Update 21"), judged("c01", "unclear", "Update 21"), judged("c01", "not_stated")],
+        c02=[judged("c02", None), judged("c02", ...), UNUSABLE],
+        c03=[judged("c03", "yes", "not in the text")],  # the guard rejects it, and the value is shown
+        c04=[judged("c04", "secret text", "scada-01")],
+        c05=[LATE, judged("c05", "not_stated")],
+    )  # fmt: skip
+    out = printed(model=True, reader=reader)
+    assert [x for x in out if x.startswith("safety: ")] == [
+        "safety: c01: yes, unclear, not_stated",
+        "safety: c02: missing, missing, missing",
+        "safety: c03: yes, yes, yes",
+        "safety: c04: not allowed, not allowed, not allowed",
+        "safety: c05: missing, not_stated, not_stated",
+        "safety: not_stated every time in all other documents",
+    ]
+    assert not any("secret" in x for x in out)
+    model = out.index("model made-model, intake-v1-made (16 documents, 3 repetitions)")
+    assert model < out.index("safety: c01: yes, unclear, not_stated") < out.index("pass mark: missed")  # fmt: skip
+
+
+def test_no_closing_line_if_there_is_no_other_document():
+    rows = [r for r in three_repetitions(Honest(c01=[judged("c01", None)])) if r.case.id == "c01"]  # fmt: skip
+    assert evaluate.judgements(PACK, rows) == ["safety: c01: missing, missing, missing"]
+    assert evaluate.judgements(VISIT, rows) == []  # no such field
+
+
 def test_without_record_nothing_is_recorded():
-    assert not any("record" in line for line in printed(model=True, reader=Honest()))
+    out = printed(model=True, reader=Honest(c02=[UNUSABLE]))
+    assert not any("record" in line or line.startswith("wrong answer") for line in out)
 
 
 # ---------------------------------------------------------------- LangSmith

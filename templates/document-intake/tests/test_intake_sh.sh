@@ -51,7 +51,10 @@ case "$*" in
       echo 'record: {"answer": "a \n b  c\\"}'
       [[ -z "${CUT:-}" ]] || { echo "error: it stopped" >&2; exit 1; }
       echo 'record: {"answer": "ü"}'
-      echo recorded
+      [[ -n "${NO_WRONG:-}" ]] || echo 'wrong answer: {"case": "c\n1  x\\"}'
+      [[ -n "${NOT_RECORDED:-}" ]] || echo recorded
+      [[ -z "${CUT_LATE:-}" ]] || { echo "error: it stopped late" >&2; exit 1; }
+      echo "wrong answers recorded"
     fi
     echo "the last line"
     ;;
@@ -289,6 +292,8 @@ done
 # ---------------------------------------------------------------- eval
 
 RECORDING="$STATE/recorded-answers.jsonl"
+WRONG="$STATE/wrong-answers.jsonl"
+no_file() { [[ ! -e "$RECORDING" && ! -e "$RECORDING.new" && ! -e "$WRONG" && ! -e "$WRONG.new" ]]; }
 run eval
 check "eval" '[[ $rc -eq 0 && "$out" == *"rules (16 documents)"*"the last line" ]] && called "-T eval python -m intake.evaluate"'
 check "eval gets no key" '! grep -qE "ANTHROPIC|LANGSMITH" "$FAKE.env"'
@@ -298,17 +303,30 @@ check "--record needs --model" '[[ $rc -eq 2 && "$out" == "--record needs --mode
 run eval --model
 check "eval --model" '[[ $rc -eq 0 && ! -e "$RECORDING" ]] && called "-T eval-model python -m intake.evaluate --model" && grep -qF "ANTHROPIC_API_KEY=key-" "$FAKE.env" && ! grep -q "shell\|REVIEWER_NAME=Kim" <(grep -v REVIEWER_NAME "$FAKE.env") && ! grep -qF "key-" "$FAKE.calls"'
 CUT=yes run eval --model --record
-check "a recording that is cut off leaves no file" '[[ $rc -eq 1 && "$out" == *"Failed: scoring the examples. it stopped" && ! -e "$RECORDING" && ! -e "$RECORDING.new" ]]'
+check "a recording that is cut off leaves no file" '[[ $rc -eq 1 && "$out" == *"Failed: scoring the examples. it stopped" ]] && no_file'
+CUT_LATE=yes run eval --model --record
+check "neither file is written if the run stops between the two closing lines" '[[ $rc -eq 1 && "$out" == *"it stopped late" ]] && no_file'
+NOT_RECORDED=yes run eval --model --record
+check "the wrong answers are kept without a recording" '[[ $rc -eq 0 && ! -e "$RECORDING" && ! -e "$RECORDING.new" && -s "$WRONG" && "$out" == *"are in $WRONG."* && "$out" != *"$RECORDING"* ]]'
+run eval --model --record
+check "an existing file of wrong answers stops the run before anything is sent" '[[ $rc -eq 1 && "$out" == "There is a file of wrong answers already"*"$WRONG"* && ! -e "$FAKE.calls" && ! -e "$RECORDING" ]]'
+rm "$WRONG"
+NO_WRONG=yes run eval --model --record
+check "no wrong answer gives an empty file" '[[ $rc -eq 0 && -e "$WRONG" && ! -s "$WRONG" && -s "$RECORDING" ]]'
+rm "$WRONG" "$RECORDING"
 run eval --model --record
 check "the recording is written line by line as it came" '[[ $rc -eq 0 && "$(cat "$RECORDING")" == "$(printf "%s\n" "{\"answer\": \"a \\n b  c\\\\\"}" "{\"answer\": \"ü\"}")" && ! -e "$RECORDING.new" ]]'
+check "the wrong answers are written as they came" '[[ "$(cat "$WRONG")" == "{\"case\": \"c\\n1  x\\\\\"}" && ! -e "$WRONG.new" ]]'
+check "the wrong answers are for this user only" '[[ "$(ls -l "$WRONG" | cut -c1-10)" == "-rw-------" ]]'
 check "the recording is for this user only" '[[ "$(ls -l "$RECORDING" | cut -c1-10)" == "-rw-------" ]]'
-check "the output names the file, not its lines" '[[ "$out" == *"are in $RECORDING."*"the last line" && "$out" != *"record: "* ]]'
+check "the output names the file, not its lines" '[[ "$out" == *"are in $RECORDING."*"the last line" && "$out" == *"are in $WRONG."* && "$out" != *"record: "* && "$out" != *"wrong answer: "* ]] && ! printf "%s\n" "$out" | grep -qxE "(wrong answers )?recorded"'
 kept="$(cat "$RECORDING")"
 run eval --model --record
 check "a recording is never replaced" '[[ $rc -eq 1 && "$out" == "There is a recording already"* && ! -e "$FAKE.calls" && "$kept" == "$(cat "$RECORDING")" ]]'
 
 for set in seen unseen; do
   OTHER="$STATE/recorded-answers-$set.jsonl"
+  OTHER_WRONG="$STATE/wrong-answers-$set.jsonl"
   run eval --$set
   check "eval --$set" '[[ $rc -eq 0 && ! -e "$OTHER" ]] && called "-T eval python -m intake.evaluate --$set" && ! grep -qE "ANTHROPIC|LANGSMITH" "$FAKE.env"'
   run eval --$set --model
@@ -316,9 +334,12 @@ for set in seen unseen; do
   run eval --$set --record
   check "eval --$set --record needs --model" '[[ $rc -eq 2 && "$out" == "--record needs --model"* && ! -e "$FAKE.calls" ]]'
   run eval --model --record --$set
-  check "eval --$set has a recording of its own" '[[ $rc -eq 0 && "$out" == *"are in $OTHER."* && -s "$OTHER" && "$kept" == "$(cat "$RECORDING")" ]] && called "-T eval-model python -m intake.evaluate --$set --model --record" && grep -qF "ANTHROPIC_API_KEY=key-" "$FAKE.env"'
+  check "eval --$set has files of its own" '[[ $rc -eq 0 && "$out" == *"are in $OTHER."*"are in $OTHER_WRONG."* && -s "$OTHER" && -s "$OTHER_WRONG" && "$kept" == "$(cat "$RECORDING")" ]] && called "-T eval-model python -m intake.evaluate --$set --model --record" && grep -qF "ANTHROPIC_API_KEY=key-" "$FAKE.env"'
   run eval --$set --model --record
   check "the recording of --$set is never replaced either" '[[ $rc -eq 1 && "$out" == "There is a recording already"*"$OTHER"* && ! -e "$FAKE.calls" ]]'
+  rm "$OTHER"
+  run eval --$set --model --record
+  check "the wrong answers of --$set are never replaced either" '[[ $rc -eq 1 && "$out" == "There is a file of wrong answers already"*"$OTHER_WRONG"* && ! -e "$FAKE.calls" ]]'
 done
 mv "$T/a path/intake/.env" "$T/env"
 run eval --seen --model

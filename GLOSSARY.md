@@ -276,6 +276,10 @@ _Avoid_: test and production, live (nothing of the template runs on the server)
 The four conditions that the eval of the real model has to meet, fixed before the first run. Stored answers can't pass or miss it.
 _Avoid_: target, benchmark
 
+**Unclear time**:
+A time without its half of the day, such as "um vier". It has two readings and counts only if the document states clearly which one is meant.
+_Avoid_: ambiguous time (that is the hour that exists twice when the clock is put back)
+
 **Completed document**:
 A document with a decision of the reviewer: approved, rejected or taken over. The cost of all model calls is divided by their number.
 _Avoid_: processed document (that only means it was read)

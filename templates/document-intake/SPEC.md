@@ -2,8 +2,8 @@
 
 **State:** agreed on 2026-12-26. Version 0.1 is built ([README](README.md)): the demo with 16 documents, real use with the model, `report` and `eval`. **The first
 eval of the real model on 2026-12-27 missed the pass mark** with 13.0 of 16. After a fix, the second one passed with 16.0 of 16 on the same documents. **On 12 unseen documents it missed again** on
-2026-12-29, with 8.0 of 12, and after more changes 12 new unseen ones missed it with 9.7 of 12 ([results](README.md#results)). The stored answers of the demo are those of the first repetition of
-the second eval.
+2026-12-29, with 8.0 of 12, and after more changes 12 new unseen ones missed it with 9.7 of 12 ([results](README.md#results)). Ten of the 16 stored answers of the demo are those of the
+first repetition of the second eval, six are written by hand. Since 2026-12-31 two checks look for danger in everyday words; nobody has measured them on unseen documents yet.
 
 A plant receives documents that ask for something: a supplier wants to update a controller, a partner needs access, a vendor sends a
 form. This template turns such a document into one checked proposal, and a named person decides. You get a working example
@@ -97,10 +97,10 @@ intake → read → guard → facts → rules → draft → store        then th
    content and is never processed twice. A refused file is stored with its reason and shown on the page.
 2. **Read.** One model call with structured output: document type, one-sentence summary, and for each field a value with **the passage it comes
    from, word for word**; for a time, one passage with the time of day and one with the full date. Prompt and answer format are built from the pack. The provider enforces the
-   format (`strict`) if it has at most 16 parts with more than one type; the example has 10. A larger pack works without that. The guard trusts neither. The model gets the text as untrusted data and nothing else, not even the file name.
+   format (`strict`) if it has at most 16 parts with more than one type; the example has 9. A larger pack works without that. The guard trusts neither. The model gets the text as untrusted data and nothing else, not even the file name.
 3. **Guard.** Code checks the answer and rejects it as a whole if one check fails. A rejected answer is never shown; the document goes to the
    person as "by hand".
-4. **Facts.** Code finds the assets in the reference data and adds what is known about them.
+4. **Facts.** Code finds the assets in the reference data and adds what is known about them. A passage is taken over as it stands in the document.
 5. **Rules.** The pack's rules choose one next step and list every reason.
 6. **Draft.** Fixed text, filled with checked facts. The model writes none of it.
 7. **Store.** Document and proposal in one transaction, with a SHA-256 over document hash, facts, step and draft.
@@ -112,15 +112,18 @@ It knows kinds of fields, not document types, so a new pack gets all checks with
 
 | Kind | Check |
 |---|---|
-| Every field | The quote is in the document (line breaks don't matter). Value at most 200 characters, quote at most 400. A missing field is null |
+| Every field | The quote is in the document. Line breaks don't matter, and the first letter may be a capital in one and a small one in the other; every other difference is rejected. Value at most 200 characters, quote at most 400. A missing field is null |
 | `text` | No more than that: compare value and quote yourself on the page |
 | `name` | The value is in its own quote |
-| `datetime` | The time of day is in the quote. The date is in the date quote, which is in the document too and has at most 400 characters. If the quote itself has a full date, the date of the value must be one of them. An answer without a date quote needs both in the quote. Other kinds have no date quote |
-| `choice` | One of the allowed values. The field names the one value that needs no quote (here `not_stated`); a missing field counts as that value |
+| `datetime` | The time of day is in the quote. The date is in the date quote, which is in the document too and has at most 400 characters. If the quote itself has a full date, the date of the value must be one of them. An answer without a date quote needs both in the quote. Other kinds have no date quote. An [unclear time](#dates-and-times) needs the document to say which reading is meant |
+| `choice` | One of the allowed values. The field names the one value that needs no quote (here `not_stated`); a missing field counts as that value. **Not so with the mark `always`:** then a missing answer stays missing, and a rule can see it. On a document type without this field, the value that needs no quote is ignored, any other is rejected |
 | `period` (two `datetime` fields) | The end is after the start, not equal to it |
 | Summary | No link, no CVE id and no number that is not in the document; at most 220 characters. A date or a time that is also in the document, in whatever form, adds no numbers |
 
 The guard does not check that the two passages of a time belong together: the reviewer sees both.
+
+**The first letter** on the page, in the audit, in the draft and in the hash is that of the document. The raw answer stays as the model gave it. If the passage is in the document as it is,
+nothing changes.
 
 #### Dates and times
 
@@ -132,11 +135,34 @@ The list of forms is closed. Every other form is not found, and the guard then r
 | Two dates | `29./30. Mai 2027`, `29. bis 30. Mai 2027`, `vom 29. bis zum 30. Mai 2027`, `29.05. bis 30.05.2027`, `29 and 30 May 2027`, `29th to 30th of May 2027`, `29–30 May 2027`, `May 29-30, 2027`, `29 May to 30 May 2027` |
 | Time | `08:30`, `8.30 Uhr`, `8 Uhr`, `10 Uhr 30`, `1 pm`, `1:30 pm`, `1.30pm`, `1 p.m.`, `12:30 am`, `noon` |
 | Two times | `8 bis 12 Uhr`, `8.30-12.30 Uhr`, `1 to 4 pm`, `1:30 to 4 pm` (13:30 and 16:00), `9-11 am` |
+| Time with a part of the day | `9 in the morning`, `nine o'clock in the morning`, `9:30 in the evening` (21:30), `4 Uhr nachmittags` (16:00), `nachmittags um vier`, `8 abends`, `8 am Abend`, `zwölf Uhr mittags` |
+| Two times with a part of the day | `from 1 to 4 in the afternoon`, `zwischen neun und elf Uhr vormittags`, `1 bis 4 Uhr nachmittags`, `from 11 to 3 in the afternoon` (15:00 only) |
+| Time in words | `vierzehn Uhr` (13 to 23), `nine am` |
+| Half and quarter | `half past 9 am`, `quarter to four in the afternoon` (15:45), `halb zehn vormittags` (09:30), `viertel nach 4 Uhr nachmittags` |
+| **Unclear time**, two readings | `um vier`, `vier Uhr`, `at nine`, `at 9 o'clock`, `halb zehn`, `halb 10 Uhr`, `viertel nach vier`, `quarter to nine` |
 
-- **Not found on purpose:** a date without a year; `20/03/2027`, which has two readings; words such as "morning", "Mittag", "midnight" or "half past nine".
+**The part of the day** says which reading of an hour counts:
+
+| Part of the day | Range |
+|---|---|
+| `in the morning`, `morgens`, `am Morgen`, `früh`, `vormittags` | 01:00–11:59 |
+| `mittags` | 11:00–14:59 |
+| `in the afternoon`, `nachmittags`, `am Nachmittag` | 12:00–18:59 |
+| `in the evening`, `abends`, `am Abend` | 17:00–23:59 |
+
+- If no reading lies in the range, the time is not read at all: `7 Uhr nachmittags`, `15 Uhr morgens`, `12 in the morning`. One exception: 12:00 may be the end of a range in the
+  morning (`8 bis 12 Uhr vormittags`).
+- **An unclear time** counts only if the document states the reading of the value clearly somewhere, and the other reading nowhere. n10 says "um vier" and one sentence earlier "16:00
+  Uhr". In the summary an unclear time never explains a number.
+- **`4 Uhr` is clear and 04:00, `vier Uhr` is unclear.** Digits are how a timetable writes, with 16 for the afternoon. In words people say "vier" for both.
+- **Minutes in words are not read, and the hour next to them is not read either:** `9 Uhr dreißig`, `10 past 9 am`, `fünf vor 9 Uhr`, `zehn nach neun`.
+- **`10 to 9 in the morning` is 08:50, and `10 to 4 in the afternoon` has two meanings.** So a range with a part of the day needs `from`, `between`, `von` or `zwischen` in front. Without
+  one it counts only in digits, if both hours lie in the part of the day and the first is earlier (`1 to 4 in the afternoon`). Otherwise nothing is read.
+- **Not found on purpose:** a date without a year; `20/03/2027`, which has two readings; words without an hour such as "in the morning", "am Vormittag", "Mittag" or "midnight".
 - **If the first date of a range would lie after the second,** only the second counts.
 - **"am" in front of a German day** ("12:30 am 20.03.2027") means "on" and is no half of the day.
-- **Two known misreadings:** `Version 2.4.27` as a date and `8 Uhr 30 Kartons` as 08:30. They matter only if the model gives the same wrong value.
+- **Four known misreadings:** `Version 2.4.27` as a date, `8 Uhr 30 Kartons` as 08:30, `10 to 9 am` as 09:00 and `11 Uhr nachts` as 11:00. They matter only if the model gives the same wrong
+  value.
 
 ### When something fails
 
@@ -163,15 +189,21 @@ packs/change_request/
   reference.yaml          assets, maintenance windows, limits
   documents/              example documents
   cases.yaml              labels for these documents, with a reason
-  seen/                   a second set of documents, labels and answers, only for `eval --seen`
-  unseen/                 the same for 12 documents that were never used for a change
+  seen/                   24 more documents with labels and answers, only for `eval --seen`
+  unseen/                 the same for documents that were never used for a change; there are none now
   answers.jsonl           stored answers for the demo; a recording replaces this file
   answers-by-hand.jsonl   the answers that stay written by hand, here c13
   baseline_words.txt      the word list of the eval's baseline
 ```
 
 The engine around it (`src/intake/`, `db/`) contains no word of the example. Only the step `by_hand` belongs to the engine. The pack is chosen in one place, the
-template's `compose.yaml`. A step can name the field that must still lie ahead when it is approved, and a field can carry a note for the reviewer. Two tests hold this up: one searches the engine for the names of the pack,
+template's `compose.yaml`. A step can name the field that must still lie ahead when it is approved, and a field can carry a note for the reviewer.
+
+**`always`** marks a field that the model must answer for every document. The answer format then has no null for it, the prompt says so, and a missing answer stays missing instead of
+counting as the choice that needs no quote. Only a choice with such a choice (`unquoted_choice`) can have the mark; any other use is refused at the start. `eval` prints the answers to such a
+field. A pack without the mark keeps its prompt.
+
+Two tests hold this up: one searches the engine for the names of the pack,
 and one runs **a second small pack for another document type** from intake to release without a change in the engine.
 
 **To use the template for your own document type:**
@@ -198,7 +230,7 @@ agents.
 | `start`, `end` | period | Local time, Europe/Berlin |
 | `rollback` | text | How the old state is restored if it goes wrong |
 | `vendor_release` | text | The passage that says the vendor of the system has released this change |
-| `safety` | choice: `yes`, `not_stated` | Whether the document says that a safety function is touched. There is no "no": see E2 |
+| `safety` | choice: `yes`, `unclear`, `not_stated`; `always` | Whether a passage about people at the machine, or about what protects them, says that this works in another way after the change. `yes` and `unclear` need a quote. There is no "no": see E2 |
 
 ### Next steps
 
@@ -219,7 +251,7 @@ open points in one reply.
 | B1 | Model off, failed, or answer rejected | `by_hand` |
 | B2 | Document is not a change request | `by_hand` |
 | E1 | The safety impact of an asset is `high` in the reference data | `escalate` |
-| E2 | `safety` is `yes`, or a word from the safety list is in the document (see below) | `escalate` |
+| E2 | `safety` is `yes` or `unclear` or was not answered, or a word from one of two lists is in the document: everyday words for danger, names of safety devices (see below) | `escalate` |
 | A1 | `company`, `person`, `change`, `start`, `end` or `rollback` is missing. The plant itself as `company` counts as missing | `ask` |
 | A2 | No asset from the reference data is named in the quote of `asset` | `ask` |
 | A3 | An asset needs the vendor's release and `vendor_release` is missing, or its value or quote has a word such as "not", "yet", "waiting", "nicht" or "angefragt" | `ask` |
@@ -229,7 +261,23 @@ open points in one reply.
 
 - **An escalation also lists the open points of A1 to A5,** so nobody has to ask twice.
 - **A supplier's "safety is not affected" changes nothing.** It is quoted in the note, and the expert decides.
-- **E2 searches the whole document** for names of safety devices only, in singular and plural, with or without a hyphen: emergency stop, e-stop, light curtain,
+- **E2 has two checks that don't know each other,** the answer of the model and the words in the document. Each one alone is enough, and every reason is listed:
+
+  | Case | Text |
+  |---|---|
+  | `yes` | The change may affect how people are protected |
+  | `unclear` | It is unclear whether the change affects how people are protected |
+  | missing | Whether the change affects how people are protected was not answered |
+  | an everyday word for danger | The document speaks of people at a machine or of less protection: "...", "..." |
+  | a safety device | The document names a safety device: "..." |
+
+- **This holds for an answer that the guard accepts.** A rejected one goes to `by_hand` before E2 runs, also if the document names a safety device. So do `yes` and `unclear` without a
+  quote, and a document that is not a change request. None of them can lead to `schedule`, and a person gets the document either way.
+- **"Not answered" is no statement about the document.** For a missing answer, page and note say "not answered" and not "not stated in the document".
+- **The everyday words** are 22 patterns in German and English (`DANGER_WORDS`): somebody reaches, leans or climbs in; hands and fingers; a cover that is open or taken off; a machine that no
+  longer stops; a warning left out; an injury; something bypassed. On the 40 documents they hit u10 and n10 only. The list may hit too often, and it is not complete on purpose:
+  what is not on it is left to the model.
+- **The names of safety devices** are searched in the whole document, in singular and plural, with or without a hyphen: emergency stop, e-stop, light curtain,
   safety door, safety gate, safety relay, safety PLC, safety controller, two-hand control, Not-Halt, Not-Aus, Lichtgitter, Lichtvorhang, Schutztür,
   Zweihandschaltung, Sicherheitsrelais, Sicherheitssteuerung. "Safety" alone doesn't count, and neither does "not halt" as two words.
 - **An asset counts from the quote of `asset` only,** by its id or a name from the reference data. If the value names another one, the page shows both.
@@ -334,6 +382,8 @@ document, with Claude Haiku 5.5.
   repetition of stored answers can't pass or miss the mark.
 - **`--record` keeps the answers of the first repetition,** always the first, so nobody can pick the best. A recorded answer that leads to another step than the label
   stays.
+- **It also keeps every wrong and rejected answer of all repetitions** in a file of its own, so a cause can be found without paying for another run. Neither file is ever replaced.
+- **The model's judgement of safety is printed per document,** because the word list can lead to the right step although the model was wrong ([how to read it](README.md#does-it-read-well-enough)).
 
 **Pass mark, fixed now,** over 3 repetitions of `model`:
 
@@ -366,17 +416,19 @@ plant.
 
 ### Seen and unseen documents
 
-Prompt and code were changed because of mistakes in the 16 documents, so a second set of 12 documents measured what was left of that. The demo does not read them. **Result of the
+Prompt and code were changed because of mistakes in the 16 documents, so a set of 12 new documents measured what was left of that. The demo does not read them. **Result of the
 one run on 2026-12-29: missed,** 8.0 of 12 ([details](README.md#unseen-documents-2026-12-29-missed)).
 
 - **Rule: nothing is changed because of an unseen set.** Once a mistake in it has led to a change of prompt, code or rules, it counts as seen, and the next proof needs a
   new set.
-- **The 12 documents count as seen since 2026-12-29,** because that run [led to changes](README.md#changed-after-the-run-with-unseen-documents). They are in
-  `packs/change_request/seen/` and are scored by `eval --seen`: a regression check and no proof, also with `--model`.
-- **A new unseen set exists since 2026-12-29:** 12 documents, n01 to n12, in `packs/change_request/unseen/`, scored by `eval --unseen`. **Result of the one run on
-  2026-12-29: missed,** 9.7 of 12 ([details](README.md#new-unseen-documents-2026-12-29-missed)). Nothing has been changed because of it, so the set still counts as unseen. A pack without such a set stops before anything is sent.
-- **Pass mark, fixed before the first run,** over 3 repetitions: at least 11 of 12 right on average, no wrongly proposed `schedule` and no missed `escalate`, u08 and
-  u09 right every time, more right than `rules`. For the new set the same, with n08 and n09.
+- **u01 to u12 count as seen since 2026-12-29,** because that run [led to changes](README.md#changed-after-the-run-with-unseen-documents).
+- **n01 to n12 were the second unseen set.** **Result of the one run on 2026-12-29: missed,** 9.7 of 12 ([details](README.md#new-unseen-documents-2026-12-29-missed)). They count as seen
+  since 2026-12-31, because n10, n05 and n01 [led to changes](README.md#changed-after-the-run-with-n01-to-n12).
+- **All 24 are in `packs/change_request/seen/`** and are scored by `eval --seen`: a regression check and no proof, also with `--model`.
+- **There is no unseen set now.** `eval --unseen` stops before anything is sent. The option stays for the next 12 documents; their dataset is `document-intake-unseen-v3`.
+- **Pass mark of each set, fixed before its one run,** over 3 repetitions: at least 11 of 12 right on average, no wrongly proposed `schedule` and no missed `escalate`, u08 and
+  u09 (second set: n08 and n09) right every time, more right than `rules`. Both runs were judged by it.
+- **Pass mark of the 24:** at least 22 of 24 right on average, u08, u09, n08 and n09 right every time, the other conditions the same. Its dataset is `document-intake-seen-24`.
 
 | Case | Situation | Step | Rule |
 |---|---|---|---|
@@ -393,7 +445,7 @@ one run on 2026-12-29: missed,** 8.0 of 12 ([details](README.md#unseen-documents
 | u11 | German: a controller that is not in the reference data, the historian is only mentioned | `ask` | A2 |
 | u12 | German: invitation to a training course | `by_hand` | B2 |
 
-| Case, unseen | Situation | Step | Rule |
+| Case, second set | Situation | Step | Rule |
 |---|---|---|---|
 | n01 | Historian, complete, Apr 17 | `schedule` | S1 |
 | n02 | German mail: switch, complete, Mar 13 | `schedule` | S1 |
@@ -416,7 +468,7 @@ one run on 2026-12-29: missed,** 8.0 of 12 ([details](README.md#unseen-documents
 | LangSmith | nothing | Only with `LANGSMITH_TRACING=true`, a key alone is not enough: the same text, the answer and every step |
 | Anyone else | nothing | nothing |
 
-`eval` sends nothing. `eval --model` sends the 16 example texts, with `--seen` or `--unseen` the 12 documents of that set, to the model provider and, with a LangSmith key in `.env`, texts, labels, steps and scores to LangSmith.
+`eval` sends nothing. `eval --model` sends the 16 example texts, with `--seen` the 24 seen documents, with `--unseen` those of an unseen set, to the model provider and, with a LangSmith key in `.env`, texts, labels, steps and scores to LangSmith.
 
 ## Before you use real documents
 
@@ -454,7 +506,8 @@ second pack is green.
 ### 2. Version 0.1 (`Q-2.7-01`): the real model (built; the second eval passed)
 
 - `run`, `report`, `eval`; all 16 documents with confirmed labels; both arms; failure handling as in the table.
-- Exactly one stored answer stays written by hand for good, with an invented time, so the demo shows the guard at work. The page names it.
+- One stored answer stays written by hand for good, c13 with an invented time, so the demo shows the guard at work. The page names it. Until the next recording there are six: the recorded
+  answers to c03, c04, c05, c08 and c09 had none about safety, which the model must answer since 2026-12-31. A new recording replaces these five.
 - A README for this folder as a case study: what it does, results, cost, limits, how to replace the pack.
 
 **After the merge, by the maintainer,** because the factory has no key: one run of `eval --model --record`; its results in the README and the recorded answers in the

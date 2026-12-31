@@ -159,6 +159,17 @@ def test_the_second_pack_reads_a_date_apart_from_its_times(tmp_path):
     assert "2027-04-05 14:00" in page.client.get("/proposal/1/draft").text
 
 
+def test_a_missing_choice_without_the_mark_still_counts_as_the_one_without_a_quote():
+    """The second pack has no field that always needs an answer, so nothing changes for it."""
+    assert not any(f.always for t in VISIT.document_types for f in t.fields)
+    store = MemoryStore()
+    run_folder(store, VISIT.folder / "documents", pack=VISIT)
+    assert store.proposals()[0].facts["fields"]["escort"] == {
+        "value": "unknown",
+        "quote": None,
+    }
+
+
 def test_a_start_that_has_passed_can_only_be_rejected():
     """C3: rules can't cause it in the demo, so the proposal is made by hand: its clock is late."""
     store = MemoryStore()
@@ -185,6 +196,9 @@ def test_mistakes_in_a_pack_are_named(tmp_path):
                     Field("guest", "kind", "", ""),
                     Field("b", "choice", "", "", unquoted_choice="z"),
                     Field("c", "datetime", "", "", after="guest"),
+                    Field("d", "name", "", "", always=True),
+                    Field("e", "choice", "", "", choices=("x", "y"), always=True),
+                    Field("f", "choice", "", "", ("x", "y"), "y", always=True),
                 ),
             ),
         ),
@@ -194,6 +208,8 @@ def test_mistakes_in_a_pack_are_named(tmp_path):
         "field guest: unknown kind kind",
         "field b: choices belong to the kind choice, and only",
         "field b: z is not one of its choices",
+        "field d: always is only for a choice with a choice that needs no quote",
+        "field e: always is only for a choice with a choice that needs no quote",
         "field c: a period needs two fields of kind datetime",
         "step by_hand: drafts/x.txt is missing",
         "step a: guest is not a time",

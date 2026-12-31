@@ -32,8 +32,11 @@ BASE = {
 }
 
 
-def request(clock=CLOCK, note="", doc_type="change_request", **changes):
-    """A request with one line per field; the quote of a field is its line."""
+def request(
+    clock=CLOCK, note="", doc_type="change_request", safety_answered=True, **changes
+):
+    """A request with one line per field; the quote of a field is its line. Without `safety`, the model says that nothing
+    is stated, or it gives no answer at all."""
     values = {k: v for k, v in {**BASE, **changes}.items() if v is not None}
     text = (
         "\n".join(f"{k}: {v}" for k, v in values.items() if k != "safety") + f"\n{note}"
@@ -44,6 +47,8 @@ def request(clock=CLOCK, note="", doc_type="change_request", **changes):
         fields[name] = {"value": given, "quote": f"{name}: {value}"}
     if "safety" in values:
         fields["safety"] = {"value": "yes", "quote": values["safety"]}
+    elif safety_answered:
+        fields["safety"] = {"value": "not_stated", "quote": None}
     raw = {
         "doc_type": doc_type,
         "summary": "Fine.",
@@ -269,7 +274,10 @@ def test_the_asset_in_the_quote_counts_not_the_one_in_the_value():
     raw = {
         "doc_type": "change_request",
         "summary": "Fine.",
-        "fields": {"asset": {"value": "plc-press-01", "quote": "We update hist-01."}},
+        "fields": {
+            "asset": {"value": "plc-press-01", "quote": "We update hist-01."},
+            "safety": {"value": "not_stated", "quote": None},
+        },
     }
     case, result = result_of(text, raw)
     assert [(e.id, e.counts) for e in case.entries] == [("hist-01", True), ("plc-press-01", False)]  # fmt: skip
@@ -446,6 +454,7 @@ def test_document_text_can_not_change_the_form_of_a_draft():
         "company": Value(nasty, nasty),
         "change": Value("x", nasty),
         "asset": Value("x", "hist-01"),
+        "safety": Value("not_stated", None),
     }
     doc = document("x", "a\nb.txt")
     entries = (Entry("hist-01", "historian"),)

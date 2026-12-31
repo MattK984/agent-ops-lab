@@ -9,11 +9,12 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
+from datetime import time
 
 from intake import dates
 from intake.answer import Answer, FieldAnswer, Outcome
 from intake.pack import CHOICE, DATETIME, NAME, Field, Pack
-from intake.text import collapse, find_cves
+from intake.text import collapse, find_cves, passage_in
 
 PASSED, REJECTED, NO_ANSWER = "passed", "rejected", "no_answer"
 MAX_VALUE, MAX_QUOTE, MAX_SUMMARY = 200, 400, 220
@@ -71,8 +72,7 @@ def numbers(text: str) -> set[int]:
 
 
 def quote_found(quote: str | None, document: str) -> bool:
-    wanted = collapse(quote or "")
-    return bool(wanted) and wanted in collapse(document)
+    return passage_in(quote or "", document) is not None
 
 
 def _check_field(f: Field, given: FieldAnswer, document: str) -> list[str]:
@@ -95,7 +95,7 @@ def _check_field(f: Field, given: FieldAnswer, document: str) -> list[str]:
     if given.date_quote is not None:
         out += _check_date_quote(f, given.date_quote, document)
     if f.kind == DATETIME:
-        out += _check_time(f.name, given)
+        out += _check_time(f.name, given, document)
     return out
 
 
@@ -110,7 +110,7 @@ def _check_date_quote(f: Field, date_quote: str, document: str) -> list[str]:
     return out
 
 
-def _check_time(name: str, given: FieldAnswer) -> list[str]:
+def _check_time(name: str, given: FieldAnswer, document: str) -> list[str]:
     """Without a passage of its own, the date is in the quote like the time. With one, a date in the quote must not
     contradict it. That the two passages belong together is for the reviewer to see."""
     at = dates.parse_local(given.value)
@@ -126,9 +126,21 @@ def _check_time(name: str, given: FieldAnswer) -> list[str]:
             out.append(f"{name}: date is not in its date quote")
         if in_quote and at.date() not in in_quote:
             out.append(f"{name}: the quote has another date")
-    if at.time() not in dates.times_in(given.quote or ""):
+    if not _time_found(at.time(), given.quote or "", document):
         out.append(f"{name}: time is not in its quote")
     return out
+
+
+def _time_found(wanted: time, quote: str, document: str) -> bool:
+    """A clear time in the quote. Or an unclear one, such as "um vier", if the document states clearly which of its two
+    readings is meant: the wanted one somewhere, and the other one nowhere."""
+    if wanted in dates.times_in(quote):
+        return True
+    readings = [f.values for f in dates.find_unclear_times(quote) if wanted in f.values]
+    if not readings:
+        return False
+    clear = dates.times_in(document)
+    return wanted in clear and any(not (r - {wanted}) & clear for r in readings)
 
 
 def _check_period(f: Field, filled: dict[str, FieldAnswer]) -> list[str]:
@@ -160,13 +172,24 @@ def _check_summary(summary: str, document: str) -> list[str]:
     return out
 
 
+def _harmless(pack: Pack, filled: dict[str, FieldAnswer]) -> set[str]:
+    """The model answers a field with `always` for every document. On a type without this field, the value that says
+    nothing is ignored; any other value is not."""
+    every = [f for t in pack.document_types for f in t.fields if f.always]
+    return {
+        f.name
+        for f in every
+        if f.name in filled and filled[f.name].value == f.unquoted_choice
+    }
+
+
 def _check_answer(pack: Pack, answer: Answer, document: str) -> list[str]:
     out = _check_summary(answer.summary, document)
     if answer.doc_type not in {t.name for t in pack.document_types}:
         return [*out, "unknown document type"]
     fields = {f.name: f for f in pack.fields_of(answer.doc_type)}
     filled = answer.filled()
-    if set(filled) - set(fields):
+    if set(filled) - set(fields) - _harmless(pack, filled):
         out.append("a field is filled in that this document type does not have")
     for name, f in fields.items():
         if name in filled:

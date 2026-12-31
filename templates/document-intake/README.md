@@ -6,7 +6,8 @@ text for it. A named person decides, and the database refuses to release anythin
 **State: version 0.1.** The whole way works, in a demo without a key and with a real model for your own made-up documents. The first
 eval of the model missed the pass mark, the second one passed on the same documents, and **on 12 documents that it had never seen it
 [missed again](#unseen-documents-2026-12-29-missed): 8.0 of 12**. After more changes, **12 new unseen documents gave [9.7 of 12, missed too](#new-unseen-documents-2026-12-29-missed)**. In that run
-a change to a protective function was not recognised, and only luck kept it from being proposed as `schedule`. [SPEC.md](SPEC.md) has the rules and the reasons.
+a change to a protective function was not recognised, and only luck kept it from being proposed as `schedule`. Since then [two checks look for such a
+danger](#changed-after-the-run-with-n01-to-n12). **How well they work on new documents, nobody has measured yet.** [SPEC.md](SPEC.md) has the rules and the reasons.
 
 ## Try it
 
@@ -17,8 +18,9 @@ a change to a protective function was not recognised, and only luck kept it from
 It needs Docker with Compose and nothing else: no key, no account, no Python. The first start loads images and packages from the
 internet and takes a few minutes. Then it prints a link. Open it on the same computer, send the form, and decide.
 
-The demo reads 16 made-up requests to a fictional plant. **No model is called:** the answers are stored in the pack, and the page names the origin of each one. 15 come
-from Claude Haiku 5.5: the first repetition of the second eval, recorded and not chosen. The answer of c13 is written by hand.
+The demo reads 16 made-up requests to a fictional plant. **No model is called:** the answers are stored in the pack, and the page names the origin of each one. 10 come
+from Claude Haiku 5.5: the first repetition of the second eval, recorded and not chosen. Six are written by hand: c13 for good, and c03, c04, c05, c08 and c09 until the
+next recording, because the recorded answers to these five say nothing about safety, and the model has to answer that now. Their facts are the same.
 
 | Document | Next step | Why |
 |---|---|---|
@@ -42,7 +44,7 @@ examples never go out of date.
 | `./intake.sh audit <id> [--real]` | Prints the history of one proposal |
 | `./intake.sh report [--real]` | Documents by step and decision, time to decision, tokens and cost per completed document |
 | `./intake.sh down [--real]` | Stops everything. The data stays |
-| `./intake.sh eval [--seen \| --unseen] [--model [--record]]` | [Scores the 16 examples](#does-it-read-well-enough), or [another set](#seen-and-unseen-documents), with the stored answers or with the model |
+| `./intake.sh eval [--seen \| --unseen] [--model [--record]]` | [Scores the 16 examples](#does-it-read-well-enough), or [the seen documents](#seen-and-unseen-documents), with the stored answers or with the model |
 | `./intake.sh reset` | Deletes the data of the demo and nothing else. Asks first; `--yes` skips the question |
 
 - **`--real` means real use, without it a command means the demo.** Each has its own Compose project, database and passwords. `reset --real` refuses: the
@@ -105,36 +107,50 @@ before real documents.
 | `./intake.sh eval` | The stored answers. No key, no network | None: one repetition of stored answers can't pass or miss the mark |
 | `./intake.sh eval --model` | The model, 3 repetitions. Needs the key, costs money | `pass mark: passed` or `pass mark: missed` |
 
-The [pass mark](SPEC.md#eval) was fixed before the first run. The eval uses no database and leaves nothing behind. With `--record` the script also keeps
-the answers of the first repetition in `.intake/recorded-answers.jsonl`; it never replaces such a file. **To let the demo show them,** copy the file over
-`packs/change_request/answers.jsonl`. The answer of c13 is in `answers-by-hand.jsonl` and stays written by hand.
+The [pass mark](SPEC.md#eval) was fixed before the first run. The eval uses no database and leaves nothing behind. With `--record` the script also keeps two files:
+
+- `.intake/recorded-answers.jsonl`: the answers of the first repetition. **To let the demo show them,** copy the file over `packs/change_request/answers.jsonl`. The answer
+  of c13 is in `answers-by-hand.jsonl` and stays written by hand.
+- `.intake/wrong-answers.jsonl`: every wrong or rejected answer of all repetitions, with case, repetition, step, label, reasons and the raw answer. Without a mistake the
+  file is empty. It is also written if a call of the first repetition gave no answer and so nothing is recorded.
+
+With `--seen` and `--unseen` the names end in `-seen` and `-unseen`. The script never replaces such a file: if one of the two exists, it stops before anything is sent. If the
+run stops, neither is written.
+
+**What the model itself judged about safety** stands in lines of its own, because the word list can lead to the right step although the model was wrong:
+
+```
+safety: u10: yes, yes, unclear
+safety: not_stated every time in all other documents
+```
+
+A document has a line if not every repetition said `not_stated`. The last line stands for all others, also for one where `not_stated` was wrong every time. So read it like
+this: **u10 and n10 must have a line of their own.** If one of them is missing there, the model did not see the danger. A rejected answer shows its value too; `missing` means
+no usable answer, `not allowed` a value outside the choices.
 
 ### Seen and unseen documents
 
-`./intake.sh eval --seen` scores 12 more documents. They were unseen in their [one run](#unseen-documents-2026-12-29-missed). That run led to changes of guard, prompt and
-rules, so **since 2026-12-29 the set counts as seen**. With `--model` it still prints `pass mark: passed` or `missed`, but on a seen set this is a regression
-check and no proof. The recording goes to `.intake/recorded-answers-seen.jsonl`.
+`./intake.sh eval --seen` scores 24 more documents. Each of them was unseen in one run, and each of the two runs led to changes:
 
-`./intake.sh eval --unseen --model --record` does the same with 12 new documents, n01 to n12, that nobody has used for a change. Their recording goes to
-`.intake/recorded-answers-unseen.jsonl`.
+| Documents | Their one run | Count as seen since | Because of |
+|---|---|---|---|
+| u01 to u12 | [2026-12-29, missed](#unseen-documents-2026-12-29-missed) | 2026-12-29 | [Changes](#changed-after-the-run-with-unseen-documents) of guard, prompt and rules |
+| n01 to n12 | [2026-12-29, missed](#new-unseen-documents-2026-12-29-missed) | 2026-12-31 | [Changes](#changed-after-the-run-with-n01-to-n12) because of n10, n05 and n01 |
 
-- **Written in the same way as the first 12:** by an AI agent that got one line of facts per document and saw neither prompt nor code nor any earlier document. No
-  document shares five words in a row with the prompt. A few stock phrases also appear in earlier documents, among them the date form "Saturday the 20th of March 2027"
-  in n11; they were left as written.
-- **Texts, labels and [pass mark](SPEC.md#seen-and-unseen-documents) were fixed before the first run.** The pass mark is the same: at least 11 of 12 on average.
-- **One document was expected to fail.** n05 says "starting at 9 in the morning", and the guard does not know this form of a time. It was found before the first run and
-  left as it was: a fix because of an unseen document would make the set a seen one.
-- **The stored answers are the first repetition of the [one run](#new-unseen-documents-2026-12-29-missed).** Without `--model` they are scored again, wrong ones included.
+With `--model` it still prints `pass mark: passed` or `missed`, but on a seen set this is a regression check and no proof. The [pass mark](SPEC.md#seen-and-unseen-documents) of
+the 24 is at least 22 right on average.
 
-About the 12 seen documents:
+**There is no unseen set at the moment.** `./intake.sh eval --unseen` says so and stops before anything is sent. The next proof needs 12 new documents.
 
-- **Written by an AI agent that got one line of facts per document.** It saw neither prompt nor code nor the 16 examples. A test makes sure that no
-  document shares five words in a row with the prompt. Two stock phrases of German letters in u02 also appear in the examples; they were left as written.
-- **Texts, labels and [pass mark](SPEC.md#seen-and-unseen-documents) were fixed before the first run:** at least 11 of 12 on average, the other conditions as above.
-- **One document was expected to fail.** u07 writes its date as "20th of March 2027", and the guard did not know this form then. It was found before the first run
-  and left as it was: a fix because of an unseen document would have made the set a seen one.
-- **The stored answers are the first repetition of the one run.** Without `--model` they are scored again and give 9 of 12, the run had 8 in this repetition: the guard now
-  knows the date of u07. **That is a replay of old answers through the changed guard and no result of a run.**
+- **Written by an AI agent that got one line of facts per document.** It saw neither prompt nor code nor any earlier document. A test makes sure that no document shares five
+  words in a row with the prompt. A few stock phrases also appear in earlier documents, among them two of German letters in u02 and the date form "Saturday the 20th of March
+  2027" in n11; they were left as written.
+- **Texts, labels and pass mark of each set were fixed before its run:** at least 11 of 12 on average, the other conditions as above.
+- **Two documents were expected to fail in their run.** u07 writes "20th of March 2027" and n05 "starting at 9 in the morning", and the guard did not know these forms then. It
+  was found before the run and left as it was: a fix because of an unseen document would have made the set a seen one.
+- **The stored answers are the first repetition of each run.** Without `--model` they are scored again and give 15 of 24; the two runs had 18 in this repetition. Six answers
+  have none about safety, which now leads to `escalate` (u02, u04, u05, n01, n06, n07). Three that were rejected then are accepted now and give the right step (u07, n05, n10).
+  **That is a replay of old answers through changed code and no result of a run.**
 
 With a LangSmith key in `.env`, `eval --model` also stores its results there as an experiment.
 
@@ -271,7 +287,23 @@ All 7 wrong steps were "by hand", because the guard rejected the answer. Every a
 - **One wrong value was caught by a rule.** In n07 the model again gave the plant itself as the company that asks. Now it counts as missing, and the step was right.
 - 2.7 s per document (median), about $0.0007 per document.
 
-**Nothing was changed because of this run.** Once it leads to a change, these 12 documents count as seen too, and the next proof needs new ones.
+At first nothing was changed because of this run. The next section says what was changed on 2026-12-31. The 12 documents count as seen since then.
+
+### Changed after the run with n01 to n12
+
+The hole behind n10: a missing answer about safety counted as "not stated", so silence meant safe. **Now it means `escalate`.**
+
+- **Two checks look for danger, and neither knows the other.** The model has to answer a clear question about people at the machine for every document, with `yes`, `unclear` or
+  `not_stated`. And a list in code knows everyday words for the same danger, in German and English: somebody reaches in, a cover is open, a machine no longer stops. In an answer that the
+  guard accepts, each one alone is enough for `escalate`. So are `unclear` and a missing answer.
+- **The guard reads [times in words](SPEC.md#dates-and-times),** such as "9 in the morning" or "vier Uhr nachmittags". "Um vier" counts only if the document states clearly
+  which of its two readings is meant.
+- **Some wrong readings are gone:** "4 Uhr nachmittags" was 04:00, "half past 9 am" was 09:00, "10 past 9 am" was 09:00.
+- **The first letter of a quote** may be a capital in the answer and a small one in the document, or the other way round. Page, audit and draft show the letter of the document. Every
+  other difference is still rejected.
+- `eval` shows what the model judged about safety, and `--record` keeps the wrong and rejected answers of all repetitions.
+
+Texts, labels and the numbers of all runs are unchanged. **None of this has been measured on unseen documents,** so nobody knows yet whether the template reads new ones better.
 
 ## Cost
 
@@ -289,6 +321,7 @@ The folder `packs/change_request/` holds everything about change requests. The e
 4. Put your assets, dates or limits into `reference.yaml`.
 5. Collect at least 15 made-up documents with labels and fix the pass mark (`SCORING`). Don't take a sentence of them into the descriptions, or the eval
    measures what you told the model. Then run `eval --model`.
+6. If one question must never stay open, mark its field with `always=True` and write a rule for the missing answer. [`safety`](SPEC.md#fields) is the example.
 
 [SPEC.md](SPEC.md#the-pack-the-part-you-replace) has the details.
 
@@ -297,8 +330,11 @@ The folder `packs/change_request/` holds everything about change requests. The e
 - An example, not a product: made-up documents only, plain text only, one reviewer, one computer.
 - The guard checks that a quote is in the document, not that it is the right one. For free text, compare value and quote yourself.
 - For a time, code checks that both passages are in the document, not that they belong together. A date of the letter paired with a time of the work is possible: read both.
-- **A dangerous change in everyday words can be missed.** Code only knows the names of safety devices, and the model overlooked such a change in [n10](#new-unseen-documents-2026-12-29-missed). Read every
-  request with this in mind before you approve it.
+- **A dangerous change in everyday words can be missed.** The word list is not complete: it does not know "the belt starts a second earlier after the beep". And the model can be wrong,
+  as it was in [n10](#new-unseen-documents-2026-12-29-missed). If both miss it, the request can be proposed as `schedule`. Read every request with this in mind before you approve it.
+- **A harmless request escalates now and then.** That is wanted: a hit too many costs a look by the expert.
+- **A rejected answer goes to "by hand", also if the document names a danger.** The guard comes first, so no rule for `escalate` runs. The same holds for a document that is no request. A person
+  gets it either way, but the page does not name the danger.
 - Nobody checks who sent a document. "Released by the vendor" is a claim until you have checked it.
 - Nothing is sent. You download an approved draft and send it yourself.
 - The tables keep names and never delete.

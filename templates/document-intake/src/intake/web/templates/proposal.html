@@ -43,7 +43,7 @@
 <div class="row">
 <dt>{{ r.label }}</dt>
 {% if r.value is none %}
-<dd class="soft">not in the document</dd>
+<dd class="soft">{{ r.missing }}</dd>
 {% else %}
 <dd>{{ r.value | visible }}</dd>
 {% endif %}

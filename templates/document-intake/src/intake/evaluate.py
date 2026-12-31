@@ -2,15 +2,16 @@
 
     python -m intake.evaluate                     # or: ./intake.sh eval. Stored answers, no key, no network
     python -m intake.evaluate --model             # the real model, 3 repetitions, and the pass mark
-    python -m intake.evaluate --model --record    # also hands the answers of the first repetition to intake.sh
+    python -m intake.evaluate --model --record    # also hands two files to intake.sh, see below
     python -m intake.evaluate --seen ...          # the same with the seen set: a regression check and no proof
-    python -m intake.evaluate --unseen ...        # the same with the documents that were never used for a change
+    python -m intake.evaluate --unseen ...        # the same with documents that were never used for a change, if any
 
 Two arms: `rules`, a baseline without a model, and the answers that go the way of a real document up to the
 draft. Every arm uses the clock of the demo. A missed pass mark is a result, not an error: exit 0.
 
-This program can't write to the computer. A recording goes to the standard output, one line per document after
-"record: ", and intake.sh writes the file once it has seen "recorded"."""
+This program can't write to the computer, so both files go to the standard output, and intake.sh writes them. The
+recording has one line per document after "record: ", the wrong and rejected answers of all repetitions come after
+"wrong answer: ". At the very end "recorded" and "wrong answers recorded" say that all lines are there."""
 
 from __future__ import annotations
 
@@ -23,11 +24,24 @@ from statistics import median
 from typing import Any
 
 from intake import experiment, settings
-from intake.answer import KEPT_ANSWERS, Reader, StoredAnswers, answer_lines
+from intake.answer import (
+    KEPT_ANSWERS,
+    Outcome,
+    Reader,
+    StoredAnswers,
+    answer_lines,
+)
 from intake.guard import NO_ANSWER
 from intake.mode import DEMO
 from intake.model import ModelReader, ModelStopped
-from intake.pack import BY_HAND, Pack, Scoring, with_seen_cases, with_unseen_cases
+from intake.pack import (
+    BY_HAND,
+    Field,
+    Pack,
+    Scoring,
+    with_seen_cases,
+    with_unseen_cases,
+)
 from intake.report import show_dollars
 from intake.scoring import (
     REPETITIONS,
@@ -103,7 +117,7 @@ def summary(
     ]
     for r in rows:
         # A rejected answer counts as right if a person is the right step. It is named all the same
-        if not r.right or is_rejected(r):
+        if _is_wrong(r):
             where = f", repetition {r.repetition}" if repetitions > 1 else ""
             who = "guard: " if is_rejected(r) else ""
             reasons = clean("; ".join(r.reasons))
@@ -113,6 +127,57 @@ def summary(
                 f"  {'rejected' if r.right else 'wrong'}: {r.case.id}{where}: {r.step}, label {r.case.step} ({who}{reasons})"
             )
     return out
+
+
+def _is_wrong(r: Scored) -> bool:
+    """Also a rejected answer whose step is right by chance."""
+    return not r.right or is_rejected(r)
+
+
+def _judgement(f: Field, r: Scored) -> str:
+    """What the model itself answered, also if the guard rejected it. Never a text that the pack does not know."""
+    answer = Outcome(r.raw, r.source).answer
+    given = answer.filled().get(f.name) if answer else None
+    if given is None:
+        return "missing"
+    return given.value if given.value in f.choices else "not allowed"
+
+
+def judgements(pack: Pack, rows: Sequence[Scored]) -> list[str]:
+    """For each field that always needs an answer, one line per document in which not every answer is the one that needs
+    no quote. The steps don't show a wrong one: another check of the pack can lead to the same step."""
+    every = [f for t in pack.document_types for f in t.fields if f.always]
+    out = []
+    for f in {f.name: f for f in every}.values():
+        answers: dict[str, list[str]] = {}
+        for r in rows:
+            answers.setdefault(r.case.id, []).append(_judgement(f, r))
+        listed = {i: a for i, a in answers.items() if set(a) != {f.unquoted_choice}}
+        out += [f"{f.name}: {i}: {', '.join(a)}" for i, a in listed.items()]
+        if len(listed) < len(answers):
+            out.append(
+                f"{f.name}: {f.unquoted_choice} every time in all other documents"
+            )
+    return out
+
+
+def wrong_answers(rows: Sequence[Scored]) -> list[str]:
+    """One line for every wrong step and every rejected answer, with the answer as it came."""
+    return [
+        json.dumps(
+            {
+                "case": r.case.id,
+                "repetition": r.repetition,
+                "step": r.step,
+                "label": r.case.step,
+                "reasons": list(r.reasons),
+                "answer": r.raw,
+            },
+            ensure_ascii=False,
+        )
+        for r in rows
+        if _is_wrong(r)
+    ]
 
 
 def recording(pack: Pack, first: Sequence[Scored]) -> list[str] | None:
@@ -183,6 +248,8 @@ def run(
         for name, rows in (("rules", rules), ("stored answers", stored)):
             for line in summary(name, s, rows, prices, live=False):
                 say(line)
+        for line in judgements(pack, stored):
+            say(line)
         say(NOT_JUDGED)
         return
     reader = reader or ModelReader(pack, settings.model_from_env(env))
@@ -196,6 +263,8 @@ def run(
         say(line)
     for line in summary(f"model {source}, {version}", s, rows, prices, live=True):
         say(line)
+    for line in judgements(pack, rows):
+        say(line)
     conditions = pass_mark(s, rows, rules)
     for text, ok in conditions:
         say(f"{'ok' if ok else 'missed'}: {text}")
@@ -206,10 +275,13 @@ def run(
             say(
                 "Nothing was recorded: in the first repetition a call gave no answer in time."
             )
-        else:
-            for line in lines:
-                say(f"record: {line}")
+        for line in lines or []:
+            say(f"record: {line}")
+        for line in wrong_answers(rows):
+            say(f"wrong answer: {line}")
+        if lines is not None:
             say("recorded")
+        say("wrong answers recorded")
     if client or env.get("LANGSMITH_API_KEY"):
         say(experiment.store(s, cases, rows, prices, env, client))
 
