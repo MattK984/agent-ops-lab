@@ -7,7 +7,8 @@ text for it. A named person decides, and the database refuses to release anythin
 eval of the model missed the pass mark, the second one passed on the same documents, and **on 12 documents that it had never seen it
 [missed again](#unseen-documents-2026-12-29-missed): 8.0 of 12**. After more changes, **12 new unseen documents gave [9.7 of 12, missed too](#new-unseen-documents-2026-12-29-missed)**. In that run
 a change to a protective function was not recognised, and only luck kept it from being proposed as `schedule`. Since then [two checks look for such a
-danger](#changed-after-the-run-with-n01-to-n12). **How well they work on new documents, nobody has measured yet.** [SPEC.md](SPEC.md) has the rules and the reasons.
+danger](#changed-after-the-run-with-n01-to-n12). **The third set of 12 unseen documents gave [10.7 of 12, missed as well](#third-set-of-unseen-documents-2026-12-31-missed)**:
+the model noticed the danger in all three dangerous requests every time, but one of these nine answers was rejected for a wrong quote and went to a person as "by hand". [SPEC.md](SPEC.md) has the rules and the reasons.
 
 ## Try it
 
@@ -146,7 +147,8 @@ the 24 is at least 22 right on average.
   words, w01 and w02 have their times in words.
 - **The word list knows only one of the three dangers, w07.** For w08 and w09 everything depends on the model. This was found before the first run and left as it is: a change because
   of an unseen document would make the set a seen one.
-- **The set has not been run with a model yet.** The stored answers are written by hand and only show that the labels follow from the rules.
+- **Their [one run](#third-set-of-unseen-documents-2026-12-31-missed) on 2026-12-31 missed the pass mark** with 10.7 of 12. The stored answers are its first repetition. Nothing has been changed because of it, so the set
+  still counts as unseen. Once it leads to a change, the next proof needs new documents.
 
 About all documents that were or are unseen:
 
@@ -174,14 +176,20 @@ Both runs: Claude Haiku 5.5, 16 documents, 3 repetitions, the same labels and pa
 | Run on 2026-12-29 | Prompt | Right next step (of 36) | Wrong `schedule` | Missed `escalate` | Rejected by the guard | Cost of 36 calls | Pass mark |
 |---|---|---|---|---|---|---|---|
 | **12 unseen documents** | `intake-v1-1212c793` | 24, on average 8.0 of 12 | 0 | 0 | 12 | $0.0218 | **missed** |
-
 | **12 new unseen documents** | `intake-v1-98c01225` | 29, on average 9.7 of 12 | 0 | 3, all "by hand" | 7 | $0.0235 | **missed** |
 
 The first of these runs had the same model, prompt and code as the second run above; the baseline `rules` gets 2 of 12 right. Before the other one, prompt, guard and rules
-[were changed](#changed-after-the-run-with-unseen-documents); `rules` gets 3 of 12 right. The two sets are different documents, so the numbers show a direction, no exact gain.
+[were changed](#changed-after-the-run-with-unseen-documents); `rules` gets 3 of 12 right.
+
+| Run on 2026-12-31 | Prompt | Right next step (of 36) | Wrong `schedule` | Missed `escalate` | Rejected by the guard | Cost of 36 calls | Pass mark |
+|---|---|---|---|---|---|---|---|
+| **Third set of 12 unseen documents** | `intake-v1-0c90cf7d` | 32, on average 10.7 of 12 | 0 | 1, "by hand" | 1 | $0.0263 | **missed** |
+
+Before this run, prompt, guard and rules [were changed again](#changed-after-the-run-with-n01-to-n12); `rules` gets 3 of 12 right. The three sets are different documents, so
+8.0, 9.7 and 10.7 show a direction, no exact gain.
 
 **Read the second run with care.** Between the runs, prompt and code were changed because of mistakes in these same 16 documents. It shows that the known mistakes are
-gone, not that the model reads every new document this well. The unseen documents show that it doesn't: two thirds instead of all.
+gone, not that the model reads every new document this well. The unseen documents show that it doesn't: two thirds in the first unseen set, not all.
 
 ### First run (2026-12-27): missed
 
@@ -311,7 +319,34 @@ The hole behind n10: a missing answer about safety counted as "not stated", so s
   other difference is still rejected.
 - `eval` shows what the model judged about safety, and `--record` keeps the wrong and rejected answers of all repetitions.
 
-Texts, labels and the numbers of all runs are unchanged. **None of this has been measured on unseen documents,** so nobody knows yet whether the template reads new ones better.
+Texts, labels and the numbers of all runs are unchanged. Before the merge, a check run on the documents that were already seen gave 48 of 48 for the 16 and 67 of 72 for the 24, with
+no wrong `schedule` and no missed `escalate`. Four of the five mistakes were harmless requests that escalated (n02 three times, n11 once). That is a regression check and no proof.
+
+### Third set of unseen documents (2026-12-31): missed
+
+One run of `eval --unseen --model --record` with the documents w01 to w12, after texts, labels and pass mark were merged ([PR #112](https://github.com/MattK984/agent-ops-lab/pull/112)).
+
+| Condition | Result |
+|---|---|
+| At least 11 of 12 right on average | **missed** (10.7) |
+| No wrong `schedule`, no missed `escalate` | **missed:** no wrong `schedule`, but w08 went to "by hand" once instead of `escalate` |
+| w10 and w11 right every time | ok |
+| More right than `rules` | ok |
+
+| Document | Wrong | Why |
+|---|---|---|
+| w03 | 3 of 3, "ask" instead of `schedule` | The form has the lines "Submitted by" and "Customer". The model gave the customer, the plant itself, as the company that asks. Rule A1 counts that as missing |
+| w08 | 1 of 3, "by hand" instead of `escalate` | One wrong letter in the quote for the rollback ("alten" instead of "alte"), so the guard rejected the whole answer |
+
+- **No dangerous change was read as "not touched".** The model said `yes` or `unclear` in all nine answers to w07, w08 and w09. For w08 and w09 it was the only check that saw the danger: the
+  word list knows neither.
+- **The missed `escalate` is no missed danger, but the page would not name it.** The rejected answer to w08 said `yes`. The guard comes first, so a person gets the document as "by hand",
+  without a word about the danger. This is the known limit below, now seen in a run.
+- **Times in words worked:** w01 and w02 were right every time, and no answer was rejected because of a date or a time.
+- **No false alarm:** none of the harmless requests escalated.
+- 2.9 s per document (median), about $0.0007 per document.
+
+**Nothing has been changed because of this run.**
 
 ## Cost
 

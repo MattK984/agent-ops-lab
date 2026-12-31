@@ -3,7 +3,8 @@
 **State:** agreed on 2026-12-26. Version 0.1 is built ([README](README.md)): the demo with 16 documents, real use with the model, `report` and `eval`. **The first
 eval of the real model on 2026-12-27 missed the pass mark** with 13.0 of 16. After a fix, the second one passed with 16.0 of 16 on the same documents. **On 12 unseen documents it missed again** on
 2026-12-29, with 8.0 of 12, and after more changes 12 new unseen ones missed it with 9.7 of 12 ([results](README.md#results)). Ten of the 16 stored answers of the demo are those of the
-first repetition of the second eval, six are written by hand. Since 2026-12-31 two checks look for danger in everyday words; nobody has measured them on unseen documents yet.
+first repetition of the second eval, six are written by hand. Since 2026-12-31 two checks look for danger in everyday words; the third set of 12
+unseen documents [missed the pass mark too](README.md#third-set-of-unseen-documents-2026-12-31-missed), with 10.7 of 12.
 
 A plant receives documents that ask for something: a supplier wants to update a controller, a partner needs access, a vendor sends a
 form. This template turns such a document into one checked proposal, and a named person decides. You get a working example
@@ -426,9 +427,9 @@ one run on 2026-12-29: missed,** 8.0 of 12 ([details](README.md#unseen-documents
   since 2026-12-31, because n10, n05 and n01 [led to changes](README.md#changed-after-the-run-with-n01-to-n12).
 - **All 24 are in `packs/change_request/seen/`** and are scored by `eval --seen`: a regression check and no proof, also with `--model`.
 - **A new unseen set exists since 2026-12-31:** 12 documents, w01 to w12, in `packs/change_request/unseen/`, scored by `eval --unseen`; its dataset is `document-intake-unseen-v3`.
-  It has not been run with a model yet. A pack without such a set stops before anything is sent.
+  **Result of the one run on 2026-12-31: missed,** 10.7 of 12 ([details](README.md#third-set-of-unseen-documents-2026-12-31-missed)). Nothing has been changed because of it, so the set still counts as unseen. A pack without such a set stops before anything is sent.
 - **Pass mark of each set, fixed before its one run,** over 3 repetitions: at least 11 of 12 right on average, no wrongly proposed `schedule` and no missed `escalate`, u08 and
-  u09 (second set: n08 and n09, third set: w10 and w11) right every time, more right than `rules`. The first two runs were judged by it.
+  u09 (second set: n08 and n09, third set: w10 and w11) right every time, more right than `rules`. All three runs were judged by it.
 - **Pass mark of the 24:** at least 22 of 24 right on average, u08, u09, n08 and n09 right every time, the other conditions the same. Its dataset is `document-intake-seen-24`.
 
 | Case | Situation | Step | Rule |
