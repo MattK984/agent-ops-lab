@@ -84,4 +84,5 @@ def test_the_program(monkeypatch, capsys):
     main(["--unseen"])
     out = capsys.readouterr().out
     assert "rules (12 documents)" in out and "stored answers (12 documents)" in out
-    assert "  right next step: 12 of 12" in out
+    # the recorded answers of the one run; the first repetition had one mistake
+    assert "  right next step: 11 of 12" in out and "  wrong: w03: ask" in out
