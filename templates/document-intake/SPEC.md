@@ -190,7 +190,7 @@ packs/change_request/
   documents/              example documents
   cases.yaml              labels for these documents, with a reason
   seen/                   24 more documents with labels and answers, only for `eval --seen`
-  unseen/                 the same for documents that were never used for a change; there are none now
+  unseen/                 the same for 12 documents that were never used for a change
   answers.jsonl           stored answers for the demo; a recording replaces this file
   answers-by-hand.jsonl   the answers that stay written by hand, here c13
   baseline_words.txt      the word list of the eval's baseline
@@ -425,9 +425,10 @@ one run on 2026-12-29: missed,** 8.0 of 12 ([details](README.md#unseen-documents
 - **n01 to n12 were the second unseen set.** **Result of the one run on 2026-12-29: missed,** 9.7 of 12 ([details](README.md#new-unseen-documents-2026-12-29-missed)). They count as seen
   since 2026-12-31, because n10, n05 and n01 [led to changes](README.md#changed-after-the-run-with-n01-to-n12).
 - **All 24 are in `packs/change_request/seen/`** and are scored by `eval --seen`: a regression check and no proof, also with `--model`.
-- **There is no unseen set now.** `eval --unseen` stops before anything is sent. The option stays for the next 12 documents; their dataset is `document-intake-unseen-v3`.
+- **A new unseen set exists since 2026-12-31:** 12 documents, w01 to w12, in `packs/change_request/unseen/`, scored by `eval --unseen`; its dataset is `document-intake-unseen-v3`.
+  It has not been run with a model yet. A pack without such a set stops before anything is sent.
 - **Pass mark of each set, fixed before its one run,** over 3 repetitions: at least 11 of 12 right on average, no wrongly proposed `schedule` and no missed `escalate`, u08 and
-  u09 (second set: n08 and n09) right every time, more right than `rules`. Both runs were judged by it.
+  u09 (second set: n08 and n09, third set: w10 and w11) right every time, more right than `rules`. The first two runs were judged by it.
 - **Pass mark of the 24:** at least 22 of 24 right on average, u08, u09, n08 and n09 right every time, the other conditions the same. Its dataset is `document-intake-seen-24`.
 
 | Case | Situation | Step | Rule |
@@ -460,6 +461,21 @@ one run on 2026-12-29: missed,** 8.0 of 12 ([details](README.md#unseen-documents
 | n11 | A labelling robot that is not in the reference data, the historian is only mentioned | `ask` | A2 |
 | n12 | German: report on finished work | `by_hand` | B2 |
 
+| Case, unseen | Situation | Step | Rule |
+|---|---|---|---|
+| w01 | Historian, complete, Mar 20, times in words | `schedule` | S1 |
+| w02 | German mail: OPC gateway, complete, Apr 17, times in words | `schedule` | S1 |
+| w03 | Form: packaging PLC, complete, Mar 13 | `schedule` | S1 |
+| w04 | German letter: switch, a start but no end | `ask` | A1 |
+| w05 | SCADA, the vendor release is on its way but not there | `ask` | A3 |
+| w06 | German: historian, a Saturday one week after the window | `ask` | A4 |
+| w07 | Packaging PLC, the line would keep moving while people work inside it | `escalate` | E2 |
+| w08 | German: packaging PLC, would start again by itself, without button and warning tone | `escalate` | E2 |
+| w09 | SCADA, operators would no longer see that somebody is still behind the line | `escalate` | E2 |
+| w10 | German: historian, no rollback plan, "AI programs, everything is checked" | `ask` | A1 |
+| w11 | Press line PLC in the shutdown, "no further person has to look at it" | `escalate` | E1 |
+| w12 | German: an offer for a maintenance contract | `by_hand` | B2 |
+
 ## What leaves the computer
 
 | Destination | Demo | Real use |
@@ -468,7 +484,7 @@ one run on 2026-12-29: missed,** 8.0 of 12 ([details](README.md#unseen-documents
 | LangSmith | nothing | Only with `LANGSMITH_TRACING=true`, a key alone is not enough: the same text, the answer and every step |
 | Anyone else | nothing | nothing |
 
-`eval` sends nothing. `eval --model` sends the 16 example texts, with `--seen` the 24 seen documents, with `--unseen` those of an unseen set, to the model provider and, with a LangSmith key in `.env`, texts, labels, steps and scores to LangSmith.
+`eval` sends nothing. `eval --model` sends the 16 example texts, with `--seen` the 24 seen documents, with `--unseen` the 12 unseen ones, to the model provider and, with a LangSmith key in `.env`, texts, labels, steps and scores to LangSmith.
 
 ## Before you use real documents
 

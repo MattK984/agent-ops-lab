@@ -1,0 +1,26 @@
+MEMO
+
+To: Musterwerk GmbH, control room management
+From: Gwendolyn Shamsworth, Concocton Visual Systems
+Written: 24 February 2027
+About: Removing one message from the screens on scada-01
+
+Your operators have asked us to get rid of a message that keeps popping up on their screens. It is the one
+that tells them somebody is still in the area behind the packaging line. It comes up many times per shift,
+it covers part of the line picture, and they have to click it away each time. They find it annoying, and we
+can understand that.
+
+We therefore ask to change the display of the SCADA server scada-01 so that this message no longer appears.
+All other messages stay as they are, with the same texts and colours.
+
+The work is planned for Saturday 20 March 2027, 13:00 to 15:00. Our technician Digby Falsington will do it
+from the desk in your control room. The manufacturer has released the change in writing; the paper is in our
+file and Digby will hand you a copy on the day.
+
+Going back is simple. Digby exports the present display settings before the change. If the screens do not
+look right afterwards, Digby loads that export again and the message is back as before, still within the two
+hours.
+
+We need your approval by Friday 12 March so that Digby can prepare. Please sign below and return one copy.
+
+Approved for Musterwerk GmbH: ______________________

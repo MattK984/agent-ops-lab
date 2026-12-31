@@ -44,7 +44,7 @@ examples never go out of date.
 | `./intake.sh audit <id> [--real]` | Prints the history of one proposal |
 | `./intake.sh report [--real]` | Documents by step and decision, time to decision, tokens and cost per completed document |
 | `./intake.sh down [--real]` | Stops everything. The data stays |
-| `./intake.sh eval [--seen \| --unseen] [--model [--record]]` | [Scores the 16 examples](#does-it-read-well-enough), or [the seen documents](#seen-and-unseen-documents), with the stored answers or with the model |
+| `./intake.sh eval [--seen \| --unseen] [--model [--record]]` | [Scores the 16 examples](#does-it-read-well-enough), or [another set](#seen-and-unseen-documents), with the stored answers or with the model |
 | `./intake.sh reset` | Deletes the data of the demo and nothing else. Asks first; `--yes` skips the question |
 
 - **`--real` means real use, without it a command means the demo.** Each has its own Compose project, database and passwords. `reset --real` refuses: the
@@ -140,7 +140,15 @@ no usable answer, `not allowed` a value outside the choices.
 With `--model` it still prints `pass mark: passed` or `missed`, but on a seen set this is a regression check and no proof. The [pass mark](SPEC.md#seen-and-unseen-documents) of
 the 24 is at least 22 right on average.
 
-**There is no unseen set at the moment.** `./intake.sh eval --unseen` says so and stops before anything is sent. The next proof needs 12 new documents.
+`./intake.sh eval --unseen --model --record` does the same with 12 new documents, w01 to w12, that nobody has used for a change.
+
+- **Written in the same way,** with the same pass mark as the two sets before: at least 11 of 12 on average. Three of them (w07, w08, w09) contain a dangerous change in everyday
+  words, w01 and w02 have their times in words.
+- **The word list knows only one of the three dangers, w07.** For w08 and w09 everything depends on the model. This was found before the first run and left as it is: a change because
+  of an unseen document would make the set a seen one.
+- **The set has not been run with a model yet.** The stored answers are written by hand and only show that the labels follow from the rules.
+
+About all documents that were or are unseen:
 
 - **Written by an AI agent that got one line of facts per document.** It saw neither prompt nor code nor any earlier document. A test makes sure that no document shares five
   words in a row with the prompt. A few stock phrases also appear in earlier documents, among them two of German letters in u02 and the date form "Saturday the 20th of March
@@ -148,7 +156,7 @@ the 24 is at least 22 right on average.
 - **Texts, labels and pass mark of each set were fixed before its run:** at least 11 of 12 on average, the other conditions as above.
 - **Two documents were expected to fail in their run.** u07 writes "20th of March 2027" and n05 "starting at 9 in the morning", and the guard did not know these forms then. It
   was found before the run and left as it was: a fix because of an unseen document would have made the set a seen one.
-- **The stored answers are the first repetition of each run.** Without `--model` they are scored again and give 15 of 24; the two runs had 18 in this repetition. Six answers
+- **The stored answers of the 24 seen ones are the first repetition of each run.** Without `--model` they are scored again and give 15 of 24; the two runs had 18 in this repetition. Six answers
   have none about safety, which now leads to `escalate` (u02, u04, u05, n01, n06, n07). Three that were rejected then are accepted now and give the right step (u07, n05, n10).
   **That is a replay of old answers through changed code and no result of a run.**
 

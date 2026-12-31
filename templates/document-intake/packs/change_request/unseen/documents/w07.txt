@@ -1,0 +1,25 @@
+Dear Musterwerk team,
+
+Your shift leads told us how much of the day goes on clearing jammed cartons, and we think we can win a good
+part of it back for you.
+
+As it is now, the packaging line comes to a stop every time your people step in to pull out a stuck carton.
+Then everybody waits, they come out again, and the line has to get back up to speed. By our count that is
+six or seven minutes each time. We would like to change the packaging line controller plc-pack-01 so that
+the line can keep moving while the people who clear the jams are working inside it. They take out the bad
+carton, the rest carries on past them, and clearing is done in one or two minutes.
+
+Our technician Lucinda Madeupson would do the work on Saturday 13 March 2027, 08:00 to 12:00. It is a change
+in the program only; no parts are needed. The manufacturer has given us the release for it in writing, and I
+have put a copy in with this letter.
+
+Lucinda keeps a copy of today's program. If the new one doesn't do what we want, that copy goes back on
+before 12:00 and the line behaves the way it does now.
+
+Do let me know if we can go ahead. Going by your own jam figures, it would save you most of an hour per shift.
+
+Kind regards,
+
+Cornelius Fictonby
+Bogusford Line Services
+Bogusford, 25 February 2027

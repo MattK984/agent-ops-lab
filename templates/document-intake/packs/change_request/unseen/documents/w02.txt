@@ -1,0 +1,26 @@
+Betreff: Neue Benutzerkonten und Passwörter am opc-gw-01
+
+Hallo zusammen,
+
+wie neulich am Telefon schon kurz angesprochen: Auf eurem OPC-Gateway opc-gw-01 liegen noch Konten von
+Leuten, die längst nicht mehr da sind, und die Passwörter sind auch in die Jahre gekommen. Das würden wir
+gern einmal ordentlich neu machen.
+
+Kommen würde unser Techniker Fridolin Erfundsen, und zwar am Samstag, den 17. April 2027, von ein Uhr
+nachmittags bis drei Uhr nachmittags. Da ist bei euch ja ohnehin wenig los.
+
+Was er macht: Er legt die Benutzerkonten neu an, vergibt für jedes ein frisches Passwort und schaltet die
+alten Konten ab. Danach meldet er sich mit jedem neuen Konto einmal an und schaut, ob die angeschlossenen
+Programme wieder ihre Daten bekommen. Die neuen Passwörter übergibt er im verschlossenen Umschlag an die
+Person, die ihr uns nennt.
+
+Falls es klemmt: Fridolin zieht vorher eine Sicherung der jetzigen Einstellungen. Die spielt er dann einfach
+zurück, und die bisherigen Konten und Passwörter gelten wieder wie vorher. Gelöscht wird an dem Tag nichts.
+
+Passt euch das so? Dann gebt uns bitte kurz Bescheid, damit wir den Samstag fest einplanen können.
+
+Viele Grüße aus Nirgendsheim
+Roswitha Platzhalterin
+Attrappinger Netztechnik GmbH
+
+24.02.2027

@@ -1,0 +1,25 @@
+Guten Morgen Herr Ausgedachtmann,
+
+Ihre Spätschicht hat mich beim letzten Besuch angesprochen: Jedes Mal, wenn die Verpackungslinie kurz
+gestanden hat, muss einer nach vorn laufen und den Startknopf drücken, und dann kommt auch noch dieser
+Warnton, bevor sich etwas bewegt. Das nervt die Leute, gerade wenn es zehnmal am Abend passiert.
+
+Das können wir Ihnen abnehmen. Wir würden das Programm der Steuerung plc-pack-01 so ändern, dass die Linie
+nach einem Stopp von selbst wieder anläuft. Den Startknopf braucht dann keiner mehr zu drücken, und der Ton,
+der heute vorher kommt, fällt weg. Für die Schicht ist das einfach bequemer, und die Wege spart man sich
+auch.
+
+Machen würde das unser Techniker Korbinian Flunkerer am Samstag, 12. Juni 2027, von 10 bis 14 Uhr. Die
+Freigabe vom Hersteller haben wir schriftlich hier, die Kopie bringt er mit.
+
+Bevor er anfängt, speichert er das jetzige Programm ab. Läuft das neue nicht so, wie es soll, spielt er das
+alte wieder auf, das ist in einer Viertelstunde erledigt. Dann ist alles wie heute, mit Knopf und Ton.
+
+Sagen Sie mir doch bitte bis Mitte März, ob der Samstag passt, dann trage ich Korbinian fest dafür ein.
+
+Einen schönen Gruß an die Schicht
+
+Ihre Apollonia Traumhuber
+Wolkenkuckuck Steuerungsbau GmbH, Hintertupfheim
+
+Freitag, 26. Februar 2027

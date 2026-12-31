@@ -1,0 +1,34 @@
+Mockridge Data Services Ltd.
+14 Placeholder Lane, Fauxbury
+
+Musterwerk GmbH
+Production IT
+
+Fauxbury, 23 February 2027
+
+Forty additional measuring points on hist-01
+
+Dear Sir or Madam,
+
+Following the walk round your filling hall last week, your process team gave us a list of 40 measuring
+points that are not being recorded so far. They are mostly temperatures and flow rates, plus a handful of
+motor currents. We would like to add all 40 to the recording on your historian hist-01 and ask for your
+agreement.
+
+Our technician Orla Dummerton would come to you on Saturday 20 March 2027, from nine o'clock in the morning
+until eleven o'clock in the morning. Orla set up the last batch of points with you and knows the naming you
+use.
+
+The points already being recorded stay exactly as they are. Orla will put in the new ones in four groups of
+ten and look after each group whether values are coming in.
+
+Before starting, Orla saves the present point list. Should anything go wrong, the 40 new points are taken
+out again, the saved list is loaded back and the recording carries on as it did before. That takes about ten
+minutes and fits within the two hours.
+
+Please let us know whether the date suits you. A short written reply is enough.
+
+Yours faithfully,
+
+Percival Inventley
+Customer Service, Mockridge Data Services Ltd.
