@@ -31,5 +31,6 @@
 | PROJ-27 | The document template reads dates that stand apart from their times (Q-2.6-06) | In Review | features/PROJ-27-the-document-template-reads-dates-that-stand-apart-from-their-times-q-2-6-06/ |
 | PROJ-28 | Changes to old risk decisions become visible (Q-2.6-04, part 2 of 3) | Approved | features/PROJ-28-changes-to-old-risk-decisions-become-visible-q-2-6-04-part-2-of-3/ |
 | PROJ-29 | The decision ledger gets signed checkpoints and a daily check (Q-2.6-04, part 3 of 3) | Approved | features/PROJ-29-the-decision-ledger-gets-signed-checkpoints-and-a-daily-check-q-2-6-04-part-3-of-3/ |
+| PROJ-30 | The document template recognises danger in everyday words (Q-2.6-07) | Planned | features/PROJ-30-the-document-template-recognises-danger-in-everyday-words-q-2-6-07/ |
 
-Next free ID: PROJ-30
+Next free ID: PROJ-31
