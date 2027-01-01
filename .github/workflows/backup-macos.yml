@@ -1,0 +1,33 @@
+# The fetch script on a real Mac (PROJ-25, docs/backup.md). Not on pull requests: GitHub's queue for macOS runners often
+# takes longer than everything else together. So it runs on main, after a merge that changes one of these files, or by
+# hand. The same tests run on Linux in every pull request (job shell, test_run_job.sh).
+name: Backup macOS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ops/fetch-backups.sh
+      - ops/tests/test_fetch_backups.sh
+      - ops/launchd/agent-ops.fetch-backups.plist
+      - .github/workflows/backup-macos.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-macos-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # The second computer is a Mac: its own Bash 3.2 and BSD tools, no flock, nothing installed
+  backup-fetch-macos:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: /bin/bash --version && /bin/bash ops/tests/test_fetch_backups.sh
+      - run: plutil -lint ops/launchd/agent-ops.fetch-backups.plist
