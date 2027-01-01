@@ -294,6 +294,19 @@ def explain(
         return unknown(cve_id, host_id, today)
     decision = store.current_decision(cve_id, host_id)
     hist = store.pair_history(cve_id, host_id)
+    return explanation(state, decision, hist, inventory, cve_id, host_id, today)
+
+
+def explanation(
+    state: dict[str, Any],
+    decision: dict[str, Any] | None,
+    hist: dict[str, list[dict[str, Any]]],
+    inventory: Inventory,
+    cve_id: str,
+    host_id: str,
+    today: date,
+) -> dict[str, Any]:
+    """The explanation of a known pair from what the store returned. Reads nothing (PROJ-31)."""
     facts = facts_now(state, inventory, cve_id, host_id, hist)
     a_src = row_src("analyses", state["analysis_id"])
     retire_ev = next(

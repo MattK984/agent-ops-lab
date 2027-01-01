@@ -25,7 +25,8 @@ import json
 import os
 import re
 import sys
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -158,20 +159,30 @@ def check(s: Snapshot, checkpoints: Mapping[int, str] | None = None) -> list[str
     ledger checkpoints.
     A state event outside the ledger's source is no fault if its pair has no risk decision any more: then
     the decision is the problem that is named. Every other recorded event has to be in the source."""
-    problems = chain_problems(s.records)
-    decided = {finding(c) for c in s.source.values()}  # pairs with a risk decision now
-    for r in s.records:
-        if r.event_id not in s.existing:
-            problems.append(f"event #{r.event_id} of record #{r.seq} is gone")
-        elif r.event_id not in s.source:
-            if not is_state_event(r.content) or finding(r.content) in decided:
-                problems.append(f"event #{r.event_id} is not what record #{r.seq} says")
-        elif s.source[r.event_id] != r.content:
-            problems.append(f"event #{r.event_id} is not what record #{r.seq} says")
-    recorded = {r.event_id for r in s.records}
-    problems += [f"event #{i} has no record" for i in sorted(set(s.source) - recorded)]
+    problems = chain_problems(s.records) + [text for _, text in event_problems(s)]
     problems += [trigger_problem(*t) for t in s.triggers_off]
     return problems + checkpoint_problems(s.records, checkpoints or {})
+
+
+def event_problems(s: Snapshot) -> list[tuple[int, str]]:
+    """Records and events compared in both directions: event id and problem. The evidence pack asks this for
+    one finding."""
+    problems = []
+    decided = {finding(c) for c in s.source.values()}  # pairs with a risk decision now
+    for r in s.records:
+        gone = f"event #{r.event_id} of record #{r.seq} is gone"
+        differs = f"event #{r.event_id} is not what record #{r.seq} says"
+        if r.event_id not in s.existing:
+            problems.append((r.event_id, gone))
+        elif r.event_id not in s.source:
+            if not is_state_event(r.content) or finding(r.content) in decided:
+                problems.append((r.event_id, differs))
+        elif s.source[r.event_id] != r.content:
+            problems.append((r.event_id, differs))
+    recorded = {r.event_id for r in s.records}
+    return problems + [
+        (i, f"event #{i} has no record") for i in sorted(set(s.source) - recorded)
+    ]
 
 
 # ---------------------------------------------------------------- the answer
@@ -265,20 +276,32 @@ def read(conn: Any) -> Snapshot:
     one snapshot."""
     # a trigger of this check that is off is a problem of the ledger, not of the rights
     require_least_privilege(conn, tuple(trigger_problem(*t) for t in TRIGGERS))
+    return read_ledger(conn)
+
+
+def triggers_off(conn: Any) -> list[tuple[str, str]]:
+    """The triggers of TRIGGERS that are missing, off, or do less than they should."""
+    on = {(t, name): (f, kind) for t, name, f, kind in conn.execute(TRIGGERS_SQL)}
+    return [t for t, want in TRIGGERS.items() if on.get(t) != want]
+
+
+def read_ledger(conn: Any) -> Snapshot:
+    """Read everything, whatever rights the login has (PROJ-31)."""
     database, applied = conn.execute(APPLIED_SQL).fetchone()
     if not applied:
         raise CannotCheck(f"refusing: apply {MIGRATION} to this database ({database})")
-    on = {(t, name): (f, kind) for t, name, f, kind in conn.execute(TRIGGERS_SQL)}
     return Snapshot(
         records=[Record(*row) for row in conn.execute(RECORDS_SQL)],
         source=dict(conn.execute(SOURCE_SQL).fetchall()),
         existing={row[0] for row in conn.execute(EXISTING_SQL)},
-        triggers_off=[t for t, want in TRIGGERS.items() if on.get(t) != want],
+        triggers_off=triggers_off(conn),
     )
 
 
-def snapshot() -> Snapshot:
-    """Connect as the agent and read. Whatever goes wrong is one line."""
+@contextmanager
+def agent_connection() -> Iterator[Any]:
+    """The agent's connection, in one read-only transaction with one snapshot. Whatever goes wrong is one
+    line (CannotCheck)."""
     import psycopg
 
     try:
@@ -297,7 +320,7 @@ def snapshot() -> Snapshot:
             conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
             conn.read_only = True
             with conn.transaction():
-                return read(conn)
+                yield conn
     except psycopg.Error as exc:
         why = exc.diag.message_primary or type(exc).__name__
         raise CannotCheck(
@@ -305,6 +328,12 @@ def snapshot() -> Snapshot:
         ) from None
     except SystemExit as exc:  # the rights check
         raise CannotCheck(str(exc)) from None
+
+
+def snapshot() -> Snapshot:
+    """Connect as the agent, check its rights and read."""
+    with agent_connection() as conn:
+        return read(conn)
 
 
 # ---------------------------------------------------------------- the command

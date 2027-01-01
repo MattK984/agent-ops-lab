@@ -9,7 +9,7 @@
 #              own = our proposal, because that draft does not cover the topic yet
 # No requirement text is copied here. Not covered: EU AI Act, GDPR, IEC 62443-2-4, 3-2, 4-1 and 4-2.
 # Every line was checked by a person. After a change, raise `version` and check again.
-version: 1
+version: 2
 reviewed_by: maintainer
 reviewed_on: 2027-01-01
 
@@ -221,29 +221,32 @@ tests:
     passed: The latest risk decision is an acceptance, its end date has not passed, and it names a compensating control.
     failed: The end date has passed.
     missing: There is no decision, the acceptance was revoked, or it has no control (with a reason, or from before controls were stored).
+    not_applicable: The finding is not open any more.
   - id: T-15-03
     name: The facts behind the acceptance still hold
-    passed: KEV, CVSS, priority, asset facts, control and software are not worse than at the decision.
-    failed: At least one got worse or can't be checked. The pack names each.
-    missing: There is no acceptance to check.
+    passed: KEV, CVSS and priority are not worse than at the decision, the asset facts, control and software are unchanged, and the finding was not reopened since.
+    failed: At least one got worse, changed or is gone, the finding was reopened, or a fact that the decision should have stored is not there. The pack names each.
+    missing: There is no acceptance to check, or it is from before software was stored (migration 008) and nothing else failed.
+    not_applicable: The finding is not open any more.
   - id: T-03-01
     name: The ledger is intact and signed
     passed: The whole chain is intact, every signed checkpoint is valid and fits, and the newest one covers all records of this finding.
     failed: The chain is broken, or a checkpoint is invalid or does not fit.
-    missing: The signatures were not checked, or the newest records have no checkpoint yet.
+    missing: The ledger could not be read, the signatures were not checked, or no signed checkpoint covers the newest record of this finding yet.
   - id: T-03-02
     name: Every decision of this finding is in the ledger
     passed: Every risk decision and state event of this finding has its record, with the same content.
     failed: A record or an event is gone, or they differ.
     missing: The ledger could not be read.
+    not_applicable: There was never a risk decision for this finding, neither in the events nor in the ledger.
   - id: T-07-01
     name: An authorised person decided
     passed: Every risk decision of this finding was written with the login of the risk owner role.
     failed: Another login wrote one, or the ledger has a decision that is gone from the events.
-    missing: There is no decision, or its login was never stored (before migration 008).
+    missing: There is no decision, its login was never stored (before migration 008), or the ledger could not be read.
   - id: T-07-02
     name: The agent can't decide or change
-    passed: At the time of the pack, the agent's login can't write a decision and can't change or delete stored events.
-    failed: It has one of these rights.
+    passed: At the time of the pack, the agent's login can't write a decision, can't change or delete stored events, and has none of the other rights that the start check forbids. The triggers that keep the events unchanged are on.
+    failed: It has one of these rights, or one of these triggers is off. The pack names each.
     missing: The rights could not be read.
     limit: This tests the database. That no program here has a way to write to a control system follows from the design and is not tested.

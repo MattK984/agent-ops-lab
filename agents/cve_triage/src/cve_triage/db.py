@@ -71,6 +71,9 @@ class Store(Protocol):
     ) -> dict[str, list[dict[str, Any]]]: ...
     # trust tiers (PROJ-9, migration 007)
     def analysis_record(self, analysis_id: int) -> dict[str, Any] | None: ...
+    # evidence pack (PROJ-31)
+    def last_ok_run(self) -> dict[str, Any] | None: ...
+    def cve_facts(self, cve_id: str) -> dict[str, Any] | None: ...
 
 
 # Finding events that change open/retired (written by daily runs). Decision events (PROJ-8) share
@@ -220,12 +223,10 @@ def privilege_problems(
     return user, bad
 
 
-def require_least_privilege(conn: Any, reported_apart: tuple[str, ...] = ()) -> str:
-    """Check the agent's role before any work: `privilege_problems`, and it must not be able to write
-    a decision (PROJ-22). Returns the role name; exits loudly otherwise.
-    `reported_apart`: problems the caller reports itself (cve_triage.ledger: the triggers it checks)."""
+def agent_problems(conn: Any) -> tuple[str, list[str]]:
+    """What the agent's role must not have: `privilege_problems`, and being able to write a decision
+    (PROJ-22). Returns the role name and the problems found. Never exits: the evidence pack shows them."""
     user, bad = privilege_problems(conn)
-    bad = [b for b in bad if b not in reported_apart]
     with conn.cursor() as cur:
         may_insert = insert_columns(cur)
     missing = [c for c in ("actor", "recorded_by") if c not in may_insert]
@@ -239,6 +240,15 @@ def require_least_privilege(conn: Any, reported_apart: tuple[str, ...] = ()) -> 
             "INSERT on cve.finding_events.actor, so it could write a decision: "
             f"apply {RISK_OWNER_MIGRATION}"
         )
+    return user, bad
+
+
+def require_least_privilege(conn: Any, reported_apart: tuple[str, ...] = ()) -> str:
+    """Check the agent's role before any work (`agent_problems`). Returns the role name; exits loudly
+    if there is a problem.
+    `reported_apart`: problems the caller reports itself (cve_triage.ledger: the triggers it checks)."""
+    user, bad = agent_problems(conn)
+    bad = [b for b in bad if b not in reported_apart]
     if bad:
         raise SystemExit(
             f"refusing to start: role {user!r} breaks least privilege ({', '.join(bad)}). "
@@ -360,6 +370,7 @@ ANALYSIS_RECORD_COLUMNS = (
     "tier",
     "approval_event_id",
 )
+CVE_FACT_COLUMNS = ("cve_id", "cvss", "kev_added", "updated_at")
 RECALL_COLUMNS = (
     "analysis_id",
     "cve_id",
@@ -399,14 +410,15 @@ def open_agent_store() -> PostgresStore:
 
 
 class PostgresStore:
-    """Each method commits on its own, so a crash leaves a consistent, inspectable state."""
+    """Each method commits on its own, so a crash leaves a consistent, inspectable state.
+    With an open connection (`conn`) the caller owns it: inside its transaction each method is a savepoint."""
 
-    def __init__(self, conninfo: str | None = None):
+    def __init__(self, conninfo: str | None = None, conn: Any = None):
         import psycopg  # imported here so the offline tests need no database driver
 
         self._psycopg = psycopg
         # autocommit: every `with conn.transaction()` below is a real, self-contained transaction
-        self.conn = psycopg.connect(
+        self.conn = conn or psycopg.connect(
             conninfo if conninfo is not None else os.getenv("DATABASE_URL", ""),
             autocommit=True,
         )
@@ -756,6 +768,29 @@ class PostgresStore:
             row = cur.fetchone()
             return None if row is None else dict(zip(ANALYSIS_RECORD_COLUMNS, row))
 
+    # ------------------------------------------------------------ evidence pack (PROJ-31)
+
+    def last_ok_run(self):
+        """Id and window_end of the newest successful run, or None. At the same time the highest id."""
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, window_end FROM cve.runs WHERE status = 'ok' "
+                "ORDER BY window_end DESC, id DESC LIMIT 1"
+            )
+            row = cur.fetchone()
+            return None if row is None else {"id": row[0], "window_end": row[1]}
+
+    def cve_facts(self, cve_id):
+        """The stored CVE facts an acceptance depends on, or None if the CVE is not stored."""
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute(
+                "SELECT cve_id, cvss_score::float, kev_added, updated_at "
+                "FROM cve.cves WHERE cve_id = %s",
+                (cve_id,),
+            )
+            row = cur.fetchone()
+            return None if row is None else dict(zip(CVE_FACT_COLUMNS, row))
+
     def recall(
         self,
         embedding,
@@ -1066,6 +1101,25 @@ class MemoryStore:
             "cpes": (a.get("evidence") or {}).get("cpes"),
             "tier": self.tier(analysis_id - 1, approvals),
             "approval_event_id": approvals.get(analysis_id),
+        }
+
+    def last_ok_run(self):
+        ok = [
+            (r["window_end"], i)
+            for i, r in self.runs.items()
+            if r.get("status") == "ok"
+        ]
+        return {"id": max(ok)[1], "window_end": max(ok)[0]} if ok else None
+
+    def cve_facts(self, cve_id):
+        if cve_id not in self.cves:
+            return None
+        n, _ = self.cves[cve_id]
+        return {
+            "cve_id": cve_id,
+            "cvss": n.cvss.score if n.cvss else None,
+            "kev_added": n.kev_added,
+            "updated_at": None,
         }
 
     def current_decision(self, cve_id, host_id):

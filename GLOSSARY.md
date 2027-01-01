@@ -174,6 +174,14 @@ _Avoid_: checkpoint alone where a build stage (checkpoint A/B) could be meant, s
 The file `controls.yaml`: three controls (C-15, C-03, C-07) with the requirements they relate to, the open gap of each, and the definition of seven tests. Checked by a person, line by line. See docs/cve-triage/controls.md.
 _Avoid_: compliance matrix, catalogue (that is the BSI's), register alone where the decision ledger could be meant
 
+**Evidence pack**:
+One document about one finding for an auditor, as JSON and Markdown: the facts with numbered evidence, the results of the seven tests of the control register, the related requirements and what is missing. Written by `ops/evidence-pack.sh`. See docs/cve-triage/evidence.md.
+_Avoid_: pack alone (that is the folder in the document intake template), audit report, certificate
+
+**Result (of a test)**:
+What one of the seven tests says about a finding: `passed`, `failed`, `missing` (the evidence is absent, too old or not readable, and this never counts as passed) or `not applicable`. `failed` wins over `missing`, and `missing` over `passed`.
+_Avoid_: score, rating, compliant, acceptance status (that is one input of it)
+
 **Control (register)**:
 A rule of this system that the register describes and tests, such as "only a person accepts a risk". Different from a compensating control, which protects one asset.
 _Avoid_: compensating control, measure
@@ -253,7 +261,7 @@ _Avoid_: clean, nothing found
 These terms belong to `templates/document-intake/` only. See its [SPEC.md](templates/document-intake/SPEC.md).
 
 **Pack**:
-The one folder that describes a document type: fields, rules, steps, drafts, reference data and examples. The part a user of the template replaces.
+The one folder that describes a document type: fields, rules, steps, drafts, reference data and examples. The part a user of the template replaces. Different from the evidence pack of the CVE triage.
 _Avoid_: plugin, module, configuration
 
 **Engine**:
