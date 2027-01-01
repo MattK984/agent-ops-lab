@@ -170,6 +170,14 @@ _Avoid_: entry, block, decision event (that is the row it describes)
 A small signed text file outside the database: database, number and hash of the last ledger record at that moment. The job `ledger-daily` writes one when an intact ledger has new records, a second computer keeps a copy, and no program changes or deletes one. A ledger record is covered if its number is not above the newest valid ledger checkpoint.
 _Avoid_: checkpoint alone where a build stage (checkpoint A/B) could be meant, snapshot, seal
 
+**Control register**:
+The file `controls.yaml`: three controls (C-15, C-03, C-07) with the requirements they relate to, the open gap of each, and the definition of seven tests. Checked by a person, line by line. See docs/cve-triage/controls.md.
+_Avoid_: compliance matrix, catalogue (that is the BSI's), register alone where the decision ledger could be meant
+
+**Control (register)**:
+A rule of this system that the register describes and tests, such as "only a person accepts a risk". Different from a compensating control, which protects one asset.
+_Avoid_: compensating control, measure
+
 **Untrusted feed text**:
 The third-party text of a CVE in the prompt: the NVD `description` and the KEV `kev_required_action`, under `untrusted_feed_text`. The model treats it as data and never follows instructions in it. See docs/cve-triage/trust.md.
 _Avoid_: CVE facts (for this text), trusted description
