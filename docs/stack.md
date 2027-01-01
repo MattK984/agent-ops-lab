@@ -8,6 +8,7 @@
 - **Runtime:** `compose.yaml` at the repo root (Postgres, agents, shared memory), systemd timers and scripts in `ops/`, migrations in `db/`.
 - **Backup:** Bash scripts in `ops/` ([backup.md](backup.md)), encrypted with [`age`](https://github.com/FiloSottile/age), a program on the host (`apt install age`). `ops/fetch-backups.sh` runs on macOS with its Bash 3.2 and BSD tools, started by launchd.
 - **Signed ledger checkpoints:** `ssh-keygen` (OpenSSH) on the host and on the second computer, for `ops/ledger-check.sh` and `ops/fetch-backups.sh` ([ledger.md](cve-triage/ledger.md#signed-checkpoints)). It is part of Ubuntu and macOS.
+- **Evidence pack:** `python -m cve_triage.evidence` in the image of the CVE triage agent, and `ops/evidence-pack.sh` on the host ([evidence.md](cve-triage/evidence.md)). No new package or service.
 - **Dashboard:** Next.js (App Router, TypeScript strict) in `dashboard/`, rendered on the server, own `package.json` and lockfile, Node 26 in the image. Live data through `pg`, sample data through PGlite (dev dependency). Plain CSS, no UI library, no client-side code of our own.
 - **Conventions:** follow `CODING_STANDARDS.md` and use the terms in `GLOSSARY.md`.
 
@@ -36,6 +37,7 @@ Postgres tests skip unless `TEST_DATABASE_URL` points at a throwaway database. T
 - **Document triage:** `uv run python tests/sample_documents.py --full` in `agents/doc_triage/` prints the proposals for the 16 eval documents, without network, database or model.
 - **Document intake template:** in `templates/document-intake/`, `uv run python tests/sample_pages.py <folder>` writes the review pages as HTML files, and with `--serve` it starts the working page of the demo in memory on `127.0.0.1:4030` (`--serve-real`: the page of real use, with made-up answers). None of them needs a database or Docker. Check them at 1440 px and 390 px, in light and dark mode. `tests/check_demo.sh` runs the real demo and needs Docker.
 - **Shared memory:** in `hive/`, `uv run python tests/sample_hive.py` prints the answers of the command line and `uv run python tests/sample_mcp.py` those of the MCP server, both on sample data without a database.
+- **Evidence pack:** in `agents/cve_triage/`, `uv run python tests/sample_evidence.py` prints the sample as Markdown (`--json`: its JSON), without network, database or Docker.
 - **Everything else** has no UI: acceptance and QA verify behaviour in a shell, with the commands, file contents and grep/listing checks named in the spec, compared with the expected output. For docs-only features, every claim must trace to a file in the repo.
 
 ## Boundaries
