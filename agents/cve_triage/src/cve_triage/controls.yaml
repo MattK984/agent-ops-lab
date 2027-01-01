@@ -1,0 +1,249 @@
+# Control register (Q-2.7-03): three controls, what they relate to, and how they are tested. See docs/cve-triage/controls.md.
+#
+# A reference says "this control has to do with that requirement", never "the requirement is met".
+#   relation   direct = the control does part of what the requirement asks for; supporting = it only adds evidence
+#   gap        what the requirement also asks for and this control does not show
+#   basis      full_text = the requirement was read; summary = a summary of the text was read;
+#              title_only = only its public title (the IEC text is licensed)
+#   successor  the matching Grundschutz++ requirement. source: bsi_draft = in the BSI's own draft mapping;
+#              own = our proposal, because that draft does not cover the topic yet
+# No requirement text is copied here. Not covered: EU AI Act, GDPR, IEC 62443-2-4, 3-2, 4-1 and 4-2.
+# Every line was checked by a person. After a change, raise `version` and check again.
+version: 1
+reviewed_by: maintainer
+reviewed_on: 2027-01-01
+
+editions:
+  bsi_2023: {title: BSI IT-Grundschutz-Kompendium, edition: Edition 2023}
+  bsi_gspp: {title: "BSI Grundschutz++, Anwenderkatalog", edition: "2026-12-18", mapping: "BSI draft mapping of 2026-12-11, not complete"}
+  iec_2_1: {title: IEC 62443-2-1, edition: "2024", note: "ids and titles from the public table of contents of ISA-62443-2-1, 2024"}
+  iec_3_3: {title: IEC 62443-3-3, edition: "2013", note: "level of the foundational requirements (FR) only"}
+  bsig: {title: BSIG (Germany), edition: "2025, read on 2027-01-01", note: "only for entities the law covers; that is not checked here"}
+
+controls:
+  - id: C-15
+    name: Vulnerability and change
+    goal: Every known flaw on an asset is assessed, and leaving it open is a decision with a reason, a control and an end date.
+    scope: The findings of one synthetic estate. Only software that the inventory lists.
+    owner_role: OT lead
+    gap: Whether a patch was installed or tested is not tracked. Nobody checks that a compensating control works.
+    tests: [T-15-01, T-15-02, T-15-03]
+    references:
+      - ref: OPS.1.1.3.A15
+        edition: bsi_2023
+        level: B
+        relation: direct
+        basis: full_text
+        why: Patches have to be assessed and prioritised soon after release, and a decision not to install one needs documented reasons.
+        gap: No check that a patch was installed on all systems.
+        successor: [{ref: DET.5.10, source: bsi_draft}]
+      - ref: IND.1.A12
+        edition: bsi_2023
+        level: S
+        relation: direct
+        basis: full_text
+        why: Vulnerability management for OT, based on notices of vendors and CERTs. The agent reads NVD and CISA KEV every day.
+        gap: No audits, and no protocols or external interfaces, only listed software.
+        successor: [{ref: DET.5.1, source: bsi_draft}, {ref: DET.5.2, source: bsi_draft}]
+      - ref: OPS.1.1.3.A1
+        edition: bsi_2023
+        level: B
+        relation: supporting
+        basis: full_text
+        why: Patches and changes have to be planned, approved and documented. The pack shows the approved decision to wait.
+        gap: No patch and change concept, no test before installation, no fallback.
+        successor: [{ref: TEST.4.1, source: bsi_draft}, {ref: TEST.4.1.3, source: bsi_draft}]
+      - ref: EVENT 1.9
+        edition: iec_2_1
+        title: Vulnerability handling
+        relation: direct
+        basis: title_only
+        why: The daily triage finds, rates and follows flaws per asset.
+        gap: The requirement text was not read.
+      - ref: COMP 3.5
+        edition: iec_2_1
+        title: Security patch mitigation
+        relation: direct
+        basis: title_only
+        why: An acceptance names the compensating control that protects the asset until the end date.
+        gap: The requirement text was not read. The control is a line in the inventory, not a technical check.
+      - ref: FR 3
+        edition: iec_3_3
+        title: System integrity
+        relation: supporting
+        basis: title_only
+        why: Known flaws that stay open threaten the integrity of the system, and the pack shows them.
+        gap: No single system requirement (SR) and no security level is derived from this.
+      - ref: § 30 (2) no. 5
+        edition: bsig
+        relation: supporting
+        basis: summary
+        why: Security in purchase, development and maintenance, including the management of vulnerabilities.
+        gap: No purchase, no development, no disclosure of vulnerabilities.
+
+  - id: C-03
+    name: Logging and integrity
+    goal: A stored risk decision can't be changed, removed or added later without somebody seeing it.
+    scope: Risk decisions, and the retired and reopened events of the same findings. No other logs.
+    owner_role: Security and audit
+    gap: The ledger finds a change, it does not prevent one. What happens between two signed checkpoints can go unseen.
+    tests: [T-03-01, T-03-02]
+    references:
+      - ref: OPS.1.1.5.A10
+        edition: bsi_2023
+        level: S
+        relation: direct
+        basis: full_text
+        why: Administrators should not be able to change or delete log data.
+        gap: The database owner still can. The ledger and its signed checkpoints make it visible afterwards.
+        successor: [{ref: DET.3.7, source: bsi_draft}]
+      - ref: OPS.1.1.5.A3
+        edition: bsi_2023
+        level: B
+        relation: supporting
+        basis: full_text
+        why: Events that matter for security are logged, and somebody checks regularly that logging still works. The daily ledger check does that for risk decisions.
+        gap: Only risk decisions. No logs of systems, networks or logins.
+        successor: [{ref: DET.3.1, source: bsi_draft}, {ref: DET.4.1, source: bsi_draft}]
+      - ref: EVENT 1.4
+        edition: iec_2_1
+        title: Logging
+        relation: supporting
+        basis: title_only
+        why: Each decision is stored with its time, login and reason.
+        gap: The requirement text was not read. No logs of the control system.
+      - ref: DATA 1.7
+        edition: iec_2_1
+        title: Data Integrity
+        relation: direct
+        basis: title_only
+        why: Hash chain and signature show whether stored decisions were changed.
+        gap: The requirement text was not read. Only decisions, no process or configuration data.
+      - ref: FR 2
+        edition: iec_3_3
+        title: Use control
+        relation: supporting
+        basis: title_only
+        why: This group contains the requirements on auditable events, time stamps and non-repudiation.
+        gap: No single SR is claimed. One login can be shared, so the person is not proven.
+      - ref: FR 3
+        edition: iec_3_3
+        title: System integrity
+        relation: direct
+        basis: title_only
+        why: This group contains the protection of audit information.
+        gap: No single SR is claimed. Changes are found, not prevented.
+      - ref: FR 6
+        edition: iec_3_3
+        title: Timely response to events
+        relation: supporting
+        basis: title_only
+        why: This group contains access to audit logs. The pack makes the records readable, and a broken ledger gives a message every day.
+        gap: No monitoring of the plant and no incident response.
+      - ref: § 30 (1) sentence 3
+        edition: bsig
+        relation: supporting
+        basis: summary
+        why: The entity has to document that it meets its risk management duty. Decisions that can be checked are part of that.
+        gap: Only one part of the documentation, for one kind of risk.
+
+  - id: C-07
+    name: Human approval
+    goal: Only a person with their own login can accept a risk. The agent proposes and can't decide.
+    scope: Risk acceptances and revocations in the CVE triage. Not the document triage.
+    owner_role: Risk owner
+    gap: The login is proven, the person is not. There is one approver and no second pair of eyes.
+    tests: [T-07-01, T-07-02]
+    references:
+      - ref: ORP.4.A4
+        edition: bsi_2023
+        level: B
+        relation: direct
+        basis: full_text
+        why: Duties that must not be in one hand are separated by access rights. Agent and risk owner are two database roles.
+        gap: Which duties must be separated is decided in the organisation (ORP.1), not here.
+        successor: [{ref: PERS.2.3, source: own}]
+      - ref: ORP.4.A2
+        edition: bsi_2023
+        level: B
+        relation: supporting
+        basis: full_text
+        why: Rights only as far as the task needs them. The agent can't write a decision.
+        gap: No process for joiners, movers and leavers.
+        successor: [{ref: BER.4.1, source: own}]
+      - ref: OPS.1.1.2.A5
+        edition: bsi_2023
+        level: B
+        relation: supporting
+        basis: full_text
+        why: It must be provable who did what and when. A decision stores login, time and content.
+        gap: The requirement is about administration, a risk decision is only similar. The login can be shared.
+        successor: []
+      - ref: USER 2.1
+        edition: iec_2_1
+        title: Authorization
+        relation: supporting
+        basis: title_only
+        why: The database refuses a decision from any login but the one of the risk owner.
+        gap: The requirement text was not read. Only this database, no access to control systems.
+      - ref: USER 2.2
+        edition: iec_2_1
+        title: Separation of duties
+        relation: direct
+        basis: title_only
+        why: The agent proposes, a person decides, with separate rights.
+        gap: The requirement text was not read. Approval by more than one person (USER 2.3) does not exist.
+      - ref: FR 2
+        edition: iec_3_3
+        title: Use control
+        relation: direct
+        basis: title_only
+        why: This group contains the enforcement of authorisations.
+        gap: No single SR is claimed. Only this database, not the plant.
+      - ref: § 30 (2) no. 9
+        edition: bsig
+        relation: supporting
+        basis: summary
+        why: Concepts for access control and for the administration of ICT systems.
+        gap: One access rule is evidence, not a concept. Nothing on personnel security.
+
+# Results: passed, failed, missing (evidence is absent or too old), not applicable.
+# Not applicable: T-03-02 for a finding that never had a decision, T-15-02 and T-15-03 for a retired finding.
+# An open finding without a decision is missing, never failed: the system has no deadline for a decision.
+tests:
+  - id: T-15-01
+    name: Asset, advisory and version check are there
+    passed: The asset is in the inventory, the CVE facts are stored, the latest analysis names the affected software as it is listed today, and the last successful triage run is at most 2 days old.
+    failed: Never. What is absent is missing.
+    missing: One of these is absent or too old. The pack names it.
+  - id: T-15-02
+    name: The acceptance still runs and names a control
+    passed: The latest risk decision is an acceptance, its end date has not passed, and it names a compensating control.
+    failed: The end date has passed.
+    missing: There is no decision, the acceptance was revoked, or it has no control (with a reason, or from before controls were stored).
+  - id: T-15-03
+    name: The facts behind the acceptance still hold
+    passed: KEV, CVSS, priority, asset facts, control and software are not worse than at the decision.
+    failed: At least one got worse or can't be checked. The pack names each.
+    missing: There is no acceptance to check.
+  - id: T-03-01
+    name: The ledger is intact and signed
+    passed: The whole chain is intact, every signed checkpoint is valid and fits, and the newest one covers all records of this finding.
+    failed: The chain is broken, or a checkpoint is invalid or does not fit.
+    missing: The signatures were not checked, or the newest records have no checkpoint yet.
+  - id: T-03-02
+    name: Every decision of this finding is in the ledger
+    passed: Every risk decision and state event of this finding has its record, with the same content.
+    failed: A record or an event is gone, or they differ.
+    missing: The ledger could not be read.
+  - id: T-07-01
+    name: An authorised person decided
+    passed: Every risk decision of this finding was written with the login of the risk owner role.
+    failed: Another login wrote one, or the ledger has a decision that is gone from the events.
+    missing: There is no decision, or its login was never stored (before migration 008).
+  - id: T-07-02
+    name: The agent can't decide or change
+    passed: At the time of the pack, the agent's login can't write a decision and can't change or delete stored events.
+    failed: It has one of these rights.
+    missing: The rights could not be read.
+    limit: This tests the database. That no program here has a way to write to a control system follows from the design and is not tested.
