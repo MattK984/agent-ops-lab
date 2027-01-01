@@ -26,7 +26,7 @@ def test_three_controls_22_references_and_seven_tests():
 
 
 def test_a_person_checked_it():
-    assert R["version"] == 1
+    assert R["version"] == 2
     assert R["reviewed_by"] == "maintainer"
     assert R["reviewed_on"] == date(2027, 1, 1)
 
