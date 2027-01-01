@@ -237,6 +237,8 @@ bash "$HERE/test_backup.sh"; rc=$?
 check "ops/tests/test_backup.sh passes" '[[ $rc -eq 0 ]]'
 bash "$HERE/test_ledger_check.sh"; rc=$?
 check "ops/tests/test_ledger_check.sh passes" '[[ $rc -eq 0 ]]'
+bash "$HERE/test_evidence_pack.sh"; rc=$?
+check "ops/tests/test_evidence_pack.sh passes" '[[ $rc -eq 0 ]]'
 bash "$HERE/test_fetch_backups.sh"; rc=$?
 check "ops/tests/test_fetch_backups.sh passes" '[[ $rc -eq 0 ]]'
 bash "$HERE/test_restore_test.sh"; rc=$?

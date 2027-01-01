@@ -36,7 +36,7 @@ sed -e "s#@REPO_DIR@#$REPO_DIR#g" -e "s#@RUN_USER@#$RUN_USER#g" \
 for t in "${TIMERS[@]}"; do install -m 644 "$REPO_DIR/ops/systemd/$t" "$UNIT_DIR/$t"; done
 chmod 755 "$REPO_DIR/ops/run-job.sh" "$REPO_DIR/ops/watch-signals.sh" "$REPO_DIR/ops/schedule.sh" "$REPO_DIR/ops/doc-approver.sh" "$REPO_DIR/ops/hive-mcp.sh" \
   "$REPO_DIR/ops/backup.sh" "$REPO_DIR/ops/fetch-backups.sh" "$REPO_DIR/ops/restore-test.sh" \
-  "$REPO_DIR/ops/ledger-check.sh"
+  "$REPO_DIR/ops/ledger-check.sh" "$REPO_DIR/ops/evidence-pack.sh"
 
 # Make sure the kill switch exists and defaults to off
 if [[ -f "$REPO_DIR/.env" ]] && ! grep -qE '^[[:space:]]*AGENT_OPS_SCHEDULE=' "$REPO_DIR/.env"; then

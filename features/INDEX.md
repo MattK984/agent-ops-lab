@@ -32,6 +32,6 @@
 | PROJ-28 | Changes to old risk decisions become visible (Q-2.6-04, part 2 of 3) | Approved | features/PROJ-28-changes-to-old-risk-decisions-become-visible-q-2-6-04-part-2-of-3/ |
 | PROJ-29 | The decision ledger gets signed checkpoints and a daily check (Q-2.6-04, part 3 of 3) | Approved | features/PROJ-29-the-decision-ledger-gets-signed-checkpoints-and-a-daily-check-q-2-6-04-part-3-of-3/ |
 | PROJ-30 | The document template recognises danger in everyday words (Q-2.6-07) | Approved | features/PROJ-30-the-document-template-recognises-danger-in-everyday-words-q-2-6-07/ |
-| PROJ-31 | Evidence pack for one finding, with seven tests in code (Q-2.7-03) | Architected | features/PROJ-31-evidence-pack-for-one-finding-with-seven-tests-in-code-q-2-7-03/ |
+| PROJ-31 | Evidence pack for one finding, with seven tests in code (Q-2.7-03) | In Progress | features/PROJ-31-evidence-pack-for-one-finding-with-seven-tests-in-code-q-2-7-03/ |
 
 Next free ID: PROJ-32

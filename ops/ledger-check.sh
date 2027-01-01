@@ -3,6 +3,9 @@
 #   ops/run-job.sh ledger-daily --force   # the way to start it by hand: with the job lock and the job log
 #   ops/ledger-check.sh                   # the job itself, takes no job lock
 #   ops/ledger-check.sh --verify          # the same check, signs and writes nothing
+#   ops/ledger-check.sh --list DATABASE   # only the signatures of one database, for ops/evidence-pack.sh (PROJ-31):
+#                                         # `signatures valid` or `signatures broken`, then the good ones as
+#                                         # NUMBER HASH. Asks no container and no database, signs and writes nothing
 # Reads LEDGER_SIGNING_KEY from .env: the path of the private key. <path>.signers beside it has the public key(s).
 #
 # Guardrails:
@@ -14,6 +17,8 @@
 #   - "broken" needs proof: a bad ledger checkpoint, or the line `Ledger broken` of the container.
 #
 # Exit codes: 0 all intact · 1 a ledger or ledger checkpoint is broken · 2 something could not be checked, none broken
+# With --list: 0 signatures valid · 1 broken · 2 could not be checked (no output) · 3 the key is not set up (no output).
+# Its faults go to stderr.
 set -uo pipefail
 umask 077
 export LC_ALL=C
@@ -94,6 +99,11 @@ not_checked() { # $1 = database, $2 = why
   unchecked=1
 }
 
+check_store() {
+  [[ ! -e "$STORE" || (-d "$STORE" && -r "$STORE" && -x "$STORE") ]] ||
+    die "the folder of the ledger checkpoints can't be read"
+}
+
 # Every database with cve.finding_events, and every one with a folder of ledger checkpoints -> $work/estates
 find_estates() {
   local db path has
@@ -114,8 +124,7 @@ SQL
       not_checked "$db" "the database could not be read: strange answer"
     fi
   done 3<"$work/databases"
-  [[ ! -e "$STORE" || (-d "$STORE" && -r "$STORE" && -x "$STORE") ]] ||
-    die "the folder of the ledger checkpoints can't be read"
+  check_store
   for path in "$STORE"/* "$STORE"/.[!.]*; do
     [[ -d "$path" ]] || continue
     db="${path##*/}"
@@ -247,15 +256,44 @@ check_estate() { # $1 = database
   fi
 }
 
+# What the host knows about the ledger checkpoints of one database. Without a proven fault, one that could not be read
+# means that nothing is said at all
+list_checkpoints() { # $1 = database
+  check_store
+  read_checkpoints "$1" >&2
+  if ((broken)); then
+    echo "signatures broken"
+  elif ((unchecked)); then
+    return
+  else
+    echo "signatures valid"
+  fi && cat "$work/good" || unchecked=1
+}
+
 verify_only=0
+list_of=""
 case "$#:${1:-}" in
   0:) ;;
   1:--verify) verify_only=1 ;;
-  *) die "usage: ops/ledger-check.sh [--verify]" ;;
+  2:--list)
+    list_of="$2"
+    [[ "$list_of" =~ $DATABASE_NAME ]] || die "the name of the database must have only a-z, 0-9 and _"
+    if [[ -z "$(key_path)" ]]; then
+      echo "ledger-check: LEDGER_SIGNING_KEY is empty, so no signature is checked" >&2
+      trap - EXIT
+      exit 3
+    fi
+    ;;
+  *) die "usage: ops/ledger-check.sh [--verify | --list DATABASE]" ;;
 esac
 check_key
 cd "$REPO_DIR" || die "the folder of the repo can't be opened"
 work="$(mktemp -d "${TMPDIR:-/tmp}/agent-ops-ledger.XXXXXX" 2>/dev/null)" || die "no place for a temporary folder"
+if [[ -n "$list_of" ]]; then
+  list_checkpoints "$list_of"
+  trap - EXIT
+  finish 0
+fi
 find_estates
 if [[ ! -s "$work/estates" ]]; then
   ((unchecked)) || die "no estate database found"
