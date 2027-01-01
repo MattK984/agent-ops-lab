@@ -58,3 +58,9 @@ Yes: one read-only module in the existing image, one option and one script on th
   with a decision, so one is gone (2027-01-01)
 - **The link to the model trace stays out of the history** | **Alternative:** print it as explain does | **Trade-off:** an auditor can't open it, and no address of
   an outside service gets into the evidence pack (2027-01-01)
+
+## Implementation notes
+
+Built as planned. `cve_triage.evidence` has the three steps and both commands. Split in existing code, without a change of behaviour:
+`db.agent_problems`, `ledger.agent_connection`, `ledger.read_ledger`, `ledger.triggers_off`, `ledger.event_problems` and `explain.explanation`.
+The section keys of the JSON start with a number, because the spec asks for sorted keys **and** for the same order as in the Markdown.

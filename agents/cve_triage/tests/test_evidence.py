@@ -357,6 +357,19 @@ def test_a_fault_in_another_finding():
     assert results(f)["T-03-02"] == results(f)["T-07-01"] == PASSED
 
 
+def test_a_fault_of_the_ledger_points_to_where_it_was_seen():
+    f = facts()
+    off = ("finding_events", "finding_events_ledger")
+    s = replace(f.ledger, source={}, existing=set(), triggers_off=[off])
+    f = replace(f, ledger=s, signatures=evidence.Signatures(True, {1: "0" * 64}))
+    failed = [r for r in judge(f)["T-03-01"] if r.result == FAILED]
+    assert [r.sources for r in failed] == [
+        ("cve.decision_ledger", "cve.ledger_source"),
+        ("cve.decision_ledger", "pg_catalog.pg_trigger"),
+        ("cve.decision_ledger", "signed ledger checkpoints"),
+    ]
+
+
 def test_valid_checkpoints_and_a_finding_without_records():
     f = facts()
     s = other_finding(f)
